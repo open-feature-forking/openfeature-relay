@@ -35,24 +35,24 @@ fractional ctx=other int     value=0 variant="green" reason=ERROR err=TYPE_MISMA
 fractional ctx=other float   value=0 variant="green" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 fractional ctx=other object  value=map[string]interface {}(nil) variant="green" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 fractional ctx=other any     value="green" variant="green" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=fractional
-no-default ctx=none bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=none string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=none int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=none float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=none object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=none any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=no-default
-no-default ctx=match bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=match string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=match int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=match float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=match object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=match any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=no-default
-no-default ctx=other bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=other string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=other int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=other float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=other object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=other any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=no-default
+no-default ctx=none bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=none string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=none int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=none float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=none object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=none any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=no-default
+no-default ctx=match bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=match string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=match int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=match float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=match object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=match any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=no-default
+no-default ctx=other bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=other string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=other int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=other float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=other object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=other any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=no-default
 outside-2-53 ctx=none bool    value=false variant="big" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 outside-2-53 ctx=none string  value="" variant="big" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 outside-2-53 ctx=none int     value=9007199254740992 variant="big" reason=STATIC err=<nil> metadata=map[]
@@ -197,24 +197,24 @@ targeting-match ctx=other int     value=0 variant="off" reason=ERROR err=TYPE_MI
 targeting-match ctx=other float   value=0 variant="off" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-match ctx=other object  value=map[string]interface {}(nil) variant="off" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-match ctx=other any     value=false variant="off" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=targeting-match
-targeting-null-no-default ctx=none bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=none string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=none int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=none float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=none object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=none any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-null-no-default
-targeting-null-no-default ctx=match bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=match string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=match int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=match float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=match object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=match any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-null-no-default
-targeting-null-no-default ctx=other bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=other string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=other int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=other float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=other object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=other any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-null-no-default
+targeting-null-no-default ctx=none bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=none string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=none int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=none float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=none object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=none any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-no-default
+targeting-null-no-default ctx=match bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=match string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=match int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=match float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=match object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=match any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-no-default
+targeting-null-no-default ctx=other bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=other string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=other int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=other float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=other object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=other any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-no-default
 targeting-null-with-default ctx=none bool    value=false variant="off" reason=DEFAULT err=<nil> metadata=map[]
 targeting-null-with-default ctx=none string  value="" variant="off" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-null-with-default ctx=none int     value=0 variant="off" reason=ERROR err=TYPE_MISMATCH metadata=map[]
@@ -233,24 +233,24 @@ targeting-null-with-default ctx=other int     value=0 variant="off" reason=ERROR
 targeting-null-with-default ctx=other float   value=0 variant="off" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-null-with-default ctx=other object  value=map[string]interface {}(nil) variant="off" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-null-with-default ctx=other any     value=false variant="off" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-with-default
-targeting-variant-no-default ctx=none bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=none string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=none int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=none float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=none object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=none any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-variant-no-default
+targeting-variant-no-default ctx=none bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=none string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=none int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=none float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=none object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=none any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-variant-no-default
 targeting-variant-no-default ctx=match bool    value=true variant="on" reason=TARGETING_MATCH err=<nil> metadata=map[]
 targeting-variant-no-default ctx=match string  value="" variant="on" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-variant-no-default ctx=match int     value=0 variant="on" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-variant-no-default ctx=match float   value=0 variant="on" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-variant-no-default ctx=match object  value=map[string]interface {}(nil) variant="on" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-variant-no-default ctx=match any     value=true variant="on" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=targeting-variant-no-default
-targeting-variant-no-default ctx=other bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=other string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=other int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=other float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=other object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=other any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-variant-no-default
+targeting-variant-no-default ctx=other bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=other string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=other int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=other float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=other object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=other any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-variant-no-default
 type-mismatch ctx=none bool    value=false variant="text" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 type-mismatch ctx=none string  value="hello" variant="text" reason=TARGETING_MATCH err=<nil> metadata=map[]
 type-mismatch ctx=none int     value=0 variant="text" reason=ERROR err=TYPE_MISMATCH metadata=map[]
@@ -272,7 +272,7 @@ type-mismatch ctx=other any     value="hello" variant="text" reason=TARGETING_MA
 bulk ctx=none err=<nil> setMetadata=map[] count=15
   disabled value=false variant="" reason=DISABLED err=<nil> metadata=map[] flagKey=disabled
   fractional value="red" variant="red" reason=DEFAULT err=<nil> metadata=map[] flagKey=fractional
-  no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=no-default
+  no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=no-default
   outside-2-53 value=9.007199254740992e+15 variant="big" reason=STATIC err=<nil> metadata=map[] flagKey=outside-2-53
   outside-int64 value=1e+19 variant="huge" reason=STATIC err=<nil> metadata=map[] flagKey=outside-int64
   static-bool value=true variant="on" reason=STATIC err=<nil> metadata=map[owner:team weight:2] flagKey=static-bool
@@ -281,14 +281,14 @@ bulk ctx=none err=<nil> setMetadata=map[] count=15
   static-object value=map[string]interface {}{"k":1, "n":map[string]interface {}{"x":true}} variant="o" reason=STATIC err=<nil> metadata=map[] flagKey=static-object
   static-string value="alpha" variant="a" reason=STATIC err=<nil> metadata=map[] flagKey=static-string
   targeting-match value=false variant="off" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=targeting-match
-  targeting-null-no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-null-no-default
+  targeting-null-no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-no-default
   targeting-null-with-default value=false variant="off" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-with-default
-  targeting-variant-no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-variant-no-default
+  targeting-variant-no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-variant-no-default
   type-mismatch value="hello" variant="text" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=type-mismatch
 bulk ctx=match err=<nil> setMetadata=map[] count=15
   disabled value=false variant="" reason=DISABLED err=<nil> metadata=map[] flagKey=disabled
   fractional value="red" variant="red" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=fractional
-  no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=no-default
+  no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=no-default
   outside-2-53 value=9.007199254740992e+15 variant="big" reason=STATIC err=<nil> metadata=map[] flagKey=outside-2-53
   outside-int64 value=1e+19 variant="huge" reason=STATIC err=<nil> metadata=map[] flagKey=outside-int64
   static-bool value=true variant="on" reason=STATIC err=<nil> metadata=map[owner:team weight:2] flagKey=static-bool
@@ -297,14 +297,14 @@ bulk ctx=match err=<nil> setMetadata=map[] count=15
   static-object value=map[string]interface {}{"k":1, "n":map[string]interface {}{"x":true}} variant="o" reason=STATIC err=<nil> metadata=map[] flagKey=static-object
   static-string value="alpha" variant="a" reason=STATIC err=<nil> metadata=map[] flagKey=static-string
   targeting-match value=true variant="on" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=targeting-match
-  targeting-null-no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-null-no-default
+  targeting-null-no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-no-default
   targeting-null-with-default value=false variant="off" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-with-default
   targeting-variant-no-default value=true variant="on" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=targeting-variant-no-default
   type-mismatch value="" variant="number" reason=ERROR err=TYPE_MISMATCH metadata=map[] flagKey=type-mismatch
 bulk ctx=other err=<nil> setMetadata=map[] count=15
   disabled value=false variant="" reason=DISABLED err=<nil> metadata=map[] flagKey=disabled
   fractional value="green" variant="green" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=fractional
-  no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=no-default
+  no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=no-default
   outside-2-53 value=9.007199254740992e+15 variant="big" reason=STATIC err=<nil> metadata=map[] flagKey=outside-2-53
   outside-int64 value=1e+19 variant="huge" reason=STATIC err=<nil> metadata=map[] flagKey=outside-int64
   static-bool value=true variant="on" reason=STATIC err=<nil> metadata=map[owner:team weight:2] flagKey=static-bool
@@ -313,9 +313,9 @@ bulk ctx=other err=<nil> setMetadata=map[] count=15
   static-object value=map[string]interface {}{"k":1, "n":map[string]interface {}{"x":true}} variant="o" reason=STATIC err=<nil> metadata=map[] flagKey=static-object
   static-string value="alpha" variant="a" reason=STATIC err=<nil> metadata=map[] flagKey=static-string
   targeting-match value=false variant="off" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=targeting-match
-  targeting-null-no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-null-no-default
+  targeting-null-no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-no-default
   targeting-null-with-default value=false variant="off" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-with-default
-  targeting-variant-no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-variant-no-default
+  targeting-variant-no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-variant-no-default
   type-mismatch value="hello" variant="text" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=type-mismatch
 ## strictNumericRange=false protoVersion=true
 disabled ctx=none bool    value=false variant="" reason=DISABLED err=<nil> metadata=map[]
@@ -664,24 +664,24 @@ fractional ctx=other int     value=0 variant="green" reason=ERROR err=TYPE_MISMA
 fractional ctx=other float   value=0 variant="green" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 fractional ctx=other object  value=map[string]interface {}(nil) variant="green" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 fractional ctx=other any     value="green" variant="green" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=fractional
-no-default ctx=none bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=none string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=none int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=none float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=none object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=none any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=no-default
-no-default ctx=match bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=match string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=match int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=match float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=match object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=match any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=no-default
-no-default ctx=other bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=other string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=other int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=other float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=other object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-no-default ctx=other any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=no-default
+no-default ctx=none bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=none string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=none int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=none float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=none object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=none any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=no-default
+no-default ctx=match bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=match string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=match int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=match float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=match object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=match any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=no-default
+no-default ctx=other bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=other string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=other int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=other float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=other object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+no-default ctx=other any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=no-default
 outside-2-53 ctx=none bool    value=false variant="big" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 outside-2-53 ctx=none string  value="" variant="big" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 outside-2-53 ctx=none int     value=0 variant="big" reason=ERROR err=TYPE_MISMATCH metadata=map[]
@@ -826,24 +826,24 @@ targeting-match ctx=other int     value=0 variant="off" reason=ERROR err=TYPE_MI
 targeting-match ctx=other float   value=0 variant="off" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-match ctx=other object  value=map[string]interface {}(nil) variant="off" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-match ctx=other any     value=false variant="off" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=targeting-match
-targeting-null-no-default ctx=none bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=none string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=none int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=none float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=none object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=none any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-null-no-default
-targeting-null-no-default ctx=match bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=match string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=match int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=match float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=match object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=match any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-null-no-default
-targeting-null-no-default ctx=other bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=other string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=other int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=other float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=other object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-null-no-default ctx=other any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-null-no-default
+targeting-null-no-default ctx=none bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=none string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=none int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=none float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=none object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=none any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-no-default
+targeting-null-no-default ctx=match bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=match string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=match int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=match float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=match object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=match any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-no-default
+targeting-null-no-default ctx=other bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=other string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=other int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=other float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=other object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-null-no-default ctx=other any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-no-default
 targeting-null-with-default ctx=none bool    value=false variant="off" reason=DEFAULT err=<nil> metadata=map[]
 targeting-null-with-default ctx=none string  value="" variant="off" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-null-with-default ctx=none int     value=0 variant="off" reason=ERROR err=TYPE_MISMATCH metadata=map[]
@@ -862,24 +862,24 @@ targeting-null-with-default ctx=other int     value=0 variant="off" reason=ERROR
 targeting-null-with-default ctx=other float   value=0 variant="off" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-null-with-default ctx=other object  value=map[string]interface {}(nil) variant="off" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-null-with-default ctx=other any     value=false variant="off" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-with-default
-targeting-variant-no-default ctx=none bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=none string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=none int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=none float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=none object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=none any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-variant-no-default
+targeting-variant-no-default ctx=none bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=none string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=none int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=none float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=none object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=none any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-variant-no-default
 targeting-variant-no-default ctx=match bool    value=true variant="on" reason=TARGETING_MATCH err=<nil> metadata=map[]
 targeting-variant-no-default ctx=match string  value="" variant="on" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-variant-no-default ctx=match int     value=0 variant="on" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-variant-no-default ctx=match float   value=0 variant="on" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-variant-no-default ctx=match object  value=map[string]interface {}(nil) variant="on" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 targeting-variant-no-default ctx=match any     value=true variant="on" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=targeting-variant-no-default
-targeting-variant-no-default ctx=other bool    value=false variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=other string  value="" variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=other int     value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=other float   value=0 variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=other object  value=map[string]interface {}(nil) variant="" reason=FALLBACK err=<nil> metadata=map[]
-targeting-variant-no-default ctx=other any     value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-variant-no-default
+targeting-variant-no-default ctx=other bool    value=false variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=other string  value="" variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=other int     value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=other float   value=0 variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=other object  value=map[string]interface {}(nil) variant="" reason=DEFAULT err=<nil> metadata=map[]
+targeting-variant-no-default ctx=other any     value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-variant-no-default
 type-mismatch ctx=none bool    value=false variant="text" reason=ERROR err=TYPE_MISMATCH metadata=map[]
 type-mismatch ctx=none string  value="hello" variant="text" reason=TARGETING_MATCH err=<nil> metadata=map[]
 type-mismatch ctx=none int     value=0 variant="text" reason=ERROR err=TYPE_MISMATCH metadata=map[]
@@ -901,7 +901,7 @@ type-mismatch ctx=other any     value="hello" variant="text" reason=TARGETING_MA
 bulk ctx=none err=<nil> setMetadata=map[] count=15
   disabled value=false variant="" reason=DISABLED err=<nil> metadata=map[] flagKey=disabled
   fractional value="red" variant="red" reason=DEFAULT err=<nil> metadata=map[] flagKey=fractional
-  no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=no-default
+  no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=no-default
   outside-2-53 value=9.007199254740992e+15 variant="big" reason=STATIC err=<nil> metadata=map[] flagKey=outside-2-53
   outside-int64 value=1e+19 variant="huge" reason=STATIC err=<nil> metadata=map[] flagKey=outside-int64
   static-bool value=true variant="on" reason=STATIC err=<nil> metadata=map[owner:team weight:2] flagKey=static-bool
@@ -910,14 +910,14 @@ bulk ctx=none err=<nil> setMetadata=map[] count=15
   static-object value=map[string]interface {}{"k":1, "n":map[string]interface {}{"x":true}} variant="o" reason=STATIC err=<nil> metadata=map[] flagKey=static-object
   static-string value="alpha" variant="a" reason=STATIC err=<nil> metadata=map[] flagKey=static-string
   targeting-match value=false variant="off" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=targeting-match
-  targeting-null-no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-null-no-default
+  targeting-null-no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-no-default
   targeting-null-with-default value=false variant="off" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-with-default
-  targeting-variant-no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-variant-no-default
+  targeting-variant-no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-variant-no-default
   type-mismatch value="hello" variant="text" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=type-mismatch
 bulk ctx=match err=<nil> setMetadata=map[] count=15
   disabled value=false variant="" reason=DISABLED err=<nil> metadata=map[] flagKey=disabled
   fractional value="red" variant="red" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=fractional
-  no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=no-default
+  no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=no-default
   outside-2-53 value=9.007199254740992e+15 variant="big" reason=STATIC err=<nil> metadata=map[] flagKey=outside-2-53
   outside-int64 value=1e+19 variant="huge" reason=STATIC err=<nil> metadata=map[] flagKey=outside-int64
   static-bool value=true variant="on" reason=STATIC err=<nil> metadata=map[owner:team weight:2] flagKey=static-bool
@@ -926,14 +926,14 @@ bulk ctx=match err=<nil> setMetadata=map[] count=15
   static-object value=map[string]interface {}{"k":1, "n":map[string]interface {}{"x":true}} variant="o" reason=STATIC err=<nil> metadata=map[] flagKey=static-object
   static-string value="alpha" variant="a" reason=STATIC err=<nil> metadata=map[] flagKey=static-string
   targeting-match value=true variant="on" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=targeting-match
-  targeting-null-no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-null-no-default
+  targeting-null-no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-no-default
   targeting-null-with-default value=false variant="off" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-with-default
   targeting-variant-no-default value=true variant="on" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=targeting-variant-no-default
   type-mismatch value="" variant="number" reason=ERROR err=TYPE_MISMATCH metadata=map[] flagKey=type-mismatch
 bulk ctx=other err=<nil> setMetadata=map[] count=15
   disabled value=false variant="" reason=DISABLED err=<nil> metadata=map[] flagKey=disabled
   fractional value="green" variant="green" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=fractional
-  no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=no-default
+  no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=no-default
   outside-2-53 value=9.007199254740992e+15 variant="big" reason=STATIC err=<nil> metadata=map[] flagKey=outside-2-53
   outside-int64 value=1e+19 variant="huge" reason=STATIC err=<nil> metadata=map[] flagKey=outside-int64
   static-bool value=true variant="on" reason=STATIC err=<nil> metadata=map[owner:team weight:2] flagKey=static-bool
@@ -942,9 +942,9 @@ bulk ctx=other err=<nil> setMetadata=map[] count=15
   static-object value=map[string]interface {}{"k":1, "n":map[string]interface {}{"x":true}} variant="o" reason=STATIC err=<nil> metadata=map[] flagKey=static-object
   static-string value="alpha" variant="a" reason=STATIC err=<nil> metadata=map[] flagKey=static-string
   targeting-match value=false variant="off" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=targeting-match
-  targeting-null-no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-null-no-default
+  targeting-null-no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-no-default
   targeting-null-with-default value=false variant="off" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-null-with-default
-  targeting-variant-no-default value=<nil> variant="" reason=FALLBACK err=<nil> metadata=map[] flagKey=targeting-variant-no-default
+  targeting-variant-no-default value=<nil> variant="" reason=DEFAULT err=<nil> metadata=map[] flagKey=targeting-variant-no-default
   type-mismatch value="hello" variant="text" reason=TARGETING_MATCH err=<nil> metadata=map[] flagKey=type-mismatch
 ## strictNumericRange=true protoVersion=true
 disabled ctx=none bool    value=false variant="" reason=DISABLED err=<nil> metadata=map[]

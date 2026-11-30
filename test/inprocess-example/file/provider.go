@@ -124,15 +124,7 @@ func report[T any](def, value T, variant, reason string, metadata model.Metadata
 		return Resolution[T]{Value: def, Reason: model.ErrorReason, ErrorCode: err.Error()}
 	case variant == "":
 		// no variant to return: the default stands, under the evaluator's reason (DISABLED, DEFAULT)
-		return Resolution[T]{Value: def, Reason: publicReason(reason), Metadata: metadata}
+		return Resolution[T]{Value: def, Reason: reason, Metadata: metadata}
 	}
-	return Resolution[T]{Value: value, Variant: variant, Reason: publicReason(reason), Metadata: metadata}
-}
-
-// publicReason maps the evaluator's internal FALLBACK reason to the DEFAULT that remote evaluation reports.
-func publicReason(reason string) string {
-	if reason == model.FallbackReason {
-		return model.DefaultReason
-	}
-	return reason
+	return Resolution[T]{Value: value, Variant: variant, Reason: reason, Metadata: metadata}
 }

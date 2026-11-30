@@ -347,3 +347,8 @@ func convertInto(dst []attribute.KeyValue, attrs []coretel.Attribute) []attribut
 	}
 	return dst
 }
+
+// SpanFromContext returns the span that ctx carries.
+func (t tracer) SpanFromContext(ctx context.Context) coretel.Span {
+	return span{oteltrace.SpanFromContext(ctx)}
+}

@@ -68,7 +68,7 @@ type Result struct {
 	Value    any
 	HasValue bool
 	Variant  string
-	// Reason is an OpenFeature reason, or an uppercase vendor reason without parameters. It is never FALLBACK.
+	// Reason is an OpenFeature reason, or an uppercase vendor reason without parameters.
 	Reason string
 	// ErrorCode is one of OpenFeature's error codes; it is empty when the evaluation succeeded.
 	ErrorCode    string

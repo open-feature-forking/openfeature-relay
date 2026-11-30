@@ -124,7 +124,7 @@ func Test_handler_HandleFlagEvaluation(t *testing.T) {
 			mockAnyResponse: &evaluator.AnyValue{
 				Value:    false, // code default (no defaultVariant)
 				Variant:  "",
-				Reason:   model.FallbackReason,
+				Reason:   model.DefaultReason,
 				FlagKey:  "featureNoDefault",
 				Metadata: nil,
 				Error:    nil,
@@ -241,7 +241,7 @@ func Test_handler_HandleBulkEvaluation(t *testing.T) {
 				{
 					Value:    false, // code default (no defaultVariant)
 					Variant:  "",
-					Reason:   model.FallbackReason,
+					Reason:   model.DefaultReason,
 					FlagKey:  "featureNoDefault",
 					Metadata: map[string]interface{}{},
 					Error:    nil,
@@ -580,4 +580,28 @@ func TestOfrepHTTPMetrics(t *testing.T) {
 			require.Equal(t, test.expectedRoute, route.AsString(), "recorded route")
 		})
 	}
+}
+
+func TestHandlerSetsFeatureFlagSpanAttributes(t *testing.T) {
+	recorder := telemetrytest.New()
+
+	eval := mock.NewMockIEvaluator(gomock.NewController(t))
+	eval.EXPECT().
+		ResolveAsAnyValue(gomock.Any(), gomock.Any(), flagKey, gomock.Any()).
+		Return(successValue)
+	handler := NewOfrepHandler(logger.NewLogger(nil, false), eval, nil, nil, recorder, "flagd", SSEConfig{}, newCompression(t))
+
+	request := httptest.NewRequest(http.MethodPost, "/ofrep/v1/evaluate/flags/"+flagKey, nil)
+	handler.ServeHTTP(httptest.NewRecorder(), request)
+
+	spans := recorder.Ended()
+	require.NotEmpty(t, spans)
+	attributes := map[string]string{}
+	for _, span := range spans {
+		for _, attribute := range span.Attributes() {
+			attributes[string(attribute.Key)] = attribute.Value.Emit()
+		}
+	}
+	require.Equal(t, flagKey, attributes["feature_flag.key"])
+	require.Equal(t, successValue.Variant, attributes["feature_flag.result.variant"])
 }

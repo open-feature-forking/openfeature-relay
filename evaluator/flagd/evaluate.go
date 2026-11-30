@@ -1,7 +1,6 @@
 package flagd
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -185,10 +184,8 @@ func (je *Resolver) resolveFlag(
 		result.ErrorCode = err.Error()
 		result.ErrorMessage = model.GetErrorMessage(result.ErrorCode)
 		result.Reason = model.ErrorReason
-	case reason == model.FallbackReason:
-		result.Variant = ""
-		result.Reason = model.DefaultReason
-	case reason == model.DisabledReason:
+	// no variant means no value (code default); the reason only affects telemetry and side effects such as caching
+	case variant == "":
 		result.Variant = ""
 	default:
 		value := variants[variant]
@@ -203,8 +200,8 @@ func (je *Resolver) resolveFlag(
 	return result
 }
 
-// evaluateFlag picks the flag's variant. A flag that resolves to no variant has the reason FALLBACK, a disabled
-// flag DISABLED.
+// evaluateFlag picks the flag's variant. A flag that resolves to no variant has the reason DEFAULT, a disabled
+// flag DISABLED, and a resolve operator may set any reason.
 func (je *Resolver) evaluateFlag(ctx context.Context, flag model.Flag, metadata model.Metadata, evalCtx map[string]any) (
 	variant string, variants map[string]interface{}, reason string, _ map[string]interface{}, err error,
 ) {
@@ -246,23 +243,31 @@ func (je *Resolver) evaluateFlag(ctx context.Context, flag model.Flag, metadata 
 			return "", flag.Variants, model.ErrorReason, metadata, errors.New(model.GeneralErrorCode)
 		}
 
-		var result bytes.Buffer
 		// evaluate JsonLogic rules to determine the variant
-		err = jl.Apply(bytes.NewReader(targetingBytes), bytes.NewReader(b), &result)
+		output, err := applyTargeting(targetingBytes, b)
+		if err != nil {
+			je.Logger.Error(fmt.Sprintf("error applying targeting rules: %s", err))
+			return "", flag.Variants, model.ErrorReason, metadata, errors.New(model.ParseErrorCode)
+		}
+
+		// the rule ended in resolve
+		if resolved, ok := output.(*resolveResult); ok {
+			variant, reason, metadata, err := je.applyResolveResult(flagKey, flag, metadata, resolved)
+			return variant, flag.Variants, reason, metadata, err
+		}
+
+		result, err := json.Marshal(output)
 		if err != nil {
 			je.Logger.Error(fmt.Sprintf("error applying targeting rules: %s", err))
 			return "", flag.Variants, model.ErrorReason, metadata, errors.New(model.ParseErrorCode)
 		}
 
 		// check if string is "null" before we strip quotes, so we can differentiate between JSON null and "null"
-		trimmed := strings.TrimSpace(result.String())
+		trimmed := strings.TrimSpace(string(result))
 
 		if trimmed == "null" {
-			if flag.DefaultVariant == "" {
-				return "", flag.Variants, model.FallbackReason, metadata, nil
-			}
-
-			return flag.DefaultVariant, flag.Variants, model.DefaultReason, metadata, nil
+			variant, reason := nullResult(flag)
+			return variant, flag.Variants, reason, metadata, nil
 		}
 
 		// strip whitespace and quotes from the variant
@@ -277,8 +282,25 @@ func (je *Resolver) evaluateFlag(ctx context.Context, flag model.Flag, metadata 
 	}
 
 	if flag.DefaultVariant == "" {
-		return "", flag.Variants, model.FallbackReason, metadata, nil
+		return "", flag.Variants, model.DefaultReason, metadata, nil
 	}
 
 	return flag.DefaultVariant, flag.Variants, model.StaticReason, metadata, nil
+}
+
+// nullResult is the outcome of a null targeting result: defaultVariant, or no variant if there is none
+func nullResult(flag model.Flag) (variant, reason string) {
+	return flag.DefaultVariant, model.DefaultReason
+}
+
+// applyTargeting is jl.Apply without the final encode, so operators can return Go values
+func applyTargeting(rule, data []byte) (any, error) {
+	var parsedRule, parsedData any
+	if err := json.Unmarshal(rule, &parsedRule); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, &parsedData); err != nil {
+		return nil, err
+	}
+	return jl.ApplyInterface(parsedRule, parsedData)
 }

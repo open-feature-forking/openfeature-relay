@@ -94,12 +94,12 @@ func TestObserverOncePerFlag(t *testing.T) {
 		a, sub := observed(t, answering{results: []evaluator.Result{absent}})
 		_, _, reason, _, err := a.ResolveStringValue(ctx, "", "k", nil)
 		require.NoError(t, err)
-		require.Equal(t, model.FallbackReason, reason)
+		require.Equal(t, model.DefaultReason, reason)
 		got := received(sub)
 		require.Len(t, got, 1)
 		require.False(t, got[0].HasValue, "the caller's default is not a value")
 		require.Nil(t, got[0].Value)
-		require.Equal(t, model.FallbackReason, got[0].Reason)
+		require.Equal(t, model.DefaultReason, got[0].Reason)
 	})
 
 	t.Run("an evaluator error", func(t *testing.T) {

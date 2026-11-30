@@ -184,12 +184,12 @@ func TestAbsentValueFallsBackToCallerDefault(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, b)
 	require.Empty(t, variant)
-	require.Equal(t, model.FallbackReason, reason, "the adapter restores FALLBACK toward the endpoints")
+	require.Equal(t, model.DefaultReason, reason, "no variant keeps the evaluator reason")
 	require.Equal(t, model.Metadata{"m": 1}, metadata)
 
 	any := a.ResolveAsAnyValue(context.Background(), "", "k", nil)
 	require.Nil(t, any.Value)
-	require.Equal(t, model.FallbackReason, any.Reason)
+	require.Equal(t, model.DefaultReason, any.Reason)
 	require.NoError(t, any.Error)
 	require.Equal(t, "k", any.FlagKey)
 }
@@ -261,7 +261,7 @@ func TestResolveAllValues(t *testing.T) {
 
 	require.Len(t, values, 4)
 	require.Equal(t, evaluator.AnyValue{Value: true, Variant: "on", Reason: model.StaticReason, FlagKey: "a"}, values[0])
-	require.Equal(t, evaluator.AnyValue{Value: false, Reason: model.FallbackReason, FlagKey: "b"}, values[1], "the evaluator's typed zero is kept")
+	require.Equal(t, evaluator.AnyValue{Value: false, Reason: model.DefaultReason, FlagKey: "b"}, values[1], "the evaluator's typed zero is kept")
 	require.Equal(t, evaluator.AnyValue{Reason: model.DisabledReason, FlagKey: "c"}, values[2])
 	require.Equal(t, "d", values[3].FlagKey)
 	require.Equal(t, model.ErrorReason, values[3].Reason)

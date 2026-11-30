@@ -148,7 +148,7 @@ func classify(ctx context.Context, result evaluator.Result, n int, err error) re
 			// old proto version behavior
 			return resolution{reason: model.ErrorReason, metadata: result.Metadata, err: errors.New(model.FlagNotFoundErrorCode)}
 		}
-		return resolution{reason: model.FallbackReason, metadata: result.Metadata}
+		return resolution{reason: result.Reason, metadata: result.Metadata}
 	}
 	return resolution{value: result.Value, hasValue: true, variant: result.Variant, reason: result.Reason, metadata: result.Metadata}
 }
@@ -308,7 +308,6 @@ func (a *adapter) ResolveAllValues(ctx context.Context, _ string, evalCtx map[st
 			value.Variant = ""
 		case !r.HasValue:
 			value.Variant = ""
-			value.Reason = model.FallbackReason
 		}
 		if a.observer != nil {
 			a.observeBulk(ctx, req, r, value)

@@ -17,7 +17,6 @@ import (
 type flaws struct {
 	unknownCode     string // error code of an unknown key, FLAG_NOT_FOUND when empty
 	unknownNoError  bool
-	fallbackReason  bool
 	lowerReason     bool
 	disabledValue   bool
 	absentZeroValue bool
@@ -63,9 +62,6 @@ func (e *reference) result(key string, req evaluator.Request, round int64) evalu
 		return r
 	case "absent":
 		r := evaluator.Result{FlagKey: key, Reason: model.DefaultReason}
-		if e.flaws.fallbackReason {
-			r.Reason = model.FallbackReason
-		}
 		if e.flaws.absentZeroValue {
 			r.HasValue, r.Value = true, false
 		}
@@ -198,7 +194,6 @@ func TestContractReportsExpectedAndObserved(t *testing.T) {
 		reported string
 	}{
 		"error code outside OpenFeature's": {flaws{unknownCode: "NOT_FOUND"}, "error codes and reasons"},
-		"FALLBACK leaves the evaluator":    {flaws{fallbackReason: true}, "error codes and reasons"},
 		"reason in lower case":             {flaws{lowerReason: true}, "error codes and reasons"},
 		"disabled flag has a value":        {flaws{disabledValue: true}, "disabled"},
 		"zero value for an absent default": {flaws{absentZeroValue: true}, "absent default"},

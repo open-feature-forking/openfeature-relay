@@ -336,7 +336,6 @@ func (r run) checkResult(name, where string, res evaluator.Result) {
 		"empty or an OpenFeature error code", fmt.Sprintf("%q", res.ErrorCode))
 	r.expect(name, reasons[res.Reason] || vendorReason.MatchString(res.Reason),
 		where+" reason", "an OpenFeature reason or an uppercase vendor reason without parameters", fmt.Sprintf("%q", res.Reason))
-	r.expect(name, res.Reason != model.FallbackReason, where+" reason", "DEFAULT with HasValue=false instead of FALLBACK", res.Reason)
 }
 
 func (r run) errorCodesAndReasons() {

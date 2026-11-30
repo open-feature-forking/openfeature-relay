@@ -45,6 +45,7 @@ type handler struct {
 	contextValues              map[string]any
 	headerToContextKeyMappings map[string]string
 	metricsRecorder            *service.Metrics
+	spans                      telemetry.SpanReader // nil when the tracer cannot return the span of a context
 
 	versioner             configVersioner
 	sseEnabled            bool
@@ -78,6 +79,7 @@ func NewOfrepHandler(
 		contextValues:              contextValues,
 		headerToContextKeyMappings: headerToContextKeyMappings,
 		metricsRecorder:            service.NewMetrics(tp.Meter(service.MetricsScope)),
+		spans:                      spanReader(tp.Tracer(service.EvaluatorTracerName)),
 		versioner:                  sseCfg.Versioner,
 		sseEnabled:                 sseCfg.Enabled,
 		sseInactivityDelaySec:      sseCfg.InactivityDelaySec,
@@ -111,6 +113,18 @@ func NewOfrepHandler(
 
 	// tracing only; metrics are recorded by metricsmw above
 	return tp.HTTPServerSpans(router, "flagd.ofrep")
+}
+
+// setSpanAttributes sets the feature flag attributes on the span of the request, the server span.
+func (h *handler) setSpanAttributes(ctx context.Context, flagKey, variant string) {
+	if h.spans != nil {
+		h.spans.SpanFromContext(ctx).SetAttributes(service.SemConvFeatureFlagAttributes(flagKey, variant)...)
+	}
+}
+
+func spanReader(t telemetry.Tracer) telemetry.SpanReader {
+	r, _ := t.(telemetry.SpanReader)
+	return r
 }
 
 func (h *handler) HandleFlagEvaluation(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +178,7 @@ func (h *handler) HandleFlagEvaluation(w http.ResponseWriter, r *http.Request) {
 	} else {
 		evaluation = h.evaluator.ResolveAsAnyValue(ctx, requestID, flagKey, evaluationContext)
 	}
+	h.setSpanAttributes(ctx, flagKey, evaluation.Variant)
 	if h.metricsRecorder != nil {
 		h.metricsRecorder.RecordEvaluation(
 			ctx, evaluation.Error, evaluation.Reason, evaluation.Variant, evaluation.FlagKey,

@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	stdsync "sync"
 	"testing"
 
@@ -173,4 +175,33 @@ func TestFetcherExtensionIgnoresTheQuery(t *testing.T) {
 	res, err := f.Fetch(context.Background(), "")
 	require.NoError(t, err)
 	require.Equal(t, ".yaml", res.Extension)
+}
+
+func TestFetcherAuthHeaderPath(t *testing.T) {
+	source := newFlagSource(t, "", bodyA)
+	headerFile := filepath.Join(t.TempDir(), "auth-header")
+	require.NoError(t, os.WriteFile(headerFile, []byte("Bearer from-file\n"), 0o600))
+	f := NewFetcher(sync.SourceConfig{
+		URI: source.URL + "/flags", AuthHeader: "Bearer inline", AuthHeaderPath: headerFile,
+	}, logger.NewLogger(nil, false))
+
+	_, err := f.Fetch(context.Background(), "")
+	require.NoError(t, err)
+	require.Equal(t, "Bearer from-file", source.lastRequest().Get("Authorization"))
+
+	// a rotated secret is picked up on the next request
+	require.NoError(t, os.WriteFile(headerFile, []byte("Bearer rotated"), 0o600))
+	_, err = f.Fetch(context.Background(), "")
+	require.NoError(t, err)
+	require.Equal(t, "Bearer rotated", source.lastRequest().Get("Authorization"))
+}
+
+func TestFetcherAuthHeaderPathMissingFile(t *testing.T) {
+	source := newFlagSource(t, "", bodyA)
+	f := NewFetcher(sync.SourceConfig{
+		URI: source.URL + "/flags", AuthHeaderPath: filepath.Join(t.TempDir(), "missing"),
+	}, logger.NewLogger(nil, false))
+
+	_, err := f.Fetch(context.Background(), "")
+	require.ErrorContains(t, err, "error reading authHeaderPath")
 }
