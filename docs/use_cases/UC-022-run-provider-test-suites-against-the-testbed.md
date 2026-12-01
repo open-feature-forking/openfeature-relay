@@ -113,7 +113,8 @@ The control API keeps the Launchpad API of flagd-testbed v3.11.0: endpoints, pat
 - an unknown configuration is answered at once (A9) and not after the readiness timeout;
 - `/change` rewrites no file; it alters the in-memory state;
 - an unknown configuration takes no port down and cancels no pending restart: flagd-testbed stops flagd before it starts the new configuration, so a `/start` with an unknown configuration takes 8013 to 8015 down, and the testbed leaves the gate, the runtime and a pending restart as they were (A9).
-- `/start` restores the baseline flags, so a `/change` does not survive it. It follows flagd-testbed#396 and the TCK control API, and is stricter than the v3 launchpad on a full start, which keeps the changed flags; `/restart` still keeps them.
+
+The behaviour taken from later upstream: `/start` restores the baseline flags, so a `/change` does not survive it. It follows flagd-testbed#396 and the TCK control API, and is stricter than the v3 launchpad on a full start, which keeps the changed flags; `/restart` still keeps them.
 
 `/restart` answers at once and a later call cancels a pending restart; `/stop` cancels a pending restart; the start timeout is 10 seconds and the change timeout 5 seconds.
 
@@ -123,7 +124,7 @@ Closing the gate closes every listener of the runtime and gives every open conne
 
 ### BR-003: Cleaned Store per Start
 
-Every start serves the baseline flags and opens the gate only when every source has been accepted. A start on the configuration in use, with the gate open, restores the baseline in place: it empties the store and re-synchronizes every source without stopping the runtime. Any other start (after a stop, a restart or a failed start, or for another configuration) loads the baseline into the source and resets or rebuilds the runtime.
+Every start serves the baseline flags and opens the gate only when every source has been accepted. A start on the configuration in use, with the gate open, restores the baseline in place: it loads the baseline into the source and waits until the runtime accepts it, without closing the gate or emptying the store. Any other start (after a stop, a restart or a failed start, or for another configuration) loads the baseline into the source and resets or rebuilds the runtime.
 
 ### BR-004: The Runtime Reads No File the Testbed Changes
 
