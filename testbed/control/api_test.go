@@ -470,3 +470,106 @@ func TestConfigDefaults(t *testing.T) {
 	require.Equal(t, 5, cfg.DefaultRestartSeconds)
 	require.Empty(t, Config{NoRender: true}.WithDefaults().Render, "rendering can be turned off")
 }
+
+// /start with the configuration in use restores the baseline flags in the running target: no Stop, no Start.
+func TestStartRestoresTheBaselineInPlace(t *testing.T) {
+	target := &fakeTarget{}
+	ts := newTestServer(t, target, nil)
+	baseline, baselineVersion := ts.Document()
+	var loaded [][]byte
+	target.setLoad(func(_ context.Context, document []byte, _ string) error {
+		loaded = append(loaded, document)
+		return nil
+	})
+
+	code, _ := ts.get(t, "/change")
+	require.Equal(t, 200, code)
+	changed, _ := ts.Document()
+	require.NotEqual(t, baseline, changed)
+	starts, stops := target.count("start-begin"), target.count("stop")
+
+	code, body := ts.get(t, "/start?config=default")
+
+	require.Equal(t, 200, code)
+	require.Contains(t, body, "flagd started successfully")
+	require.Equal(t, starts, target.count("start-begin"), "no start: %v", target.log())
+	require.Equal(t, stops, target.count("stop"), "no stop: %v", target.log())
+	require.Len(t, loaded, 2)
+	require.Equal(t, baseline, loaded[1])
+	document, version := ts.Document()
+	require.Equal(t, baseline, document)
+	require.Equal(t, baselineVersion, version)
+	require.Equal(t, baseline, ts.rendered(t))
+
+	// the baseline is in force already: nothing to load
+	code, _ = ts.get(t, "/start")
+	require.Equal(t, 200, code)
+	require.Len(t, loaded, 2)
+	require.Equal(t, starts, target.count("start-begin"))
+}
+
+// /start with another configuration starts in full, from the baseline.
+func TestStartOfAnotherConfigurationRestarts(t *testing.T) {
+	target := &fakeTarget{}
+	ts := newTestServer(t, target, nil)
+	baseline, _ := ts.Document()
+	ts.get(t, "/change")
+	starts := target.count("start-begin")
+
+	code, _ := ts.get(t, "/start?config=ssl")
+
+	require.Equal(t, 200, code)
+	require.Equal(t, starts+1, target.count("start-begin"))
+	require.Equal(t, "ssl", ts.config())
+	document, _ := ts.Document()
+	require.Equal(t, baseline, document)
+	require.Equal(t, baseline, ts.rendered(t))
+}
+
+// /start after /stop starts normally, from the baseline, and opens the target again.
+func TestStartAfterStopStartsInFull(t *testing.T) {
+	target := &fakeTarget{}
+	ts := newTestServer(t, target, nil)
+	baseline, _ := ts.Document()
+	ts.get(t, "/change")
+	ts.get(t, "/stop")
+	starts, opens := target.count("start-begin"), target.count("open")
+
+	code, _ := ts.get(t, "/start")
+
+	require.Equal(t, 200, code)
+	require.Equal(t, starts+1, target.count("start-begin"))
+	require.Equal(t, opens+1, target.count("open"))
+	document, _ := ts.Document()
+	require.Equal(t, baseline, document)
+}
+
+// A restore the target refuses falls back to a full start, which cancels a pending restart as any start does.
+func TestStartFallsBackWhenTheRestoreFails(t *testing.T) {
+	target := &fakeTarget{}
+	ts := newTestServer(t, target, nil)
+	ts.get(t, "/change")
+	target.setLoad(func(context.Context, []byte, string) error { return ErrNoRuntime })
+	starts := target.count("start-begin")
+
+	code, _ := ts.get(t, "/start")
+
+	require.Equal(t, 200, code)
+	require.Equal(t, starts+1, target.count("start-begin"))
+}
+
+// An unknown configuration changes nothing: the changed flags stay and nothing is loaded or started.
+func TestUnknownConfigurationKeepsTheChange(t *testing.T) {
+	target := &fakeTarget{}
+	ts := newTestServer(t, target, nil)
+	ts.get(t, "/change")
+	changed, _ := ts.Document()
+	calls := len(target.log())
+
+	code, _ := ts.get(t, "/start?config=nope")
+
+	require.Equal(t, 500, code)
+	document, _ := ts.Document()
+	require.Equal(t, changed, document)
+	require.Len(t, target.log(), calls)
+}

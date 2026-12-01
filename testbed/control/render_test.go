@@ -94,15 +94,15 @@ func TestRenderLifecycle(t *testing.T) {
 		return err == nil && string(data) == string(golden(t, "change1"))
 	}, 5*time.Second, 10*time.Millisecond, "rendered again after the start, from the state that survived: %v", target.log())
 
-	// a start renders it again, even if it was removed
+	// a start renders it again, even if it was removed, and restores the baseline flags
 	require.NoError(t, os.Remove(ts.render))
 	code, _ = ts.get(t, "/start")
 	require.Equal(t, 200, code)
-	require.Equal(t, golden(t, "change1"), ts.rendered(t), "rendered after a start")
+	require.Equal(t, atStart, ts.rendered(t), "rendered after a start: the baseline, not the change")
 
 	// /stop does not remove it, as the launchpad does not
 	ts.get(t, "/stop")
-	require.Equal(t, golden(t, "change1"), ts.rendered(t))
+	require.Equal(t, atStart, ts.rendered(t))
 }
 
 func TestNoRenderTurnsTheFileOff(t *testing.T) {

@@ -103,7 +103,7 @@ func TestTheTopLevelBlockOnlyReadsUnlessADeployWorkflowSaysWhy(t *testing.T) {
 	// WorkflowPermissions.test_the_top_level_block_only_reads_unless_a_deploy_workflow_says_why
 	// the Pages deploy workflows are upstream flagd's, gated to open-feature/flagd
 	deploy := map[string]map[string]any{"docs.yaml": {"contents": "read"}}
-	special := map[string]map[string]any{"lint-pr.yaml": {"pull-requests": "write"}}
+	special := map[string]map[string]any{"lint-pr.yaml": {"pull-requests": "read"}}
 	_, docs := workflowDocs(t)
 	for name, doc := range docs {
 		t.Run(name, func(t *testing.T) {
@@ -156,10 +156,12 @@ func TestTheRegistryLoginsArePublishImagesAndThePinnedReleaseWorkflow(t *testing
 	}
 }
 
-func TestLintPRRunsOnPullRequestTargetWithoutThePullRequestsCode(t *testing.T) {
-	// WorkflowPermissions.test_lint_pr_runs_on_pull_request_target_without_the_pull_requests_code
+func TestLintPRRunsOnPullRequestWithoutCheckingOutOrRunningAnything(t *testing.T) {
+	// upstream flagd#2126 moved lint-pr from pull_request_target to a read-only pull_request; it still only validates
+	// the title, so it checks out no code and runs no shell.
 	text := read(t, ".github", "workflows", "lint-pr.yaml")
-	assertIn(t, text, "pull_request_target:")
+	assertIn(t, text, "pull_request:")
+	assertNotIn(t, text, "pull_request_target")
 	for _, gone := range []string{"actions/checkout", "github.event.pull_request.head", "run:"} {
 		assertNotIn(t, text, gone)
 	}

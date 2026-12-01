@@ -30,12 +30,19 @@ type Server struct {
 	// are guarded by mu.
 	current string
 	restart context.CancelFunc
+	// open is true while the target is started and open to its clients: from a start that got ready until a /stop, a
+	// /restart or a failed start. Guarded by mu.
+	open bool
 
 	// docMu guards the combined flag document, which the target reads while a call holds mu.
 	docMu    sync.RWMutex
 	combined map[string]any
 	document []byte
 	version  string
+	// baseline is the document load combined from the raw flags. No /change touches it: a change works on a copy.
+	baseline         map[string]any
+	baselineDocument []byte
+	baselineVersion  string
 
 	addrMu sync.Mutex
 	addr   string
@@ -139,7 +146,25 @@ func (s *Server) load() error {
 		return err
 	}
 	s.setDocument(combined, document, version)
+	s.docMu.Lock()
+	s.baseline, s.baselineDocument, s.baselineVersion = combined, document, version
+	s.docMu.Unlock()
 	return nil
+}
+
+// restoreBaseline makes the baseline the combined flag document again and reports whether that changed it.
+func (s *Server) restoreBaseline() bool {
+	s.docMu.Lock()
+	defer s.docMu.Unlock()
+	changed := s.version != s.baselineVersion
+	s.combined, s.document, s.version = s.baseline, s.baselineDocument, s.baselineVersion
+	return changed
+}
+
+func (s *Server) snapshot() (map[string]any, []byte, string) {
+	s.docMu.RLock()
+	defer s.docMu.RUnlock()
+	return s.combined, s.document, s.version
 }
 
 // response is the JSON body of every answer but the failures of /change.
@@ -154,7 +179,9 @@ func respond(w http.ResponseWriter, code int, status, message string) {
 	_ = json.NewEncoder(w).Encode(response{Status: status, Message: message})
 }
 
-// handleStart starts the target with the configuration named by ?config=, or with the one in use.
+// handleStart starts the target with the configuration named by ?config=, or with the one in use, from the baseline
+// flags: a /change does not survive it. When the target already runs that configuration and is open, the baseline is
+// loaded into it in place and the target is not restarted; any other start is a full start.
 func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	config := r.URL.Query().Get("config")
 
@@ -163,7 +190,16 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	if config == "" {
 		config = s.current
 	}
-	err := s.start(context.WithoutCancel(r.Context()), config)
+	ctx := context.WithoutCancel(r.Context())
+	err := s.resume(ctx, config)
+	if err != nil {
+		previous, previousBytes, previousVersion := s.snapshot()
+		s.restoreBaseline()
+		err = s.start(ctx, config)
+		if errors.Is(err, ErrUnknownConfiguration) {
+			s.setDocument(previous, previousBytes, previousVersion) // nothing was started, so nothing is restored
+		}
+	}
 	// A start cancels a pending restart, as the launchpad's does, whether or not it gets ready. An unknown
 	// configuration is the exception: it changes nothing, so the outage that the restart is going to end goes on.
 	if !errors.Is(err, ErrUnknownConfiguration) {
@@ -174,6 +210,33 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, http.StatusOK, "success", "flagd started successfully")
+}
+
+// errNoResume is the answer of resume when the start has to be a full one.
+var errNoResume = errors.New("the target cannot be reused")
+
+// resume restores the baseline flags in the running target without restarting it. It applies only to the
+// configuration in use, on a target that is open and ready. It returns errNoResume when it does not apply, and the
+// error of the load when that failed; the caller then starts in full. The caller holds mu.
+func (s *Server) resume(parent context.Context, config string) error {
+	if !s.open || config != s.current || s.restart != nil || !s.known(config) || !s.target.Ready() {
+		return errNoResume
+	}
+	previous, previousBytes, previousVersion := s.snapshot()
+	if !s.restoreBaseline() {
+		return nil // the target holds the baseline already
+	}
+	ctx, cancel := context.WithTimeout(parent, s.cfg.ChangeTimeout)
+	defer cancel()
+	document, version := s.Document()
+	if err := s.target.Load(ctx, document, version); err != nil {
+		s.setDocument(previous, previousBytes, previousVersion)
+		return err
+	}
+	if err := s.render(document); err != nil {
+		s.log.Error("failed to render the combined flags", "error", err)
+	}
+	return nil
 }
 
 // errNotReady is a start that returned without the target being ready.
@@ -212,11 +275,13 @@ func (s *Server) start(ctx context.Context, config string) error {
 	}
 
 	s.current = config
+	s.open = true
 	return nil
 }
 
 // closeAfterFailedStart keeps the target closed, as the launchpad kills flagd when its health check times out.
 func (s *Server) closeAfterFailedStart() {
+	s.open = false
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := s.target.Stop(ctx); err != nil {
@@ -241,6 +306,7 @@ func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cancelRestartLocked()
+	s.open = false
 	if err := s.target.Stop(context.WithoutCancel(r.Context())); err != nil {
 		respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to stop flagd: %v", err))
 		return
@@ -266,6 +332,7 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.restart = cancel
 	s.unrender()
+	s.open = false
 	if err := s.target.Stop(context.WithoutCancel(r.Context())); err != nil {
 		s.log.Error("failed to restart flagd", "error", err)
 	}

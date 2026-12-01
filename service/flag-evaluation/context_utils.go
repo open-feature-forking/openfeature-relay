@@ -29,7 +29,7 @@ func selectorFromHeader(ctx context.Context, log *logger.Logger, header http.Hea
 }
 
 // flagNotFound is the resolver for a request whose bound and client's selectors conflict: no flag matches both.
-func flagNotFound[T constraints](context.Context, string, string, map[string]any) (T, string, string, map[string]any, error) {
+func flagNotFound[T constraints](context.Context, string, string, map[string]any) (T, string, string, map[string]any, bool, error) {
 	var zero T
-	return zero, "", model.ErrorReason, map[string]any{}, errors.New(model.FlagNotFoundErrorCode)
+	return zero, "", model.ErrorReason, map[string]any{}, false, errors.New(model.FlagNotFoundErrorCode)
 }

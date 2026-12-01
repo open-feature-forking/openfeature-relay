@@ -289,9 +289,9 @@ func hashTree(t *testing.T, dirs ...string) map[string]string {
 	return out
 }
 
-// TestStartReloadsCleanedStore: a start with the configuration in use resets the runtime and reloads the combined flags
-// from memory, with the toggle made since, and renders the file again.
-func TestStartReloadsCleanedStore(t *testing.T) {
+// TestStartRestoresBaselineInPlace: a /start on the running configuration restores the baseline flags, serves them and
+// renders the file again.
+func TestStartRestoresBaselineInPlace(t *testing.T) {
 	b := newBed(t, 10*time.Second, nil)
 	b.requireVariant("foo")
 	b.mustGet("/change")
@@ -300,10 +300,54 @@ func TestStartReloadsCleanedStore(t *testing.T) {
 
 	b.mustGet("/start?config=default")
 
-	b.requireVariant("bar")
+	b.requireVariant("foo")
 	rendered, err := os.ReadFile(filepath.Join(b.dir, "flags", "allFlags.json"))
 	require.NoError(t, err)
 	require.Contains(t, string(rendered), `"changing-flag"`)
+}
+
+// TestFullStartServesBaseline: a /start after /stop is a full start with the same configuration, and it serves the
+// baseline, not the document a /change left in the source.
+func TestFullStartServesBaseline(t *testing.T) {
+	b := newBed(t, 10*time.Second, nil)
+	b.mustGet("/change")
+	b.requireVariant("bar")
+	b.mustGet("/stop")
+
+	b.mustGet("/start")
+
+	b.requireServing()
+	b.requireVariant("foo")
+	rendered, err := os.ReadFile(filepath.Join(b.dir, "flags", "allFlags.json"))
+	require.NoError(t, err)
+	require.Contains(t, string(rendered), `"changing-flag"`)
+}
+
+// TestStartDuringRestartServesBaseline: a /start inside the window of a /restart cancels the delayed start and serves
+// the baseline.
+func TestStartDuringRestartServesBaseline(t *testing.T) {
+	b := newBed(t, 10*time.Second, nil)
+	b.mustGet("/change")
+	b.requireVariant("bar")
+	b.mustGet("/restart?seconds=30")
+	b.requirePortsRefused()
+
+	b.mustGet("/start")
+
+	b.requireServing()
+	b.requireVariant("foo")
+}
+
+// TestDelayedRestartKeepsChange: the delayed start of a /restart is not a /start, so it keeps the change, as the
+// upstream launchpad does.
+func TestDelayedRestartKeepsChange(t *testing.T) {
+	b := newBed(t, 10*time.Second, nil)
+	b.mustGet("/change")
+	b.mustGet("/restart?seconds=1")
+	b.requirePortsRefused()
+	b.requireServing()
+
+	require.Eventually(t, func() bool { v, err := b.variant("http"); return err == nil && v == "bar" }, 10*time.Second, 50*time.Millisecond)
 }
 
 // TestSameNameDoesNotRebuild: only a change of the configuration builds a runtime.
@@ -441,20 +485,20 @@ func TestConfigSwitch(t *testing.T) {
 	switchTo("ssl")
 	got, err := b.variant("https")
 	require.NoError(t, err)
-	require.Equal(t, "bar", got, "the toggle survives a switch, and ssl serves TLS under the certificate of the test")
+	require.Equal(t, "foo", got, "the switch restores the baseline, and ssl serves TLS under the certificate of the test")
 	_, err = b.variant("http")
 	require.Error(t, err, "plain HTTP is refused under ssl")
 	switchTo("default")
 	require.Less(t, time.Since(began), 10*time.Second, "default to ssl and back")
-	b.requireVariant("bar")
+	b.requireVariant("foo")
 
 	switchTo("sync-payload")
 	b.requireServing()
-	b.requireVariant("bar")
+	b.requireVariant("foo")
 	switchTo("metadata")
 	b.requireServing()
 	switchTo("default")
-	b.requireVariant("bar")
+	b.requireVariant("foo")
 
 	require.Zero(t, listensBeforeOldReturned.Load(), "a rebuild waits for the old runtime to return from Run")
 }

@@ -220,9 +220,7 @@ func TestRPC(t *testing.T) {
 		tags = suiteTags(rpcOutageTags)
 	}
 
-	if err := runner.RunGherkinTestsWithSubtests(t, featurePaths, tags); err != nil {
-		t.Fatalf("Gherkin tests failed: %v", err)
-	}
+	runSuite(t, testframework.RPC, runner, featurePaths, tags, rpcScenarioFloor)
 }
 
 func TestInProcess(t *testing.T) {
@@ -255,7 +253,5 @@ func TestInProcess(t *testing.T) {
 	// Many tags are excluded because they require a more complex testbed than what's built here.
 	tags := suiteTags(inProcessTags)
 
-	if err := runner.RunGherkinTestsWithSubtests(t, featurePaths, tags); err != nil {
-		t.Fatalf("Gherkin tests failed: %v", err)
-	}
+	runSuite(t, testframework.InProcess, runner, featurePaths, tags, inProcessScenarioFloor)
 }

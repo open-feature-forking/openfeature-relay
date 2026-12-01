@@ -17,7 +17,7 @@ No standard distribution contains a module under `testbed/` (NFR-015).
 |-------|--------|--------------|
 | control module | `testbed/control` | serves the Launchpad API (`/start`, `/stop`, `/restart`, `/change`) on its own port, holds the combined flags in memory, renders them to `allFlags.json`, and drives a runtime through a control target |
 | listener gate | `service/transport/gate` | the layer through which the runtime opens its listeners; closing it closes every port the way a killed process does |
-| runtime reset | `runtime` (`Runtime.Reset`) | empties the store and loads every source again, so every start begins from the sources' flags |
+| runtime reset | `runtime` (`Runtime.Reset`) | empties the store and loads every source again, so a start serves the baseline flags of the sources |
 | testbed source | `testbed/source` | a sync provider with the scheme `testbed:` that serves the combined flags from memory, so the runtime reads no file the testbed changes |
 | flagd target | `testbed/cmd` | the control target for flagd: the gate, the reset, the testbed source and a configuration switch |
 
@@ -37,8 +37,8 @@ The runtime opens every listener through the gate's `Listen`, which has the sign
 
 ## The reset
 
-A `/start` with the configuration in use keeps the process and the runtime.
-The testbed closes the gate, calls `Runtime.Reset`, and opens the gate once the runtime is ready again.
+A `/start` with the configuration in use keeps the process and the runtime, and restores the baseline flags: the combined flags as they were read from the raw flags, so a `/change` does not survive it.
+While the testbed is open to its clients, it does not reset the runtime. It loads the baseline document the way `/change` does, waits until the store holds it, renders `allFlags.json` and answers, with the gate open throughout; when the baseline is in force already it loads nothing. After a `/stop` or `/restart`, and after a failed start, the testbed closes the gate, calls `Runtime.Reset`, and opens the gate once the runtime is ready again.
 
 `Reset` removes every flag and document in one step, takes the runtime out of readiness, and has every sync provider deliver its full flag configuration again, an unchanged source included.
 It returns when every source is accepted again, or names the sources that were not when the start timeout ends.

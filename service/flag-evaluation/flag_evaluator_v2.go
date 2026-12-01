@@ -24,6 +24,7 @@ import (
 type FlagEvaluationServiceV2 struct {
 	logger                     *logger.Logger
 	eval                       evaluator.IResolver
+	values                     evaluator.ValueResolver
 	metrics                    *flagdService.Metrics
 	eventingConfiguration      IEvents
 	flagEvalTracer             telemetry.Tracer
@@ -44,6 +45,7 @@ func NewFlagEvaluationServiceV2(log *logger.Logger,
 	svc := &FlagEvaluationServiceV2{
 		logger:                     log,
 		eval:                       eval,
+		values:                     evaluator.ValueResolverOf(eval),
 		metrics:                    flagdService.NewMetrics(telemetry.OrNoop(tp).Meter(flagdService.MetricsScope)),
 		eventingConfiguration:      eventingCfg,
 		flagEvalTracer:             telemetry.OrNoop(tp).Tracer("flagd.evaluation.v2"),
@@ -152,7 +154,7 @@ func (s *FlagEvaluationServiceV2) ResolveBoolean(
 
 	res := connect.NewResponse(&evalV2.ResolveBooleanResponse{})
 	err = resolveV2(
-		ctx, span, s.logger, s.eval.ResolveBooleanValue, req.Header(),
+		ctx, span, s.logger, s.values.ResolveBooleanWithValue, req.Header(),
 		req.Msg.GetFlagKey(), req.Msg.GetContext(),
 		&booleanResponseV2{evalV2Resp: res},
 		s.metrics, s.contextValues, s.headerToContextKeyMappings,
@@ -174,7 +176,7 @@ func (s *FlagEvaluationServiceV2) ResolveString(
 
 	res := connect.NewResponse(&evalV2.ResolveStringResponse{})
 	err = resolveV2(
-		ctx, span, s.logger, s.eval.ResolveStringValue, req.Header(),
+		ctx, span, s.logger, s.values.ResolveStringWithValue, req.Header(),
 		req.Msg.GetFlagKey(), req.Msg.GetContext(),
 		&stringResponseV2{evalV2Resp: res},
 		s.metrics, s.contextValues, s.headerToContextKeyMappings,
@@ -196,7 +198,7 @@ func (s *FlagEvaluationServiceV2) ResolveInt(
 
 	res := connect.NewResponse(&evalV2.ResolveIntResponse{})
 	err = resolveV2(
-		ctx, span, s.logger, s.eval.ResolveIntValue, req.Header(),
+		ctx, span, s.logger, s.values.ResolveIntWithValue, req.Header(),
 		req.Msg.GetFlagKey(), req.Msg.GetContext(),
 		&intResponseV2{evalV2Resp: res},
 		s.metrics, s.contextValues, s.headerToContextKeyMappings,
@@ -218,7 +220,7 @@ func (s *FlagEvaluationServiceV2) ResolveFloat(
 
 	res := connect.NewResponse(&evalV2.ResolveFloatResponse{})
 	err = resolveV2(
-		ctx, span, s.logger, s.eval.ResolveFloatValue, req.Header(),
+		ctx, span, s.logger, s.values.ResolveFloatWithValue, req.Header(),
 		req.Msg.GetFlagKey(), req.Msg.GetContext(),
 		&floatResponseV2{evalV2Resp: res},
 		s.metrics, s.contextValues, s.headerToContextKeyMappings,
@@ -240,7 +242,7 @@ func (s *FlagEvaluationServiceV2) ResolveObject(
 
 	res := connect.NewResponse(&evalV2.ResolveObjectResponse{})
 	err = resolveV2(
-		ctx, span, s.logger, s.eval.ResolveObjectValue, req.Header(),
+		ctx, span, s.logger, s.values.ResolveObjectWithValue, req.Header(),
 		req.Msg.GetFlagKey(), req.Msg.GetContext(),
 		&objectResponseV2{evalV2Resp: res},
 		s.metrics, s.contextValues, s.headerToContextKeyMappings,
@@ -269,7 +271,7 @@ func resolveV2[T constraints](ctx context.Context, span telemetry.Span, logger *
 	if selector, _ := ctx.Value(store.SelectorContextKey{}).(store.Selector); flagdService.MatchesNoFlags(selector) {
 		resolver = flagNotFound[T]
 	}
-	result, variant, reason, metadata, evalErr := resolver(ctx, reqID, flagKey, mergedContext)
+	result, variant, reason, metadata, hasValue, evalErr := resolver(ctx, reqID, flagKey, mergedContext)
 	if evalErr != nil {
 		logger.WarnWithID(reqID, fmt.Sprintf("returning error response, reason: %v", evalErr))
 		reason = model.ErrorReason
@@ -282,9 +284,10 @@ func resolveV2[T constraints](ctx context.Context, span telemetry.Span, logger *
 
 	span.SetAttributes(flagdService.SemConvFeatureFlagAttributes(flagKey, variant)...)
 
-	// no variant means no value (code default); reasons only affect telemetry and side effects such as caching
+	// no value (code default) is a resolution without a value; an engine may resolve a value with no variant.
+	// Reasons only affect telemetry and side effects such as caching
 	switch {
-	case evalErr == nil && variant == "":
+	case evalErr == nil && !hasValue:
 		if err := setReasonOnlyV2(resp, reason, metadata); err != nil {
 			logger.ErrorWithID(reqID, err.Error())
 			return fmt.Errorf("error setting reason-only response: %w", err)
