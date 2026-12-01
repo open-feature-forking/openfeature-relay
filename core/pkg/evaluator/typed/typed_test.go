@@ -209,6 +209,21 @@ func TestSingleCallLegacyRuleForAbsentDefault(t *testing.T) {
 	require.Equal(t, model.DisabledReason, reason)
 }
 
+func TestLegacyRuleSuppliedDisabledReasonIsANullResult(t *testing.T) {
+	ctx := context.WithValue(context.Background(), evaluator.ProtoVersionKey, "v1") //nolint:staticcheck // exported string key
+	a := New(one(evaluator.Result{Reason: model.DisabledReason, RuleReason: true}))
+
+	_, variant, reason, _, err := a.ResolveStringValue(ctx, "", "k", nil)
+	require.EqualError(t, err, model.FlagNotFoundErrorCode)
+	require.Equal(t, model.ErrorReason, reason)
+	require.Empty(t, variant)
+
+	// the current protocol keeps the reason the rule supplied
+	_, _, reason, _, err = a.ResolveStringValue(context.Background(), "", "k", nil)
+	require.NoError(t, err)
+	require.Equal(t, model.DisabledReason, reason)
+}
+
 func TestDisabled(t *testing.T) {
 	a := New(one(evaluator.Result{Reason: model.DisabledReason, Variant: "ignored"}))
 	v, variant, reason, _, err := a.ResolveIntValue(context.Background(), "", "k", nil)

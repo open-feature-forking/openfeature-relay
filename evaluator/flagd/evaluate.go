@@ -173,6 +173,8 @@ func (je *Resolver) resolveFlag(
 		FlagKey: flag.Key, FlagSet: store.FlagSetID(typed, nil), Variant: variant, Reason: reason, Metadata: metadata,
 	}
 
+	result.RuleReason = reason == model.DisabledReason && flag.State != Disabled
+
 	var zero any
 	if bulk {
 		zero, _ = zeroOfDefault(typed)

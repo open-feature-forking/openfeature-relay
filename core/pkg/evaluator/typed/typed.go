@@ -141,7 +141,7 @@ func classify(ctx context.Context, result evaluator.Result, n int, err error) re
 		return resolution{reason: model.ErrorReason, err: errors.New(model.FlagNotFoundErrorCode)}
 	case result.ErrorCode != "":
 		return resolution{variant: result.Variant, reason: model.ErrorReason, metadata: result.Metadata, err: errors.New(result.ErrorCode)}
-	case !result.HasValue && result.Reason == model.DisabledReason:
+	case !result.HasValue && result.Reason == model.DisabledReason && !result.RuleReason:
 		return resolution{reason: model.DisabledReason, metadata: result.Metadata}
 	case !result.HasValue:
 		if ctx.Value(evaluator.ProtoVersionKey) != nil {
