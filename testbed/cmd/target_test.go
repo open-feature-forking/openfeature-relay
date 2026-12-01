@@ -289,8 +289,7 @@ func hashTree(t *testing.T, dirs ...string) map[string]string {
 	return out
 }
 
-// TestStartReloadsCleanedStore: a start with the configuration in use resets the runtime and reloads the combined flags
-// from memory, with the toggle made since, and renders the file again.
+// TestStartReloadsCleanedStore: a /start restores the baseline flags, serves them and renders the file again.
 func TestStartReloadsCleanedStore(t *testing.T) {
 	b := newBed(t, 10*time.Second, nil)
 	b.requireVariant("foo")
@@ -300,7 +299,7 @@ func TestStartReloadsCleanedStore(t *testing.T) {
 
 	b.mustGet("/start?config=default")
 
-	b.requireVariant("bar")
+	b.requireVariant("foo")
 	rendered, err := os.ReadFile(filepath.Join(b.dir, "flags", "allFlags.json"))
 	require.NoError(t, err)
 	require.Contains(t, string(rendered), `"changing-flag"`)
@@ -441,20 +440,20 @@ func TestConfigSwitch(t *testing.T) {
 	switchTo("ssl")
 	got, err := b.variant("https")
 	require.NoError(t, err)
-	require.Equal(t, "bar", got, "the toggle survives a switch, and ssl serves TLS under the certificate of the test")
+	require.Equal(t, "foo", got, "the switch restores the baseline, and ssl serves TLS under the certificate of the test")
 	_, err = b.variant("http")
 	require.Error(t, err, "plain HTTP is refused under ssl")
 	switchTo("default")
 	require.Less(t, time.Since(began), 10*time.Second, "default to ssl and back")
-	b.requireVariant("bar")
+	b.requireVariant("foo")
 
 	switchTo("sync-payload")
 	b.requireServing()
-	b.requireVariant("bar")
+	b.requireVariant("foo")
 	switchTo("metadata")
 	b.requireServing()
 	switchTo("default")
-	b.requireVariant("bar")
+	b.requireVariant("foo")
 
 	require.Zero(t, listensBeforeOldReturned.Load(), "a rebuild waits for the old runtime to return from Run")
 }

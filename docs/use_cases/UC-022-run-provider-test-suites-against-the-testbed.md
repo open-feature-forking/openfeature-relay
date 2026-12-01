@@ -21,7 +21,7 @@
 
 1. GitHub Actions starts the compose stack with the testbed image.
 2. The control module combines the raw flags in memory and builds the runtime from the testbed configuration `default`, with `flags/allFlags.json` read from the testbed source. When the runtime is ready, the control module renders `allFlags.json` from the in-memory state and ports 8013 to 8015 open. Port 8080 of the control API opens only after the `default` configuration has started, as in flagd-testbed, and the suite waits for it.
-3. The suite calls `/start` for the configuration `default` in every scenario. The testbed closes the listener gate, resets and reloads the store, opens the gate when the runtime is ready again, and answers.
+3. The suite calls `/start` for the configuration `default` in every scenario. The testbed restores the baseline flags. When it is open already it loads them into the running runtime and answers once the store holds them; otherwise it closes the listener gate, resets and reloads the store, and opens the gate when the runtime is ready again.
 4. The suite evaluates flags over RPC, in-process sync or the rendered file.
 5. The suite calls `/change`. The testbed toggles `changing-flag` in the in-memory state, loads the new version into the store, renders `allFlags.json` atomically once the store holds it, and answers.
 6. The suite calls `/restart?seconds=N`. The testbed answers at once, closes the gate and removes the rendered `allFlags.json`; providers see refused connections, broken streams and a missing file. After N seconds it starts as in step 3, which renders the file again.
@@ -35,7 +35,7 @@
 **Flow:**
 
 1. The testbed closes the gate and cancels the runtime.
-2. The testbed builds a new runtime in the same process from that configuration and runs it; a `/start` with the configuration in use rebuilds nothing and is step 3. The control module stays up with its in-memory state, so toggles made by `/change` survive the switch.
+2. The testbed builds a new runtime in the same process from that configuration and runs it; a `/start` with the configuration in use rebuilds nothing and is step 3. The control module stays up with its in-memory state, and a `/start` restores the baseline flags, so no toggle made by `/change` survives the switch.
 3. When the runtime is ready, the testbed renders `allFlags.json`, opens the gate and answers `200`.
 4. Use case continues at step 4.
 

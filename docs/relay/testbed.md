@@ -37,8 +37,8 @@ The runtime opens every listener through the gate's `Listen`, which has the sign
 
 ## The reset
 
-A `/start` with the configuration in use keeps the process and the runtime.
-The testbed closes the gate, calls `Runtime.Reset`, and opens the gate once the runtime is ready again.
+A `/start` with the configuration in use keeps the process and the runtime, and restores the baseline flags: the combined flags as they were read from the raw flags, so a `/change` does not survive it.
+While the testbed is open to its clients, it does not reset the runtime. It loads the baseline document the way `/change` does, waits until the store holds it, renders `allFlags.json` and answers, with the gate open throughout; when the baseline is in force already it loads nothing. After a `/stop` or `/restart`, and after a failed start, the testbed closes the gate, calls `Runtime.Reset`, and opens the gate once the runtime is ready again.
 
 `Reset` removes every flag and document in one step, takes the runtime out of readiness, and has every sync provider deliver its full flag configuration again, an unchanged source included.
 It returns when every source is accepted again, or names the sources that were not when the start timeout ends.
