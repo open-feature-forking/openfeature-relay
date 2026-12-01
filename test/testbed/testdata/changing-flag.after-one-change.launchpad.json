@@ -7,6 +7,14 @@
         "foo": "foo"
       },
       "defaultVariant": "bar"
+    },
+    "unchanging-flag": {
+      "state": "ENABLED",
+      "variants": {
+        "bar": "bar",
+        "foo": "foo"
+      },
+      "defaultVariant": "foo"
     }
   }
 }

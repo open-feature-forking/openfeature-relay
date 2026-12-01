@@ -26,7 +26,7 @@ fixes on purpose, and each has a branch per kind:
 Every other case runs on both kinds. The relay branches run against any `IMAGE` with `KIND=relay`.
 
 The launchpad image is the oracle. `make testbed-launchpad-image` builds the testbed Dockerfile of the test-harness
-submodule with its default base, upstream flagd v0.18.1 pinned by digest, and not the way `test/integration` builds flagd.
+submodule with its default base, upstream flagd v0.19.0 pinned by digest, and not the way `test/integration` builds flagd.
 The ends of the idle event and sync streams during an outage are recorded in `testdata/outage-stream-ends.golden` from
 that image, and the relay testbed must end them the same way.
 
