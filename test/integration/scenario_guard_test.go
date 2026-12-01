@@ -1,0 +1,125 @@
+package integration_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"path/filepath"
+	"regexp"
+	"testing"
+
+	"github.com/cucumber/godog"
+	"github.com/cucumber/godog/formatters"
+	messages "github.com/cucumber/messages/go/v34"
+	"github.com/open-feature/go-sdk-contrib/tests/flagd/v2/testframework"
+)
+
+// The testframework runs godog without Strict, so a scenario with an undefined or pending step passes, and a run
+// that selects no scenario at all, as after a testbed bump that moves or renames its feature files, passes too. The
+// testframework builds its own godog.Options, so runSuite first walks the same features, tags and step definitions
+// without executing a step (godog v0.16 has no dry run: a before-step hook fails every step, and the formatter reads
+// which steps matched a definition) and fails when it finds no feature, fewer scenarios than the floor, or a step
+// without a definition. A step that is defined but returns godog.ErrPending is not seen.
+
+const testbedDir = "../../test-harness"
+
+// The default tags select 300 (RPC) and 326 (in-process) scenarios on the branch point (test-harness 9d8dace5); the
+// floors leave about 5% for a testbed that drops a few. Zero means the feature files were not found. Raise a floor
+// when the suite grows.
+const (
+	rpcScenarioFloor       = 285
+	inProcessScenarioFloor = 310
+)
+
+// knownUndefined matches the steps the testframework has no definition for that the suites passed before this guard:
+// 40 scenarios of targeting.feature ("Fractional operator with map key ordering" and "... advanced structures") put an
+// Object in the context, and the testframework implements that step, but its regex captures the value with
+// `"([^"]*)"$`, which the example values (`{"a": 1, "b": 2}`) contain quotes in, so the step is undefined and the
+// scenarios assert nothing. go-sdk-contrib fixed the capture to `"(.*)"$` in 4eda95ca (#932): remove the entry when
+// the testframework is bumped past it, and those 40 scenarios really run.
+var knownUndefined = regexp.MustCompile(`^a context containing a key "hashing_input", with type "Object" and with value `)
+
+// walk is what the walk of the suite found.
+type walk struct {
+	scenarios int
+	unmatched []string
+}
+
+// tally is a godog formatter that counts scenarios and records the steps no definition matches.
+type tally struct{ walk }
+
+func init() {
+	godog.Format("scenario-guard", "counts scenarios and unmatched steps", func(string, io.Writer) formatters.Formatter {
+		return &tallies
+	})
+}
+
+var tallies tally
+
+func (t *tally) TestRunStarted()                                   {}
+func (t *tally) Feature(*messages.GherkinDocument, string, []byte) {}
+func (t *tally) Pickle(*messages.Pickle)                           { t.scenarios++ }
+func (t *tally) Summary()                                          {}
+func (t *tally) Defined(p *messages.Pickle, s *messages.PickleStep, d *formatters.StepDefinition) {
+	if d == nil && !knownUndefined.MatchString(s.Text) {
+		t.unmatched = append(t.unmatched, "undefined: "+p.Name+": "+s.Text)
+	}
+}
+func (t *tally) Passed(*messages.Pickle, *messages.PickleStep, *formatters.StepDefinition)        {}
+func (t *tally) Skipped(*messages.Pickle, *messages.PickleStep, *formatters.StepDefinition)       {}
+func (t *tally) Failed(*messages.Pickle, *messages.PickleStep, *formatters.StepDefinition, error) {}
+func (t *tally) Undefined(*messages.Pickle, *messages.PickleStep, *formatters.StepDefinition)     {}
+func (t *tally) Pending(*messages.Pickle, *messages.PickleStep, *formatters.StepDefinition)       {}
+func (t *tally) Ambiguous(*messages.Pickle, *messages.PickleStep, *formatters.StepDefinition, error) {
+}
+
+// walkSuite lists the scenarios the tags select under featurePaths, without running them.
+func walkSuite(resolver testframework.ProviderType, featurePaths []string, tags string) (walk, int) {
+	tallies = tally{}
+	paths := make([]string, len(featurePaths))
+	for i, p := range featurePaths {
+		paths[i] = filepath.Join(testbedDir, p)
+	}
+	status := godog.TestSuite{
+		Name: "scenario-guard",
+		ScenarioInitializer: func(ctx *godog.ScenarioContext) {
+			testframework.InitializeScenario(ctx)
+			ctx.StepContext().Before(func(c context.Context, _ *godog.Step) (context.Context, error) {
+				return c, errors.New("walk only")
+			})
+		},
+		Options: &godog.Options{
+			Format: "scenario-guard",
+			Paths:  paths,
+			Tags:   tags,
+			Output: io.Discard,
+			// The testframework's Before hook reads these from the context, as RunGherkinTestsWithSubtests sets them;
+			// without them it panics, godog recovers it before the formatter sees step 1, and step 1 goes unchecked.
+			DefaultContext: context.WithValue(context.WithValue(context.Background(), "resolver", resolver), "flagDir", ""),
+		},
+	}.Run()
+	return tallies.walk, status
+}
+
+// runSuite runs one gherkin suite, after checking that it selects at least floor scenarios and leaves no step undefined.
+func runSuite(t *testing.T, resolver testframework.ProviderType, runner *testframework.TestbedRunner, featurePaths []string, tags string, floor int) {
+	t.Helper()
+	found, status := walkSuite(resolver, featurePaths, tags)
+	if status > 1 { // godog: 1 is a failed step, which every step of the walk is; more is a run that could not start
+		t.Fatalf("the features under %s could not be read (status %d): did the testbed move or rename them?", testbedDir, status)
+	}
+	for _, u := range found.unmatched {
+		t.Errorf("step without an implementation, which the testframework would pass: %s", u)
+	}
+	if found.scenarios < floor {
+		t.Fatalf("tags select %d scenarios, want at least %d: did the testbed move or rename its feature files?", found.scenarios, floor)
+	}
+	t.Logf("scenarios selected: %d", found.scenarios)
+	if t.Failed() {
+		return
+	}
+
+	if err := runner.RunGherkinTestsWithSubtests(t, featurePaths, tags); err != nil {
+		t.Fatalf("Gherkin tests failed: %v", err)
+	}
+}
