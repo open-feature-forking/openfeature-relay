@@ -137,11 +137,16 @@ func (m *Metrics) SyncServerStreamDuration(ctx context.Context, duration time.Du
 // SemConvFeatureFlagAttributes returns the feature flag attributes of the OpenTelemetry semantic conventions.
 // See https://opentelemetry.io/docs/reference/specification/trace/semantic_conventions/feature-flags/
 func SemConvFeatureFlagAttributes(key, variant string) []telemetry.Attribute {
-	return []telemetry.Attribute{
+	return AppendSemConvFeatureFlagAttributes(make([]telemetry.Attribute, 0, 3), key, variant)
+}
+
+// AppendSemConvFeatureFlagAttributes appends the attributes of SemConvFeatureFlagAttributes to dst.
+func AppendSemConvFeatureFlagAttributes(dst []telemetry.Attribute, key, variant string) []telemetry.Attribute {
+	return append(dst,
 		telemetry.String(featureFlagKey, key),
 		telemetry.String(featureFlagVariant, variant),
 		telemetry.String(featureFlagProvider, providerName),
-	}
+	)
 }
 
 func appendFlagSetID(attrs []telemetry.Attribute, metadata model.Metadata) []telemetry.Attribute {

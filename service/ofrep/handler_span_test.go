@@ -131,8 +131,8 @@ func TestOfrepEvaluationSpans(t *testing.T) {
 		wantStatus int
 		want       string
 	}{
-		{name: "single found", path: "/ofrep/v1/evaluate/flags/bool-flag", wantStatus: http.StatusOK, want: "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/POST[server]{http.request.method=POST,http.response.status_code=200,url.path=/ofrep/v1/evaluate/flags/bool-flag,url.scheme=http}\n  jsonEvaluator/resolveAnyValue[internal]{}\n"},
-		{name: "single not found", path: "/ofrep/v1/evaluate/flags/missing", wantStatus: http.StatusNotFound, want: "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/POST[server]{http.request.method=POST,http.response.status_code=404,url.path=/ofrep/v1/evaluate/flags/missing,url.scheme=http}\n  jsonEvaluator/resolveAnyValue[internal]{}\n"},
+		{name: "single found", path: "/ofrep/v1/evaluate/flags/bool-flag", wantStatus: http.StatusOK, want: "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/POST[server]{feature_flag.key=bool-flag,feature_flag.provider.name=flagd,feature_flag.result.variant=on,http.request.method=POST,http.response.status_code=200,url.path=/ofrep/v1/evaluate/flags/bool-flag,url.scheme=http}\n  jsonEvaluator/resolveAnyValue[internal]{}\n"},
+		{name: "single not found", path: "/ofrep/v1/evaluate/flags/missing", wantStatus: http.StatusNotFound, want: "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/POST[server]{feature_flag.key=missing,feature_flag.provider.name=flagd,feature_flag.result.variant=,http.request.method=POST,http.response.status_code=404,url.path=/ofrep/v1/evaluate/flags/missing,url.scheme=http}\n  jsonEvaluator/resolveAnyValue[internal]{}\n"},
 		{name: "bulk found", path: "/ofrep/v1/evaluate/flags", wantStatus: http.StatusOK, want: "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/POST[server]{http.request.method=POST,http.response.status_code=200,url.path=/ofrep/v1/evaluate/flags,url.scheme=http}\n  jsonEvaluator/resolveAll[internal]{}\n"},
 		{
 			name: "bulk selecting no flags", path: "/ofrep/v1/evaluate/flags", wantStatus: http.StatusOK,

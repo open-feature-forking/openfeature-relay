@@ -403,3 +403,23 @@ func TestConvert(t *testing.T) {
 		{Key: "zero"},
 	}))
 }
+
+func TestSetSpanAttributesOnlyOnARecordingSpan(t *testing.T) {
+	tr := tracer{}
+	attrs := []coretel.Attribute{coretel.String("k", "v")}
+
+	// neither a context without a span nor an unsampled span panics
+	tr.SetSpanAttributes(context.Background(), attrs)
+	unsampled := trace.NewTracerProvider(trace.WithSampler(trace.NeverSample())).Tracer("test")
+	ctx, s := unsampled.Start(context.Background(), "unsampled")
+	tr.SetSpanAttributes(ctx, attrs)
+	s.End()
+
+	exporter := tracetest.NewInMemoryExporter()
+	recording := trace.NewTracerProvider(trace.WithSyncer(exporter)).Tracer("test")
+	ctx, s = recording.Start(context.Background(), "recorded")
+	tr.SetSpanAttributes(ctx, attrs)
+	s.End()
+	require.Len(t, exporter.GetSpans(), 1)
+	require.Contains(t, exporter.GetSpans()[0].Attributes, attribute.String("k", "v"))
+}

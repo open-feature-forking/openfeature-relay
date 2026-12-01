@@ -347,3 +347,14 @@ func convertInto(dst []attribute.KeyValue, attrs []coretel.Attribute) []attribut
 	}
 	return dst
 }
+
+// SetSpanAttributes sets attrs on the span that ctx carries, if it is recording.
+func (t tracer) SetSpanAttributes(ctx context.Context, attrs []coretel.Attribute) {
+	s := oteltrace.SpanFromContext(ctx)
+	if !s.IsRecording() {
+		return
+	}
+	kvs := converted(attrs)
+	s.SetAttributes(*kvs...)
+	release(kvs)
+}

@@ -265,10 +265,6 @@ func (w *world) evaluate() error {
 	case variant == "":
 		w.details.value = w.fallback
 	}
-	if w.details.reason == model.FallbackReason {
-		// an internal reason that the API reports as the default
-		w.details.reason = model.DefaultReason
-	}
 	return nil
 }
 

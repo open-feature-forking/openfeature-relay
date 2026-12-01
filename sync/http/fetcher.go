@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -24,8 +25,10 @@ type Fetcher struct {
 	uri        string
 	logger     *logger.Logger
 	authHeader string
-	headers    map[string]string
-	timeoutS   time.Duration
+	// authHeaderPath, when set, takes precedence over authHeader
+	authHeaderPath string
+	headers        map[string]string
+	timeoutS       time.Duration
 
 	client          Client
 	oauthCredential *oauthCredentialHandler
@@ -53,17 +56,36 @@ func NewFetcher(config sync.SourceConfig, log *logger.Logger) *Fetcher {
 		canonicalHeaders[http.CanonicalHeaderKey(k)] = v
 	}
 
+	fetchLogger := log.WithFields(
+		zap.String("component", "sync"),
+		zap.String("sync", Provider),
+	)
+	if config.AuthHeader != "" && config.AuthHeaderPath != "" {
+		fetchLogger.Warn(fmt.Sprintf("both authHeader and authHeaderPath are set for %s, authHeader is ignored", config.URI))
+	}
+
 	return &Fetcher{
-		uri: config.URI,
-		logger: log.WithFields(
-			zap.String("component", "sync"),
-			zap.String("sync", Provider),
-		),
+		uri:             config.URI,
+		logger:          fetchLogger,
 		authHeader:      config.AuthHeader,
+		authHeaderPath:  config.AuthHeaderPath,
 		headers:         canonicalHeaders,
 		timeoutS:        time.Duration(config.TimeoutS),
 		oauthCredential: oauthCredential,
 	}
+}
+
+// getAuthHeader reads authHeaderPath on every request so rotated secrets are picked up
+func (f *Fetcher) getAuthHeader() (string, error) {
+	if f.authHeaderPath == "" {
+		return f.authHeader, nil
+	}
+	value, err := os.ReadFile(f.authHeaderPath)
+	if err != nil {
+		return "", fmt.Errorf("error reading authHeaderPath %s: %w", f.authHeaderPath, err)
+	}
+	// mounted secrets often end with a newline
+	return strings.TrimSpace(string(value)), nil
 }
 
 // joinVersion and splitVersion build and read the source version: "<digest> <etag>".
@@ -88,8 +110,12 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 	}
 	req.Header.Add("Accept", "application/json")
 	req.Header.Add("Accept", "application/yaml")
-	if f.authHeader != "" {
-		req.Header.Set("Authorization", f.authHeader)
+	authHeader, err := f.getAuthHeader()
+	if err != nil {
+		return sync.FetchResult{}, err
+	}
+	if authHeader != "" {
+		req.Header.Set("Authorization", authHeader)
 	}
 	if previousETag != "" {
 		req.Header.Set("If-None-Match", previousETag)

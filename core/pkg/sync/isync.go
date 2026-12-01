@@ -66,13 +66,15 @@ type SourceConfig struct {
 	// Format names the configuration format of the source's flag configuration; empty is flagd's own.
 	Format string `json:"format,omitempty"`
 
-	AuthHeader   string `json:"authHeader,omitempty"`
-	CertPath     string `json:"certPath,omitempty"`
-	TLS          bool   `json:"tls,omitempty"`
-	ProviderID   string `json:"providerID,omitempty"`
-	Selector     string `json:"selector,omitempty"`
-	Interval     uint32 `json:"interval,omitempty"`
-	IntervalSeed string `json:"intervalSeed,omitempty"`
+	AuthHeader string `json:"authHeader,omitempty"`
+	// AuthHeaderPath is a file with the Authorization header value; takes precedence over AuthHeader
+	AuthHeaderPath string `json:"authHeaderPath,omitempty"`
+	CertPath       string `json:"certPath,omitempty"`
+	TLS            bool   `json:"tls,omitempty"`
+	ProviderID     string `json:"providerID,omitempty"`
+	Selector       string `json:"selector,omitempty"`
+	Interval       uint32 `json:"interval,omitempty"`
+	IntervalSeed   string `json:"intervalSeed,omitempty"`
 	// StaleAfter is the number of seconds without contact with the source after which flagd is not ready. Absent or
 	// zero, the source never goes stale. Needs a sync provider that reports its last contact (ContactReporter).
 	StaleAfter uint32 `json:"staleAfter,omitempty"`

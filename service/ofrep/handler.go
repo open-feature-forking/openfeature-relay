@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/gorilla/mux"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator"
@@ -45,6 +46,7 @@ type handler struct {
 	contextValues              map[string]any
 	headerToContextKeyMappings map[string]string
 	metricsRecorder            *service.Metrics
+	spans                      telemetry.SpanAttributeSetter // nil when the tracer cannot return the span of a context
 
 	versioner             configVersioner
 	sseEnabled            bool
@@ -78,6 +80,7 @@ func NewOfrepHandler(
 		contextValues:              contextValues,
 		headerToContextKeyMappings: headerToContextKeyMappings,
 		metricsRecorder:            service.NewMetrics(tp.Meter(service.MetricsScope)),
+		spans:                      spanReader(tp.Tracer(service.EvaluatorTracerName)),
 		versioner:                  sseCfg.Versioner,
 		sseEnabled:                 sseCfg.Enabled,
 		sseInactivityDelaySec:      sseCfg.InactivityDelaySec,
@@ -111,6 +114,29 @@ func NewOfrepHandler(
 
 	// tracing only; metrics are recorded by metricsmw above
 	return tp.HTTPServerSpans(router, "flagd.ofrep")
+}
+
+// setSpanAttributes sets the feature flag attributes on the span of the request, the server span.
+func (h *handler) setSpanAttributes(ctx context.Context, flagKey, variant string) {
+	if h.spans == nil {
+		return
+	}
+	buf := spanAttrPool.Get().(*[]telemetry.Attribute)
+	*buf = service.AppendSemConvFeatureFlagAttributes((*buf)[:0], flagKey, variant)
+	h.spans.SetSpanAttributes(ctx, *buf)
+	clear(*buf)
+	spanAttrPool.Put(buf)
+}
+
+// spanAttrPool holds the attribute buffers of setSpanAttributes; the tracer copies what it keeps.
+var spanAttrPool = sync.Pool{New: func() any {
+	b := make([]telemetry.Attribute, 0, 3)
+	return &b
+}}
+
+func spanReader(t telemetry.Tracer) telemetry.SpanAttributeSetter {
+	r, _ := t.(telemetry.SpanAttributeSetter)
+	return r
 }
 
 func (h *handler) HandleFlagEvaluation(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +190,7 @@ func (h *handler) HandleFlagEvaluation(w http.ResponseWriter, r *http.Request) {
 	} else {
 		evaluation = h.evaluator.ResolveAsAnyValue(ctx, requestID, flagKey, evaluationContext)
 	}
+	h.setSpanAttributes(ctx, flagKey, evaluation.Variant)
 	if h.metricsRecorder != nil {
 		h.metricsRecorder.RecordEvaluation(
 			ctx, evaluation.Error, evaluation.Reason, evaluation.Variant, evaluation.FlagKey,

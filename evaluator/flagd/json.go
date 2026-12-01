@@ -118,6 +118,7 @@ func NewResolver(store store.IStore, logger *logger.Logger) Resolver {
 	jl.AddOperator(StartsWithEvaluationName, NewStringComparisonEvaluator(logger).StartsWithEvaluation)
 	jl.AddOperator(EndsWithEvaluationName, NewStringComparisonEvaluator(logger).EndsWithEvaluation)
 	jl.AddOperator(SemVerEvaluationName, NewSemVerComparison(logger).SemVerEvaluation)
+	jl.AddOperator(ResolveEvaluationName, NewResolveEvaluator(logger).Evaluate)
 
 	return Resolver{store: store, Logger: logger}
 }
