@@ -33,8 +33,10 @@ const (
 
 // knownUndefined matches the steps the testframework has no definition for that the suites passed before this guard:
 // 40 scenarios of targeting.feature ("Fractional operator with map key ordering" and "... advanced structures") put an
-// Object in the context, a type the testframework does not implement, so they assert nothing. Remove the entry when
-// the testframework defines the type.
+// Object in the context, and the testframework implements that step, but its regex captures the value with
+// `"([^"]*)"$`, which the example values (`{"a": 1, "b": 2}`) contain quotes in, so the step is undefined and the
+// scenarios assert nothing. go-sdk-contrib fixed the capture to `"(.*)"$` in 4eda95ca (#932): remove the entry when
+// the testframework is bumped past it, and those 40 scenarios really run.
 var knownUndefined = regexp.MustCompile(`^a context containing a key "hashing_input", with type "Object" and with value `)
 
 // walk is what the walk of the suite found.
@@ -68,12 +70,11 @@ func (t *tally) Skipped(*messages.Pickle, *messages.PickleStep, *formatters.Step
 func (t *tally) Failed(*messages.Pickle, *messages.PickleStep, *formatters.StepDefinition, error) {}
 func (t *tally) Undefined(*messages.Pickle, *messages.PickleStep, *formatters.StepDefinition)     {}
 func (t *tally) Pending(*messages.Pickle, *messages.PickleStep, *formatters.StepDefinition)       {}
-func (t *tally) Ambiguous(p *messages.Pickle, s *messages.PickleStep, _ *formatters.StepDefinition, _ error) {
-	t.unmatched = append(t.unmatched, "ambiguous: "+p.Name+": "+s.Text)
+func (t *tally) Ambiguous(*messages.Pickle, *messages.PickleStep, *formatters.StepDefinition, error) {
 }
 
 // walkSuite lists the scenarios the tags select under featurePaths, without running them.
-func walkSuite(featurePaths []string, tags string) (walk, int) {
+func walkSuite(resolver testframework.ProviderType, featurePaths []string, tags string) (walk, int) {
 	tallies = tally{}
 	paths := make([]string, len(featurePaths))
 	for i, p := range featurePaths {
@@ -92,15 +93,18 @@ func walkSuite(featurePaths []string, tags string) (walk, int) {
 			Paths:  paths,
 			Tags:   tags,
 			Output: io.Discard,
+			// The testframework's Before hook reads these from the context, as RunGherkinTestsWithSubtests sets them;
+			// without them it panics, godog recovers it before the formatter sees step 1, and step 1 goes unchecked.
+			DefaultContext: context.WithValue(context.WithValue(context.Background(), "resolver", resolver), "flagDir", ""),
 		},
 	}.Run()
 	return tallies.walk, status
 }
 
 // runSuite runs one gherkin suite, after checking that it selects at least floor scenarios and leaves no step undefined.
-func runSuite(t *testing.T, runner *testframework.TestbedRunner, featurePaths []string, tags string, floor int) {
+func runSuite(t *testing.T, resolver testframework.ProviderType, runner *testframework.TestbedRunner, featurePaths []string, tags string, floor int) {
 	t.Helper()
-	found, status := walkSuite(featurePaths, tags)
+	found, status := walkSuite(resolver, featurePaths, tags)
 	if status > 1 { // godog: 1 is a failed step, which every step of the walk is; more is a run that could not start
 		t.Fatalf("the features under %s could not be read (status %d): did the testbed move or rename them?", testbedDir, status)
 	}

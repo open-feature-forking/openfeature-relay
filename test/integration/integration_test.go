@@ -217,7 +217,7 @@ func TestRPC(t *testing.T) {
 		tags = suiteTags(rpcOutageTags)
 	}
 
-	runSuite(t, runner, featurePaths, tags, rpcScenarioFloor)
+	runSuite(t, testframework.RPC, runner, featurePaths, tags, rpcScenarioFloor)
 }
 
 func TestInProcess(t *testing.T) {
@@ -250,5 +250,5 @@ func TestInProcess(t *testing.T) {
 	// Many tags are excluded because they require a more complex testbed than what's built here.
 	tags := suiteTags(inProcessTags)
 
-	runSuite(t, runner, featurePaths, tags, inProcessScenarioFloor)
+	runSuite(t, testframework.InProcess, runner, featurePaths, tags, inProcessScenarioFloor)
 }
