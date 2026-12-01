@@ -23,21 +23,27 @@ import (
 
 const testbedDir = "../../test-harness"
 
-// The default tags select 300 (RPC) and 326 (in-process) scenarios on the branch point (test-harness 9d8dace5); the
-// floors leave about 5% for a testbed that drops a few. Zero means the feature files were not found. Raise a floor
-// when the suite grows.
+// The default tags select 338 (RPC) and 334 (in-process) scenarios on test-harness v3.12.0; the floors leave about 5%
+// for a testbed that drops a few. Zero means the feature files were not found. Raise a floor when the suite grows.
 const (
-	rpcScenarioFloor       = 285
-	inProcessScenarioFloor = 310
+	rpcScenarioFloor       = 320
+	inProcessScenarioFloor = 315
 )
 
-// knownUndefined matches the steps the testframework has no definition for that the suites passed before this guard:
-// 40 scenarios of targeting.feature ("Fractional operator with map key ordering" and "... advanced structures") put an
-// Object in the context, and the testframework implements that step, but its regex captures the value with
-// `"([^"]*)"$`, which the example values (`{"a": 1, "b": 2}`) contain quotes in, so the step is undefined and the
-// scenarios assert nothing. go-sdk-contrib fixed the capture to `"(.*)"$` in 4eda95ca (#932): remove the entry when
-// the testframework is bumped past it, and those 40 scenarios really run.
-var knownUndefined = regexp.MustCompile(`^a context containing a key "hashing_input", with type "Object" and with value `)
+// knownUndefined matches the steps the testframework has no definition for that the suites passed before this guard.
+// Two kinds:
+//
+//   - A context key with type "Object": 40 scenarios of targeting.feature ("Fractional operator with map key ordering"
+//     and "... advanced structures", key "hashing_input") and 4 resolve-forgery scenarios ("Resolve can't be invoked /
+//     results can't be forged from context data", key "pick") put an Object in the context. The testframework
+//     implements that step, but its regex captures the value with `"([^"]*)"$`, which the example values
+//     (`{"a": 1, "b": 2}`) contain quotes in, so the step is undefined and the scenarios assert nothing. go-sdk-contrib
+//     fixed the capture to `"(.*)"$` in 4eda95ca (#932): remove the entry when the testframework is bumped past it, and
+//     those scenarios really run.
+//   - events.feature:50 (in-process), `the flag with key "unchanging-flag" should not be part of the event payload`:
+//     the testframework does not define it, not even on go-sdk-contrib main (a8a36ddc). Remove the entry when it does.
+var knownUndefined = regexp.MustCompile(`^a context containing a key "[^"]*", with type "Object" and with value ` +
+	`|^the flag with key "unchanging-flag" should not be part of the event payload$`)
 
 // walk is what the walk of the suite found.
 type walk struct {
