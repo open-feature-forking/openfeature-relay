@@ -17,6 +17,12 @@
 //     name, so the target and a pending restart stay as they were;
 //   - /change toggles the flag in memory and rewrites no file of the raw flags.
 //
+// One behaviour is taken from flagd-testbed's launchpad after v3.11.0: /start restores the baseline flags, so a /change
+// does not survive it; a full start restoring them is stricter than the launchpad of v3.11.0. When the target already
+// runs the configuration and is open, the baseline is loaded into it in place and the target is not stopped or started;
+// after a /stop, a /restart or a failed start, and for another configuration, the start is a full one. /restart keeps
+// the changed flags.
+//
 // A pending /restart is cancelled by every later /stop, /restart and /start, as the launchpad's is, a /start that
 // does not get ready included. The one exception is a /start of an unknown configuration, which changes nothing and
 // so leaves the pending restart in place.

@@ -21,7 +21,7 @@
 
 1. GitHub Actions starts the compose stack with the testbed image.
 2. The control module combines the raw flags in memory and builds the runtime from the testbed configuration `default`, with `flags/allFlags.json` read from the testbed source. When the runtime is ready, the control module renders `allFlags.json` from the in-memory state and ports 8013 to 8015 open. Port 8080 of the control API opens only after the `default` configuration has started, as in flagd-testbed, and the suite waits for it.
-3. The suite calls `/start` for the configuration `default` in every scenario. The testbed closes the listener gate, resets and reloads the store, opens the gate when the runtime is ready again, and answers.
+3. The suite calls `/start` for the configuration `default` in every scenario. The testbed restores the baseline flags. When it is open already it loads them into the running runtime and answers once the store holds them; otherwise it closes the listener gate, resets and reloads the store, and opens the gate when the runtime is ready again.
 4. The suite evaluates flags over RPC, in-process sync or the rendered file.
 5. The suite calls `/change`. The testbed toggles `changing-flag` in the in-memory state, loads the new version into the store, renders `allFlags.json` atomically once the store holds it, and answers.
 6. The suite calls `/restart?seconds=N`. The testbed answers at once, closes the gate and removes the rendered `allFlags.json`; providers see refused connections, broken streams and a missing file. After N seconds it starts as in step 3, which renders the file again.
@@ -35,7 +35,7 @@
 **Flow:**
 
 1. The testbed closes the gate and cancels the runtime.
-2. The testbed builds a new runtime in the same process from that configuration and runs it; a `/start` with the configuration in use rebuilds nothing and is step 3. The control module stays up with its in-memory state, so toggles made by `/change` survive the switch.
+2. The testbed builds a new runtime in the same process from that configuration and runs it; a `/start` with the configuration in use rebuilds nothing and is step 3. The control module stays up with its in-memory state, and a `/start` restores the baseline flags, so no toggle made by `/change` survives the switch.
 3. When the runtime is ready, the testbed renders `allFlags.json`, opens the gate and answers `200`.
 4. Use case continues at step 4.
 
@@ -107,12 +107,14 @@
 
 ### BR-001: Compatible API
 
-The control API keeps the Launchpad API of flagd-testbed v3.11.0: endpoints, paths, methods (any), payload shapes (JSON `{"status","message"}` with a trailing newline), messages and status codes, except four quirks that are fixed:
+The control API keeps the Launchpad API of flagd-testbed v3.11.0: endpoints, paths, methods (any), payload shapes (JSON `{"status","message"}` with a trailing newline), messages and status codes, except four quirks that are fixed and one behaviour taken from later upstream:
 
 - a failed start no longer replaces the remembered configuration;
 - an unknown configuration is answered at once (A9) and not after the readiness timeout;
 - `/change` rewrites no file; it alters the in-memory state;
 - an unknown configuration takes no port down and cancels no pending restart: flagd-testbed stops flagd before it starts the new configuration, so a `/start` with an unknown configuration takes 8013 to 8015 down, and the testbed leaves the gate, the runtime and a pending restart as they were (A9).
+
+The behaviour taken from later upstream: `/start` restores the baseline flags, so a `/change` does not survive it. It follows flagd-testbed#396 and the TCK control API, and is stricter than the v3 launchpad on a full start, which keeps the changed flags; `/restart` still keeps them.
 
 `/restart` answers at once and a later call cancels a pending restart; `/stop` cancels a pending restart; the start timeout is 10 seconds and the change timeout 5 seconds.
 
@@ -122,7 +124,7 @@ Closing the gate closes every listener of the runtime and gives every open conne
 
 ### BR-003: Cleaned Store per Start
 
-Every start empties the store, re-synchronizes every source, and opens the gate only when every source has been accepted again.
+Every start serves the baseline flags and opens the gate only when every source has been accepted. A start on the configuration in use, with the gate open, restores the baseline in place: it loads the baseline into the source and waits until the runtime accepts it, without closing the gate or emptying the store. Any other start (after a stop, a restart or a failed start, or for another configuration) loads the baseline into the source and resets or rebuilds the runtime.
 
 ### BR-004: The Runtime Reads No File the Testbed Changes
 

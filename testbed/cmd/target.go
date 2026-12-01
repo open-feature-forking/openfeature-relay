@@ -111,8 +111,16 @@ func (t *target) Start(ctx context.Context, config string) error {
 		if err := t.rebuild(ctx, config, path); err != nil {
 			return err
 		}
-	} else if err := rt.Reset(ctx); err != nil {
-		return err
+	} else {
+		// The source still holds the last document it was given, which a /change may have replaced, so the document
+		// the server asks to start with goes in first, under a version of its own.
+		document, version := t.document()
+		if err := t.source.Load(document, fmt.Sprintf("%s-%d", version, t.loads.Add(1))); err != nil {
+			return err
+		}
+		if err := rt.Reset(ctx); err != nil {
+			return err
+		}
 	}
 	return nil
 }
