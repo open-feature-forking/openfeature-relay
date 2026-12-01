@@ -81,7 +81,7 @@ func Check(t testing.TB, factory evaluator.Factory) contracttest.Report {
 	if err := evaluator.ValidateDeclarations(factory); err != nil {
 		return contracttest.Abort("invalid declarations: %v", err)
 	}
-	for _, p := range []string{suiteDir + "/gherkin", flagsFile} {
+	for _, p := range []string{suiteDir + "/gherkin", flagsFile, flagsFileFor([]string{"@jsonlogic-operators"})} {
 		if _, err := os.Stat(p); err != nil {
 			return contracttest.Abort("the testbed's evaluator suite is missing (%v): run `git submodule update --init test-harness`", err)
 		}

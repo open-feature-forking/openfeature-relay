@@ -32,7 +32,7 @@ const disabledTagsEnv = "TESTBED_DISABLE_TAGS"
 // withDisabledTags adds the exclusion of every tag in disabled that the expression does not exclude yet.
 func withDisabledTags(expression, disabled string) string {
 	for _, tag := range strings.Split(disabled, ",") {
-		if tag = strings.TrimSpace(tag); tag != "" && !strings.Contains(expression+" ", " && ~"+tag+" ") && !strings.HasSuffix(expression, " && ~"+tag) {
+		if tag = strings.TrimSpace(tag); tag != "" && !strings.Contains(expression+" ", " && ~"+tag+" ") {
 			expression += " && ~" + tag
 		}
 	}
