@@ -4,6 +4,8 @@ module integration_test
 go 1.27
 
 require (
+	github.com/cucumber/godog v0.16.0
+	github.com/cucumber/messages/go/v34 v34.2.1
 	github.com/go-git/go-git/v5 v5.19.2
 	github.com/open-feature/go-sdk-contrib/providers/flagd v0.8.0
 	github.com/open-feature/go-sdk-contrib/tests/flagd/v2 v2.3.1-0.20261013091024-232bb9fde8a7
@@ -42,8 +44,6 @@ require (
 	github.com/containerd/typeurl/v2 v2.3.0 // indirect
 	github.com/cpuguy83/dockercfg v0.3.2 // indirect
 	github.com/cucumber/gherkin/go/v42 v42.0.1 // indirect
-	github.com/cucumber/godog v0.16.0 // indirect
-	github.com/cucumber/messages/go/v34 v34.2.1 // indirect
 	github.com/cyphar/filepath-securejoin v0.6.1 // indirect
 	github.com/diegoholiveira/jsonlogic/v3 v3.10.2 // indirect
 	github.com/distribution/reference v0.6.0 // indirect
