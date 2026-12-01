@@ -56,8 +56,8 @@ func TestTypedSingleEvaluationRecordsFlagSetID(t *testing.T) {
 	metrics := &capturingEvaluationMetrics{}
 	err := resolveV2(
 		t.Context(), testSpan(t), logger.NewLogger(nil, false),
-		func(context.Context, string, string, map[string]any) (bool, string, string, map[string]interface{}, error) {
-			return false, "", model.ErrorReason, model.Metadata{"flagSetId": "selected-set"}, errors.New(model.FlagNotFoundErrorCode)
+		func(context.Context, string, string, map[string]any) (bool, string, string, map[string]interface{}, bool, error) {
+			return false, "", model.ErrorReason, model.Metadata{"flagSetId": "selected-set"}, false, errors.New(model.FlagNotFoundErrorCode)
 		},
 		http.Header{}, "missing", &structpb.Struct{}, boolResponseCapture{}, metrics, nil, nil,
 	)

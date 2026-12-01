@@ -275,7 +275,7 @@ func TestResolveAllValues(t *testing.T) {
 	require.Equal(t, map[string]any{"e": 1}, f.last.Context)
 
 	require.Len(t, values, 4)
-	require.Equal(t, evaluator.AnyValue{Value: true, Variant: "on", Reason: model.StaticReason, FlagKey: "a"}, values[0])
+	require.Equal(t, evaluator.AnyValue{Value: true, HasValue: true, Variant: "on", Reason: model.StaticReason, FlagKey: "a"}, values[0])
 	require.Equal(t, evaluator.AnyValue{Value: false, Reason: model.DefaultReason, FlagKey: "b"}, values[1], "the evaluator's typed zero is kept")
 	require.Equal(t, evaluator.AnyValue{Reason: model.DisabledReason, FlagKey: "c"}, values[2])
 	require.Equal(t, "d", values[3].FlagKey)

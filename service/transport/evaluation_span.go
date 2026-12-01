@@ -13,13 +13,14 @@ const EvaluatorTracerName = "jsonEvaluator"
 
 type tracedEvaluator struct {
 	evaluator.IResolver
+	values evaluator.ValueResolver
 	tracer telemetry.Tracer
 }
 
 // TraceEvaluations wraps an evaluator so that every evaluation request is recorded as an internal span
 // recorded by tracer, which belongs to the EvaluatorTracerName instrumentation scope.
 func TraceEvaluations(e evaluator.IResolver, tracer telemetry.Tracer) evaluator.IResolver {
-	return &tracedEvaluator{IResolver: e, tracer: tracer}
+	return &tracedEvaluator{IResolver: e, values: evaluator.ValueResolverOf(e), tracer: tracer}
 }
 
 func (t *tracedEvaluator) ResolveBooleanValue(
@@ -60,6 +61,46 @@ func (t *tracedEvaluator) ResolveObjectValue(
 	_, span := t.tracer.Start(ctx, "resolveObject")
 	defer span.End()
 	return t.IResolver.ResolveObjectValue(ctx, reqID, flagKey, context)
+}
+
+func (t *tracedEvaluator) ResolveBooleanWithValue(
+	ctx context.Context, reqID string, flagKey string, context map[string]any,
+) (bool, string, string, model.Metadata, bool, error) {
+	_, span := t.tracer.Start(ctx, "resolveBoolean")
+	defer span.End()
+	return t.values.ResolveBooleanWithValue(ctx, reqID, flagKey, context)
+}
+
+func (t *tracedEvaluator) ResolveStringWithValue(
+	ctx context.Context, reqID string, flagKey string, context map[string]any,
+) (string, string, string, model.Metadata, bool, error) {
+	_, span := t.tracer.Start(ctx, "resolveString")
+	defer span.End()
+	return t.values.ResolveStringWithValue(ctx, reqID, flagKey, context)
+}
+
+func (t *tracedEvaluator) ResolveIntWithValue(
+	ctx context.Context, reqID string, flagKey string, context map[string]any,
+) (int64, string, string, model.Metadata, bool, error) {
+	_, span := t.tracer.Start(ctx, "resolveInt")
+	defer span.End()
+	return t.values.ResolveIntWithValue(ctx, reqID, flagKey, context)
+}
+
+func (t *tracedEvaluator) ResolveFloatWithValue(
+	ctx context.Context, reqID string, flagKey string, context map[string]any,
+) (float64, string, string, model.Metadata, bool, error) {
+	_, span := t.tracer.Start(ctx, "resolveFloat")
+	defer span.End()
+	return t.values.ResolveFloatWithValue(ctx, reqID, flagKey, context)
+}
+
+func (t *tracedEvaluator) ResolveObjectWithValue(
+	ctx context.Context, reqID string, flagKey string, context map[string]any,
+) (map[string]any, string, string, model.Metadata, bool, error) {
+	_, span := t.tracer.Start(ctx, "resolveObject")
+	defer span.End()
+	return t.values.ResolveObjectWithValue(ctx, reqID, flagKey, context)
 }
 
 func (t *tracedEvaluator) ResolveAsAnyValue(
