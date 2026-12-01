@@ -40,6 +40,17 @@ var suiteDir = func() string {
 
 var flagsFile = filepath.Join(suiteDir, "flags", "testkit-flags.json")
 
+// flagsFileFor names the flags a scenario evaluates. The suite keeps the flags of its JSON Logic operator smoke tests in a
+// file of their own, and the scenarios of that feature carry its tag.
+func flagsFileFor(tags []string) string {
+	for _, t := range tags {
+		if t == "@jsonlogic-operators" {
+			return filepath.Join(filepath.Dir(flagsFile), "jsonlogic-operators-flags.json")
+		}
+	}
+	return flagsFile
+}
+
 // excludedTags lists the scenarios of the suite this evaluator is not expected to pass, with the reason.
 // flagd's own test-harness run excludes the same two tags.
 var excludedTags = []struct{ tag, reason string }{
@@ -116,6 +127,7 @@ type world struct {
 	factory   evaluator.Factory
 	evaluator evaluator.IResolver
 
+	flagsFile string
 	flagType string
 	flagKey  string
 	fallback any
@@ -134,8 +146,12 @@ type details struct {
 
 func initializeScenario(sc *godog.ScenarioContext, factory evaluator.Factory) {
 	w := &world{factory: factory}
-	sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
-		*w = world{factory: factory, context: map[string]any{}}
+	sc.Before(func(ctx context.Context, s *godog.Scenario) (context.Context, error) {
+		tags := make([]string, 0, len(s.Tags))
+		for _, t := range s.Tags {
+			tags = append(tags, t.Name)
+		}
+		*w = world{factory: factory, context: map[string]any{}, flagsFile: flagsFileFor(tags)}
 		return ctx, nil
 	})
 
@@ -155,7 +171,7 @@ func initializeScenario(sc *godog.ScenarioContext, factory evaluator.Factory) {
 // anEvaluator builds the evaluator over a store that flagd's configuration format loaded the
 // suite's flags into.
 func (w *world) anEvaluator() error {
-	data, err := os.ReadFile(flagsFile)
+	data, err := os.ReadFile(w.flagsFile)
 	if err != nil {
 		return fmt.Errorf("reading the suite's flags: %w", err)
 	}
