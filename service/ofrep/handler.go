@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/gorilla/mux"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator"
@@ -45,7 +46,7 @@ type handler struct {
 	contextValues              map[string]any
 	headerToContextKeyMappings map[string]string
 	metricsRecorder            *service.Metrics
-	spans                      telemetry.SpanReader // nil when the tracer cannot return the span of a context
+	spans                      telemetry.SpanAttributeSetter // nil when the tracer cannot return the span of a context
 
 	versioner             configVersioner
 	sseEnabled            bool
@@ -117,13 +118,24 @@ func NewOfrepHandler(
 
 // setSpanAttributes sets the feature flag attributes on the span of the request, the server span.
 func (h *handler) setSpanAttributes(ctx context.Context, flagKey, variant string) {
-	if h.spans != nil {
-		h.spans.SpanFromContext(ctx).SetAttributes(service.SemConvFeatureFlagAttributes(flagKey, variant)...)
+	if h.spans == nil {
+		return
 	}
+	buf := spanAttrPool.Get().(*[]telemetry.Attribute)
+	*buf = service.AppendSemConvFeatureFlagAttributes((*buf)[:0], flagKey, variant)
+	h.spans.SetSpanAttributes(ctx, *buf)
+	clear(*buf)
+	spanAttrPool.Put(buf)
 }
 
-func spanReader(t telemetry.Tracer) telemetry.SpanReader {
-	r, _ := t.(telemetry.SpanReader)
+// spanAttrPool holds the attribute buffers of setSpanAttributes; the tracer copies what it keeps.
+var spanAttrPool = sync.Pool{New: func() any {
+	b := make([]telemetry.Attribute, 0, 3)
+	return &b
+}}
+
+func spanReader(t telemetry.Tracer) telemetry.SpanAttributeSetter {
+	r, _ := t.(telemetry.SpanAttributeSetter)
 	return r
 }
 

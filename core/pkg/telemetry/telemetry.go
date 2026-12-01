@@ -212,8 +212,8 @@ func ValidateDeclarations(f Factory) error {
 	return nil
 }
 
-// SpanReader is implemented by a Tracer that can return the span a context carries, such as the server span that
-// HTTPServerSpans started for a request.
-type SpanReader interface {
-	SpanFromContext(ctx context.Context) Span
+// SpanAttributeSetter is implemented by a Tracer that can set attributes on the span a context carries, such as the
+// server span that HTTPServerSpans started for a request. It does nothing when the context carries no recording span.
+type SpanAttributeSetter interface {
+	SetSpanAttributes(ctx context.Context, attrs []Attribute)
 }
