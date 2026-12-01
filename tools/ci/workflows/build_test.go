@@ -207,6 +207,13 @@ func TestChangesIsTheSingleGate(t *testing.T) { // test_changes_is_the_single_ga
 			}
 		})
 	}
+	// the testbed 4.x contract is not a required check: its failure stays out of the verdict, and nothing waits on it
+	assertIn(t, all["testbed-v4-contract"], "    continue-on-error: true\n")
+	for n, j := range all {
+		if regexp.MustCompile(`needs:.*testbed-v4-contract`).MatchString(j) {
+			t.Errorf("job %s needs testbed-v4-contract", n)
+		}
+	}
 	needsChanges := regexp.MustCompile(`needs:.*\bchanges\b`)
 	for _, n := range []string{"lint", "test", "integration-test", "release-dry-run", "load-smoke", "load-test"} {
 		j, ok := all[n]
@@ -289,6 +296,9 @@ func TestFlagsFollowTheDiff(t *testing.T) { // test_flags_follow_the_diff
 		"flagd/cmd/main.go", "test/upgrade/x_test.go", ".github/workflows/build.yaml", "x/Dockerfile")
 	check("upgrade", false, "README.md", "docs/vision.md", "Makefile", "core/pkg/evaluator/x.go", "service/ofrep/x.go",
 		"sync/http/go.mod", "runtime/go.sum", "go.sum", "testbed/cmd/main.go")
+	check("testbed_v4", true, "testbed/control/x.go", "test/testbed/launchpad-v4.image", "distributions/flagd-testbed/Dockerfile",
+		"test-harness", ".github/scripts/testbed-x.sh", ".github/workflows/build.yaml")
+	check("testbed_v4", false, "core/pkg/x.go", "README.md", "test-harness/x", "distributions/flagd-full/manifest.yaml")
 	check("reference", true, "builder/reference/Dockerfile", "test/image/x_test.go", "flagd/build.Dockerfile")
 	check("reference", false, "core/pkg/x.go", "README.md", "test/upgrade/x_test.go")
 	check("image", true, "go.sum", "core/go.mod", "flagd/build.Dockerfile", "distributions/flagd-full/Dockerfile")

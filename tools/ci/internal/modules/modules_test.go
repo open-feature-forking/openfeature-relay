@@ -110,7 +110,7 @@ func TestFlagsFollowTheDiff(t *testing.T) { // test_workflows.py: test_flags_fol
 			"test/upgrade/x_test.go", ".github/workflows/build.yaml"}, true},
 		{"upgrade", []string{"core/pkg/evaluator/x.go", "service/ofrep/x.go", "sync/http/go.mod", "runtime/go.sum", "go.sum",
 			"README.md", "docs/vision.md", "Makefile"}, false},
-		{"testbed_v4", []string{"testbed/control/x.go", "test/testbed/launchpad-v4.image", "test/testbed/testbed_test.go", ".github/workflows/build.yaml"}, true},
+		{"testbed_v4", []string{"testbed/control/x.go", "test/testbed/launchpad-v4.image", "test/testbed/testbed_test.go", "distributions/flagd-testbed/Dockerfile", "test-harness", ".github/workflows/build.yaml"}, true},
 		{"testbed_v4", []string{"core/pkg/x.go", "test/upgrade/x_test.go", "README.md", "Makefile", "tools/ci/x.go"}, false},
 		{"reference", []string{"builder/reference/Dockerfile", "test/image/x_test.go", "flagd/build.Dockerfile"}, true},
 		{"reference", []string{"core/pkg/x.go", "README.md", "test/upgrade/x_test.go"}, false},

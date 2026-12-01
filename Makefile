@@ -520,7 +520,7 @@ testbed-contract-both: testbed-launchpad-image testbed-relay-image
 # test/testbed/launchpad-v4.image (tag and digest), not the test-harness submodule; a beta bump changes that line only.
 # The goldens are under testdata/v4. Both images run the same cases; the relay testbed is expected to keep failing the
 # goldens until it serves the v4 flags.
-TESTBED_V4_IMAGE ?= $(shell cat test/testbed/launchpad-v4.image)
+TESTBED_V4_IMAGE ?= $(strip $(shell tr -d '\r' < test/testbed/launchpad-v4.image))
 .PHONY: testbed-contract-v4
 testbed-contract-v4: testbed-relay-image
 	docker pull $(TESTBED_V4_IMAGE)
