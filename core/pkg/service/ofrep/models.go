@@ -78,8 +78,9 @@ func BulkEvaluationResponseFrom(resolutions []evaluator.AnyValue, metadata model
 }
 
 func SuccessResponseFrom(result evaluator.AnyValue) EvaluationSuccess {
-	// no variant means no value (code default); reasons only affect telemetry and side effects such as caching
-	if result.Variant == "" {
+	// no value (code default) is a result with neither a value nor a variant; an engine may resolve a value with no
+	// variant. Reasons only affect telemetry and side effects such as caching
+	if !result.HasValue && result.Variant == "" {
 		return EvaluationSuccess{
 			Value:    nil, // not marshalled due to omitempty
 			Key:      result.FlagKey,
