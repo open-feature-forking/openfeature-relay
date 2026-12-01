@@ -48,9 +48,12 @@ func getPlatform() string {
 }
 
 // The Gherkin tag expressions of the two suites; TestTagSelectionMatchesBranchPoint pins them.
+// The in-process suite also excludes @resolve: the in-process provider (flagd Go provider v0.8.0) evaluates flags with its own
+// embedded evaluator, which does not know the resolve operator yet; the testbed says to exclude the tag until the provider does.
+// The RPC suite runs those scenarios, because flagd evaluates them.
 const (
 	rpcTags       = "@rpc && ~@unixsocket && ~@targetURI && ~@sync && ~@metadata && ~@grace && ~@events && ~@customCert && ~@reconnect && ~@caching && ~@forbidden && ~@fractional-v1 && ~@fractional-v2 && ~@deprecated"
-	inProcessTags = "@in-process && ~@unixsocket && ~@metadata && ~@contextEnrichment && ~@customCert && ~@forbidden && ~@sync-port && ~@sync-payload && ~@fractional-v1 && ~@fractional-v2 && ~@deprecated"
+	inProcessTags = "@in-process && ~@unixsocket && ~@metadata && ~@contextEnrichment && ~@customCert && ~@forbidden && ~@sync-port && ~@sync-payload && ~@resolve && ~@fractional-v1 && ~@fractional-v2 && ~@deprecated"
 )
 
 // rpcOutageTags is rpcTags with the scenarios that stop and restart the testbed (@reconnect, @events and @grace) included.
