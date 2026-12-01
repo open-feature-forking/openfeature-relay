@@ -305,8 +305,13 @@ func (s *stream) ended(t *testing.T, within time.Duration) (end string, messages
 
 func golden(t *testing.T, name string, got []byte) {
 	t.Helper()
-	path := filepath.Join("testdata", name)
+	dir := "testdata"
+	if g := os.Getenv("TESTBED_GOLDENS"); g != "" { // the goldens of another testbed generation, under testdata/<g>
+		dir = filepath.Join(dir, g)
+	}
+	path := filepath.Join(dir, name)
 	if os.Getenv("TESTBED_UPDATE_GOLDEN") != "" {
+		require.NoError(t, os.MkdirAll(dir, 0o755))
 		require.NoError(t, os.WriteFile(path, got, 0o644))
 		return
 	}

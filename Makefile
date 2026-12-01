@@ -498,8 +498,8 @@ refresh-issue-78:
 testbed-launchpad-image:
 	docker build -f test-harness/flagd/Dockerfile -t testbed-launchpad:local test-harness
 testbed-contract:
-	@test -n "$(IMAGE)" || { echo "usage: make testbed-contract IMAGE=<image> [KIND=launchpad|relay]"; exit 1; }
-	cd test/testbed && TESTBED_IMAGE=$(IMAGE) TESTBED_KIND=$(or $(KIND),launchpad) go test -count=1 -timeout 30m -v ./...
+	@test -n "$(IMAGE)" || { echo "usage: make testbed-contract IMAGE=<image> [KIND=launchpad|relay] [GOLDENS=v4]"; exit 1; }
+	cd test/testbed && TESTBED_IMAGE=$(IMAGE) TESTBED_KIND=$(or $(KIND),launchpad) TESTBED_GOLDENS=$(GOLDENS) go test -count=1 -timeout 30m -v ./...
 
 # The relay testbed image: the testbed distribution, which the Builder generates from its manifest (UC-022). With
 # TESTBED_RELAY_IMAGE set, the image is already there (CI loads it from the layout it publishes) and is not built.
@@ -515,6 +515,18 @@ endif
 testbed-contract-both: testbed-launchpad-image testbed-relay-image
 	$(MAKE) testbed-contract IMAGE=testbed-launchpad:local KIND=launchpad
 	$(MAKE) testbed-contract IMAGE=$(TESTBED_RELAY_IMAGE) KIND=relay
+
+# The contract of the testbed 4.x launchpad (non-required). The oracle is the published beta image, the one line in
+# test/testbed/launchpad-v4.image (tag and digest), not the test-harness submodule; a beta bump changes that line only.
+# The goldens are under testdata/v4. Both images run the same cases; the relay testbed is expected to keep failing the
+# goldens until it serves the v4 flags.
+TESTBED_V4_IMAGE ?= $(shell cat test/testbed/launchpad-v4.image)
+.PHONY: testbed-contract-v4
+testbed-contract-v4: testbed-relay-image
+	docker pull $(TESTBED_V4_IMAGE)
+	$(MAKE) testbed-contract IMAGE=$(TESTBED_V4_IMAGE) KIND=launchpad GOLDENS=v4
+	$(MAKE) testbed-contract IMAGE=$(TESTBED_RELAY_IMAGE) KIND=relay GOLDENS=v4
+
 # TestRPC and TestInProcess against both images, which must pass the same scenarios (UC-022 Q14). The outage scenarios
 # (@reconnect, @events, @grace) are included by testbed-rpc-outages (Q16).
 testbed-suites: testbed-launchpad-image testbed-relay-image

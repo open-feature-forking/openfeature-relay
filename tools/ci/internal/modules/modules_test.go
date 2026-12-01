@@ -110,6 +110,8 @@ func TestFlagsFollowTheDiff(t *testing.T) { // test_workflows.py: test_flags_fol
 			"test/upgrade/x_test.go", ".github/workflows/build.yaml"}, true},
 		{"upgrade", []string{"core/pkg/evaluator/x.go", "service/ofrep/x.go", "sync/http/go.mod", "runtime/go.sum", "go.sum",
 			"README.md", "docs/vision.md", "Makefile"}, false},
+		{"testbed_v4", []string{"testbed/control/x.go", "test/testbed/launchpad-v4.image", "test/testbed/testbed_test.go", ".github/workflows/build.yaml"}, true},
+		{"testbed_v4", []string{"core/pkg/x.go", "test/upgrade/x_test.go", "README.md", "Makefile", "tools/ci/x.go"}, false},
 		{"reference", []string{"builder/reference/Dockerfile", "test/image/x_test.go", "flagd/build.Dockerfile"}, true},
 		{"reference", []string{"core/pkg/x.go", "README.md", "test/upgrade/x_test.go"}, false},
 		{"image", []string{"go.sum", "core/go.mod", "flagd/build.Dockerfile", "distributions/flagd-full/Dockerfile",
@@ -169,12 +171,12 @@ func TestFlagOrderIsTheOutputOrder(t *testing.T) {
 	for _, f := range Flags {
 		names = append(names, f.Name)
 	}
-	want := []string{"go", "deps", "dockerfile", "image", "reference", "upgrade"}
+	want := []string{"go", "deps", "dockerfile", "image", "reference", "upgrade", "testbed_v4"}
 	if !slices.Equal(names, want) {
 		t.Errorf("flags = %v, want %v", names, want)
 	}
 	if got, want := FlagLines(Values([]string{"core/a.go"}, false)),
-		"go=true\ndeps=false\ndockerfile=false\nimage=false\nreference=false\nupgrade=false\n"; got != want {
+		"go=true\ndeps=false\ndockerfile=false\nimage=false\nreference=false\nupgrade=false\ntestbed_v4=false\n"; got != want {
 		t.Errorf("FlagLines = %q, want %q", got, want)
 	}
 }
@@ -401,7 +403,7 @@ func TestChangesWritesTheFlagsAndTheSummary(t *testing.T) { // test_the_changes_
 	if code != 0 || output != allTrue() {
 		t.Errorf("code=%d output=%q", code, output)
 	}
-	if !strings.HasPrefix(summary, "## Jobs this change calls for\n\n- `go`: yes\n- `deps`: yes\n") || !strings.HasSuffix(summary, "- `upgrade`: yes\n") {
+	if !strings.HasPrefix(summary, "## Jobs this change calls for\n\n- `go`: yes\n- `deps`: yes\n") || !strings.HasSuffix(summary, "- `testbed_v4`: yes\n") {
 		t.Errorf("summary = %q", summary)
 	}
 	if stdout != summary+"\n" {
@@ -417,7 +419,7 @@ func TestChangesOnAPullRequest(t *testing.T) {
 	gitIn(t, root, "merge", "-q", "--no-ff", "-m", "merge", "pr")
 	merge := gitIn(t, root, "rev-parse", "HEAD")
 	code, _, output, summary := runChanges(t, root, nil, "--event", "pull_request", "--sha", merge, "--ref", "refs/pull/1/merge")
-	want := "go=true\ndeps=false\ndockerfile=false\nimage=false\nreference=false\nupgrade=false\n"
+	want := "go=true\ndeps=false\ndockerfile=false\nimage=false\nreference=false\nupgrade=false\ntestbed_v4=false\n"
 	if code != 0 || output != want {
 		t.Errorf("code=%d output=%q, want %q", code, output, want)
 	}
