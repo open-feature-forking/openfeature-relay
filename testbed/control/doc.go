@@ -18,7 +18,8 @@
 //   - /change toggles the flag in memory and rewrites no file of the raw flags.
 //
 // One behaviour is taken from flagd-testbed's launchpad after v3.11.0: /start restores the baseline flags, so a /change
-// does not survive it. When the target already runs the configuration and is open, the baseline is loaded into it in
+// does not survive it; a full start restoring them is stricter than the launchpad of v3.11.0. When the target already
+// runs the configuration and is open, the baseline is loaded into it in
 // place and the target is not stopped or started; after a /stop, a /restart or a failed start, and for another
 // configuration, the start is a full one. /restart keeps the changed flags.
 //

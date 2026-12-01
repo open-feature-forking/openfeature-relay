@@ -17,7 +17,7 @@ No standard distribution contains a module under `testbed/` (NFR-015).
 |-------|--------|--------------|
 | control module | `testbed/control` | serves the Launchpad API (`/start`, `/stop`, `/restart`, `/change`) on its own port, holds the combined flags in memory, renders them to `allFlags.json`, and drives a runtime through a control target |
 | listener gate | `service/transport/gate` | the layer through which the runtime opens its listeners; closing it closes every port the way a killed process does |
-| runtime reset | `runtime` (`Runtime.Reset`) | empties the store and loads every source again, so every start begins from the sources' flags |
+| runtime reset | `runtime` (`Runtime.Reset`) | empties the store and loads every source again, so a start serves the baseline flags of the sources |
 | testbed source | `testbed/source` | a sync provider with the scheme `testbed:` that serves the combined flags from memory, so the runtime reads no file the testbed changes |
 | flagd target | `testbed/cmd` | the control target for flagd: the gate, the reset, the testbed source and a configuration switch |
 
