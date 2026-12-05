@@ -21,5 +21,20 @@ func withEnabledTags(expression, enabled string) string {
 
 // suiteTags is the tag expression a suite runs with, after the tags the environment switches on.
 func suiteTags(expression string) string {
-	return withEnabledTags(expression, os.Getenv(enabledTagsEnv))
+	return withDisabledTags(withEnabledTags(expression, os.Getenv(enabledTagsEnv)), os.Getenv(disabledTagsEnv))
+}
+
+// disabledTagsEnv lists, comma separated, the scenarios that testbed-suites.sh switches off for both images, on top of the
+// tags the expression excludes. The suites compare the relay testbed with the launchpad image; a scenario the launchpad's
+// flagd cannot pass yet has to be left out of both runs for the two pass sets to be comparable.
+const disabledTagsEnv = "TESTBED_DISABLE_TAGS"
+
+// withDisabledTags adds the exclusion of every tag in disabled that the expression does not exclude yet.
+func withDisabledTags(expression, disabled string) string {
+	for _, tag := range strings.Split(disabled, ",") {
+		if tag = strings.TrimSpace(tag); tag != "" && !strings.Contains(expression+" ", " && ~"+tag+" ") {
+			expression += " && ~" + tag
+		}
+	}
+	return expression
 }

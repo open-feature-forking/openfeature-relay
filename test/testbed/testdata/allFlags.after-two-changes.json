@@ -9,6 +9,12 @@
           ]
         }
       ]
+    },
+    "resolve-allowlist": {
+      "resolve": [
+        "on",
+        "ALLOWLIST"
+      ]
     }
   },
   "flags": {
@@ -1285,6 +1291,620 @@
         "hi": "hi"
       }
     },
+    "resolve-boolean-variant-flag": {
+      "defaultVariant": "false",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          true
+        ]
+      },
+      "variants": {
+        "false": "off",
+        "true": "on"
+      }
+    },
+    "resolve-computed-arguments-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          {
+            "if": [
+              {
+                "==": [
+                  {
+                    "var": "cohort"
+                  },
+                  "beta"
+                ]
+              },
+              "on",
+              "off"
+            ]
+          },
+          {
+            "cat": [
+              "COHORT_",
+              {
+                "var": "cohort"
+              }
+            ]
+          },
+          [
+            [
+              "details",
+              {
+                "cat": [
+                  "cohort ",
+                  {
+                    "var": "cohort"
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "cat": [
+                  "cohort_",
+                  {
+                    "var": "cohort"
+                  }
+                ]
+              },
+              true
+            ]
+          ]
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-computed-boolean-variant-flag": {
+      "defaultVariant": "false",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          {
+            "==": [
+              {
+                "var": "cohort"
+              },
+              "beta"
+            ]
+          }
+        ]
+      },
+      "variants": {
+        "false": "off",
+        "true": "on"
+      }
+    },
+    "resolve-computed-metadata-list-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          "on",
+          null,
+          {
+            "if": [
+              {
+                "==": [
+                  {
+                    "var": "cohort"
+                  },
+                  "beta"
+                ]
+              },
+              [
+                [
+                  "details",
+                  "beta list"
+                ]
+              ],
+              [
+                [
+                  "details",
+                  "other list"
+                ]
+              ]
+            ]
+          }
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-computed-metadata-pair-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          "on",
+          null,
+          [
+            {
+              "if": [
+                {
+                  "==": [
+                    {
+                      "var": "cohort"
+                    },
+                    "beta"
+                  ]
+                },
+                [
+                  "details",
+                  "beta pair"
+                ],
+                [
+                  "details",
+                  "other pair"
+                ]
+              ]
+            }
+          ]
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-computed-null-variant-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          {
+            "var": "variant"
+          }
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-computed-number-metadata-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          "on",
+          "SPLIT",
+          [
+            [
+              "share",
+              {
+                "/": [
+                  {
+                    "var": "hits"
+                  },
+                  {
+                    "var": "total"
+                  }
+                ]
+              }
+            ]
+          ]
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-computed-reason-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          "on",
+          {
+            "var": "reason"
+          },
+          [
+            [
+              "details",
+              "rule"
+            ]
+          ]
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-context-injection-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "if": [
+          true,
+          {
+            "var": "pick"
+          },
+          "off"
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-custom-reason-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          "on",
+          "ALLOWLIST"
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-empty-variant-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          ""
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-fractional-buckets-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "fractional": [
+          {
+            "var": "cohort"
+          },
+          [
+            {
+              "resolve": [
+                "on",
+                "SPLIT",
+                [
+                  [
+                    "details",
+                    "treatment"
+                  ]
+                ]
+              ]
+            },
+            {
+              "if": [
+                {
+                  "==": [
+                    {
+                      "var": "cohort"
+                    },
+                    "treatment"
+                  ]
+                },
+                1,
+                0
+              ]
+            }
+          ],
+          [
+            {
+              "resolve": [
+                "off",
+                "SPLIT",
+                [
+                  [
+                    "details",
+                    "holdback"
+                  ]
+                ]
+              ]
+            },
+            {
+              "if": [
+                {
+                  "==": [
+                    {
+                      "var": "cohort"
+                    },
+                    "treatment"
+                  ]
+                },
+                0,
+                1
+              ]
+            }
+          ]
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-fractional-shorthand-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "fractional": [
+          [
+            {
+              "resolve": [
+                "on",
+                "SPLIT",
+                [
+                  [
+                    "details",
+                    "on bucket"
+                  ]
+                ]
+              ]
+            },
+            1
+          ],
+          [
+            {
+              "resolve": [
+                "off",
+                "SPLIT"
+              ]
+            },
+            0
+          ]
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-fractional-single-entry-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "fractional": [
+          [
+            {
+              "resolve": [
+                "on",
+                "SPLIT",
+                [
+                  [
+                    "details",
+                    "only"
+                  ]
+                ]
+              ]
+            },
+            1
+          ]
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-missing-variant-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          "missing"
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-nested-branches-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "if": [
+          {
+            "==": [
+              {
+                "var": "customerId"
+              },
+              "customer-a"
+            ]
+          },
+          {
+            "resolve": [
+              "on",
+              "ALLOWLIST",
+              [
+                [
+                  "details",
+                  "customer-a allowlist"
+                ]
+              ]
+            ]
+          },
+          {
+            "==": [
+              {
+                "var": "customerId"
+              },
+              "customer-b"
+            ]
+          },
+          {
+            "resolve": [
+              "on",
+              "SPLIT",
+              [
+                [
+                  "details",
+                  "customer-b split"
+                ]
+              ]
+            ]
+          },
+          {
+            "resolve": [
+              "off",
+              "FALLTHROUGH",
+              [
+                [
+                  "details",
+                  "everyone else"
+                ]
+              ]
+            ]
+          }
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-null-reason-metadata-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          "on",
+          null,
+          [
+            [
+              "details",
+              "pilot cohort"
+            ]
+          ]
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-null-variant-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          null
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-null-variant-no-default-flag": {
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          null,
+          "OFF_BY_POLICY"
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-null-variant-reason-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          null,
+          "OFF_BY_POLICY",
+          [
+            [
+              "details",
+              "policy"
+            ]
+          ]
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-ref-terminal-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "if": [
+          true,
+          {
+            "$ref": "resolve-allowlist"
+          },
+          "off"
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-single-clause-if-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "if": [
+          {
+            "resolve": [
+              "on",
+              "ALLOWLIST"
+            ]
+          }
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-split-reason-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          "on",
+          "SPLIT"
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
+    "resolve-whole-rule-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "resolve": [
+          "on"
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
+      }
+    },
     "semver-build-metadata-flag": {
       "defaultVariant": "no-match",
       "state": "ENABLED",
@@ -1428,6 +2048,19 @@
         "fallback": "fallback",
         "false": "false",
         "true": "true"
+      }
+    },
+    "single-argument-if-flag": {
+      "defaultVariant": "off",
+      "state": "ENABLED",
+      "targeting": {
+        "if": [
+          "on"
+        ]
+      },
+      "variants": {
+        "off": "off",
+        "on": "on"
       }
     },
     "some-email-targeted-flag": {
@@ -1669,6 +2302,14 @@
         "future": 1,
         "none": 0,
         "past": -1
+      }
+    },
+    "unchanging-flag": {
+      "defaultVariant": "foo",
+      "state": "ENABLED",
+      "variants": {
+        "bar": "bar",
+        "foo": "foo"
       }
     },
     "undefined-default-flag": {
