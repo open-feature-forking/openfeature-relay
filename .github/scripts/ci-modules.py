@@ -41,6 +41,8 @@ FLAG_PATTERNS = {
     # which holds flagd-full's main and its list of components; the differential's own test; this workflow. Go code
     # elsewhere is not a term: a pull request that changes it gets the differential from the nightly run.
     "upgrade": r"(^|/)[^/]*Dockerfile$|^distributions/|^builder/|^flagd/|^test/upgrade/|^\.github/workflows/build\.yaml$",
+    # the testbed 4.x contract: the testbed, the relay testbed and the test-harness pointer, the contract and its pin, the scripts of the testbed jobs, this workflow
+    "testbed_v4": r"^testbed/|^test/testbed/|^distributions/flagd-testbed/|^test-harness$|^\.github/scripts/testbed-|^\.github/workflows/build\.yaml$",
 }
 
 # tools/ci is the repository's own CI tooling: its sources and module files do not call for a gated job. A path the

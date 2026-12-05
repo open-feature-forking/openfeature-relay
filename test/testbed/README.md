@@ -34,3 +34,13 @@ The goldens in `testdata/` are the bytes of `/flags/allFlags.json` at start and 
 `TESTBED_UPDATE_GOLDEN=1` rewrites them from the image under test; review the diff before committing.
 
 The test talks to the container's bridge address, so it needs a Docker daemon on the same host (Linux, or WSL).
+
+## The 4.x launchpad
+
+`make testbed-contract-v4` runs the same cases against the published testbed 4.x beta image (no submodule, no local
+build) as `KIND=launchpad`, and against the relay testbed as `KIND=relay`. The image, tag and digest, is the single line
+of `launchpad-v4.image`; a beta bump changes that line and the goldens under `testdata/v4/`, which
+`TESTBED_GOLDENS=v4 TESTBED_UPDATE_GOLDEN=1` rewrites from the image. The 4.x `allFlags.json` carries the `resolve-*`
+flags and the `resolve-allowlist` evaluator that the v3.11.0 file lacks (v3.12.0 has them); every other case passes
+unchanged, except that the `changing-flag` golden differs because v3.12.0 adds `unchanging-flag`. CI runs it as
+the non-required job `testbed-v4-contract`.

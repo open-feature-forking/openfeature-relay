@@ -58,6 +58,7 @@ jobs:
       image: ${{ steps.affected.outputs.image }}
       reference: ${{ steps.affected.outputs.reference }}
       upgrade: ${{ steps.affected.outputs.upgrade }}
+      testbed_v4: ${{ steps.affected.outputs.testbed_v4 }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
@@ -581,6 +582,31 @@ jobs:
           path: ${{ runner.temp }}/layouts/*.tar
           retention-days: 1
           if-no-files-found: error
+
+  testbed-v4-contract:
+    name: Testbed 4.x contract (not required)
+    # The launchpad contract of test/testbed against the published 4.x beta image, the oracle, and the relay testbed
+    # (UC-022). The image is the one line of test/testbed/launchpad-v4.image: no submodule version and no local build of
+    # the oracle. It runs nightly, with FULL_CI=true and from a manual run, and on a pull request that touches the testbed,
+    # the contract or this workflow (the `testbed_v4` flag of the changes job). continue-on-error keeps it out of the
+    # verdict of the run; do not add it to the required checks until the 4.0.0 gate (the relay testbed does not serve the
+    # v4 flags yet).
+    needs: changes
+    if: needs.changes.outputs.testbed_v4 == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
+        with:
+          submodules: recursive
+      - name: Setup go
+        uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5
+        with:
+          go-version-file: 'flagd/go.mod'
+      - name: The contract against the 4.x beta launchpad and the relay testbed
+        run: make testbed-contract-v4
 
   testbed:
     name: Relay testbed
