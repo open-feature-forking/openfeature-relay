@@ -6,6 +6,7 @@ import (
 
 	evalV2 "buf.build/gen/go/open-feature/flagd/protocolbuffers/go/flagd/evaluation/v2"
 	"connectrpc.com/connect"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator"
 	mock "github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator/mock"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/model"
@@ -194,4 +195,45 @@ func TestSendInitialReadyUsesStream(t *testing.T) {
 
 	s := &FlagEvaluationServiceV2{logger: logger.NewLogger(nil, false)}
 	s.sendInitialReady(sender)
+}
+
+// valueNoVariantResolver resolves a value without a variant, as an engine such as Flagsmith's does.
+type valueNoVariantResolver struct{ evaluator.IResolver }
+
+func (valueNoVariantResolver) ResolveStringWithValue(context.Context, string, string, map[string]any) (string, string, string, model.Metadata, bool, error) {
+	return "hello", "", model.StaticReason, model.Metadata{}, true, nil
+}
+
+func (valueNoVariantResolver) ResolveBooleanWithValue(context.Context, string, string, map[string]any) (bool, string, string, model.Metadata, bool, error) {
+	return false, "", "", nil, false, nil
+}
+
+func (valueNoVariantResolver) ResolveIntWithValue(context.Context, string, string, map[string]any) (int64, string, string, model.Metadata, bool, error) {
+	return 0, "", "", nil, false, nil
+}
+
+func (valueNoVariantResolver) ResolveFloatWithValue(context.Context, string, string, map[string]any) (float64, string, string, model.Metadata, bool, error) {
+	return 0, "", "", nil, false, nil
+}
+
+func (valueNoVariantResolver) ResolveObjectWithValue(context.Context, string, string, map[string]any) (map[string]any, string, string, model.Metadata, bool, error) {
+	return nil, "", "", nil, false, nil
+}
+
+// a value with no variant is still a value: only a resolution without a value defers to the code default
+func TestFlagEvaluationServiceV2_ValueWithoutVariant(t *testing.T) {
+	metrics, _ := getMetricReader()
+	s := NewFlagEvaluationServiceV2(
+		logger.NewLogger(nil, false), valueNoVariantResolver{}, &eventingConfiguration{}, metrics, nil, nil, 0,
+	)
+
+	got, err := s.ResolveString(context.Background(), connect.NewRequest(&evalV2.ResolveStringRequest{
+		FlagKey: "flag", Context: &structpb.Struct{},
+	}))
+
+	require.NoError(t, err)
+	require.NotNil(t, got.Msg.Value)
+	require.Equal(t, "hello", *got.Msg.Value)
+	require.Nil(t, got.Msg.Variant)
+	require.Equal(t, model.StaticReason, got.Msg.Reason)
 }

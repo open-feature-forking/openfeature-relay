@@ -21,6 +21,12 @@ mkdir -p "${out}"
 enabled_tags=(@contextEnrichment @sync-port @sync-payload)
 enabled="$(IFS=,; echo "${enabled_tags[*]-}")"
 
+# Scenarios switched off for both images (TESTBED_DISABLE_TAGS): the launchpad image runs upstream flagd v0.19.0, which predates the
+# resolve operator, so the @resolve scenarios of TestRPC fail there and pass on the relay testbed, whose flagd has the operator. The
+# default run of test/integration, which builds flagd from this checkout, still runs them.
+disabled_tags=(@resolve)
+disabled="$(IFS=,; echo "${disabled_tags[*]-}")"
+
 run='TestRPC|TestInProcess'
 env_extra=()
 if [ "${mode}" = outages ]; then
@@ -34,7 +40,7 @@ for side in launchpad relay; do
     relay) image="${TESTBED_RELAY_IMAGE:-flagd-testbed:local}" ;;
   esac
   # a failing scenario is compared, not fatal here: the suites may fail the same scenarios on both images
-  (cd test/integration && env GOWORK=off FLAGD_TESTBED_IMAGE="${image}" TESTBED_ENABLE_TAGS="${enabled}" ${env_extra[@]+"${env_extra[@]}"} go test -count=1 -json -timeout 60m -run "^(${run})\$" .) \
+  (cd test/integration && env GOWORK=off FLAGD_TESTBED_IMAGE="${image}" TESTBED_ENABLE_TAGS="${enabled}" TESTBED_DISABLE_TAGS="${disabled}" ${env_extra[@]+"${env_extra[@]}"} go test -count=1 -json -timeout 60m -run "^(${run})\$" .) \
     >"${out}/${side}.json" || {
       echo "::notice::the ${side} run reported failures; the pass sets decide"
       echo "::group::Failed tests of the ${side} run"

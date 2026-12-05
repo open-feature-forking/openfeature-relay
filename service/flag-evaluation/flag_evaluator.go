@@ -15,8 +15,9 @@ type evaluationRecorder interface {
 	RecordEvaluation(ctx context.Context, err error, reason, variant, key string, metadata model.Metadata)
 }
 
+// resolverSignature resolves one flag; the bool tells whether the evaluation produced a value.
 type resolverSignature[T constraints] func(context context.Context, reqID, flagKey string, ctx map[string]any) (
-	T, string, string, map[string]interface{}, error)
+	T, string, string, map[string]interface{}, bool, error)
 
 func mergeContexts(reqCtx, configFlagsCtx map[string]any, headers http.Header, headerToContextKeyMappings map[string]string) map[string]any {
 	return flagdService.MergeContextsAndHeaders(reqCtx, configFlagsCtx, headers, headerToContextKeyMappings)

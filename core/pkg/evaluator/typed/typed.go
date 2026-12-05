@@ -176,22 +176,40 @@ func resolve[T any](r resolution) (value T, variant, reason string, metadata mod
 	return value, r.variant, r.reason, r.metadata, nil
 }
 
-func (a *adapter) ResolveBooleanValue(ctx context.Context, _ string, flagKey string, evalCtx map[string]any) (bool, string, string, model.Metadata, error) {
+func (a *adapter) ResolveBooleanValue(ctx context.Context, reqID string, flagKey string, evalCtx map[string]any) (bool, string, string, model.Metadata, error) {
+	value, variant, reason, metadata, _, err := a.ResolveBooleanWithValue(ctx, reqID, flagKey, evalCtx)
+	return value, variant, reason, metadata, err
+}
+
+func (a *adapter) ResolveBooleanWithValue(ctx context.Context, _ string, flagKey string, evalCtx map[string]any) (bool, string, string, model.Metadata, bool, error) {
 	r := a.single(ctx, flagKey, evalCtx, evaluator.TypeBool)
 	value, variant, reason, metadata, err := resolve[bool](r)
-	return finish(ctx, a, r, value, variant, reason, metadata, err)
+	value, variant, reason, metadata, err = finish(ctx, a, r, value, variant, reason, metadata, err)
+	return value, variant, reason, metadata, r.hasValue, err
 }
 
-func (a *adapter) ResolveStringValue(ctx context.Context, _ string, flagKey string, evalCtx map[string]any) (string, string, string, model.Metadata, error) {
+func (a *adapter) ResolveStringValue(ctx context.Context, reqID string, flagKey string, evalCtx map[string]any) (string, string, string, model.Metadata, error) {
+	value, variant, reason, metadata, _, err := a.ResolveStringWithValue(ctx, reqID, flagKey, evalCtx)
+	return value, variant, reason, metadata, err
+}
+
+func (a *adapter) ResolveStringWithValue(ctx context.Context, _ string, flagKey string, evalCtx map[string]any) (string, string, string, model.Metadata, bool, error) {
 	r := a.single(ctx, flagKey, evalCtx, evaluator.TypeString)
 	value, variant, reason, metadata, err := resolve[string](r)
-	return finish(ctx, a, r, value, variant, reason, metadata, err)
+	value, variant, reason, metadata, err = finish(ctx, a, r, value, variant, reason, metadata, err)
+	return value, variant, reason, metadata, r.hasValue, err
 }
 
-func (a *adapter) ResolveObjectValue(ctx context.Context, _ string, flagKey string, evalCtx map[string]any) (map[string]any, string, string, model.Metadata, error) {
+func (a *adapter) ResolveObjectValue(ctx context.Context, reqID string, flagKey string, evalCtx map[string]any) (map[string]any, string, string, model.Metadata, error) {
+	value, variant, reason, metadata, _, err := a.ResolveObjectWithValue(ctx, reqID, flagKey, evalCtx)
+	return value, variant, reason, metadata, err
+}
+
+func (a *adapter) ResolveObjectWithValue(ctx context.Context, _ string, flagKey string, evalCtx map[string]any) (map[string]any, string, string, model.Metadata, bool, error) {
 	r := a.single(ctx, flagKey, evalCtx, evaluator.TypeObject)
 	value, variant, reason, metadata, err := resolve[map[string]any](r)
-	return finish(ctx, a, r, value, variant, reason, metadata, err)
+	value, variant, reason, metadata, err = finish(ctx, a, r, value, variant, reason, metadata, err)
+	return value, variant, reason, metadata, r.hasValue, err
 }
 
 // asFloat reads the numeric values engines produce; JSON numbers arrive as float64.
@@ -219,10 +237,16 @@ func isInt64(f float64) bool { return isInteger(f) && f >= math.MinInt64 && f < 
 
 func isSafeRange(f float64) bool { return math.Abs(f) <= maxSafeInteger }
 
-func (a *adapter) ResolveFloatValue(ctx context.Context, _ string, flagKey string, evalCtx map[string]any) (float64, string, string, model.Metadata, error) {
+func (a *adapter) ResolveFloatValue(ctx context.Context, reqID string, flagKey string, evalCtx map[string]any) (float64, string, string, model.Metadata, error) {
+	value, variant, reason, metadata, _, err := a.ResolveFloatWithValue(ctx, reqID, flagKey, evalCtx)
+	return value, variant, reason, metadata, err
+}
+
+func (a *adapter) ResolveFloatWithValue(ctx context.Context, _ string, flagKey string, evalCtx map[string]any) (float64, string, string, model.Metadata, bool, error) {
 	r := a.single(ctx, flagKey, evalCtx, evaluator.TypeFloat)
 	value, variant, reason, metadata, err := a.floatValue(r)
-	return finish(ctx, a, r, value, variant, reason, metadata, err)
+	value, variant, reason, metadata, err = finish(ctx, a, r, value, variant, reason, metadata, err)
+	return value, variant, reason, metadata, r.hasValue, err
 }
 
 func (a *adapter) floatValue(r resolution) (float64, string, string, model.Metadata, error) {
@@ -236,10 +260,16 @@ func (a *adapter) floatValue(r resolution) (float64, string, string, model.Metad
 	return value, r.variant, r.reason, r.metadata, nil
 }
 
-func (a *adapter) ResolveIntValue(ctx context.Context, _ string, flagKey string, evalCtx map[string]any) (int64, string, string, model.Metadata, error) {
+func (a *adapter) ResolveIntValue(ctx context.Context, reqID string, flagKey string, evalCtx map[string]any) (int64, string, string, model.Metadata, error) {
+	value, variant, reason, metadata, _, err := a.ResolveIntWithValue(ctx, reqID, flagKey, evalCtx)
+	return value, variant, reason, metadata, err
+}
+
+func (a *adapter) ResolveIntWithValue(ctx context.Context, _ string, flagKey string, evalCtx map[string]any) (int64, string, string, model.Metadata, bool, error) {
 	r := a.single(ctx, flagKey, evalCtx, evaluator.TypeInt)
 	value, variant, reason, metadata, err := a.intValue(r)
-	return finish(ctx, a, r, value, variant, reason, metadata, err)
+	value, variant, reason, metadata, err = finish(ctx, a, r, value, variant, reason, metadata, err)
+	return value, variant, reason, metadata, r.hasValue, err
 }
 
 func (a *adapter) intValue(r resolution) (int64, string, string, model.Metadata, error) {
@@ -274,7 +304,9 @@ func (a *adapter) ResolveAsAnyValue(ctx context.Context, _ string, flagKey strin
 	if a.observer != nil {
 		a.observe(ctx, r, r.value, r.variant, r.reason, r.metadata, r.err)
 	}
-	return evaluator.NewAnyValue(r.value, r.variant, r.reason, flagKey, r.metadata, r.err)
+	value := evaluator.NewAnyValue(r.value, r.variant, r.reason, flagKey, r.metadata, r.err)
+	value.HasValue = r.hasValue
+	return value
 }
 
 func (a *adapter) ResolveAllValues(ctx context.Context, _ string, evalCtx map[string]any) ([]evaluator.AnyValue, model.Metadata, error) {
@@ -304,6 +336,8 @@ func (a *adapter) ResolveAllValues(ctx context.Context, _ string, evalCtx map[st
 		case r.ErrorCode != "":
 			value.Reason = model.ErrorReason
 			value.Error = errors.New(r.ErrorCode)
+		case r.HasValue:
+			value.HasValue = true
 		case !r.HasValue && r.Reason == model.DisabledReason:
 			value.Variant = ""
 		case !r.HasValue:

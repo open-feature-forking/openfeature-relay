@@ -56,6 +56,7 @@ func TestASuiteWithoutScenariosAbortsTheRun(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "gherkin"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "flags"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "flags", "testkit-flags.json"), []byte(`{"flags":{}}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "flags", "jsonlogic-operators-flags.json"), []byte(`{"flags":{}}`), 0o600))
 	defer func(dirBefore, flagsBefore string) { suiteDir, flagsFile = dirBefore, flagsBefore }(suiteDir, flagsFile)
 	suiteDir, flagsFile = dir, filepath.Join(dir, "flags", "testkit-flags.json")
 

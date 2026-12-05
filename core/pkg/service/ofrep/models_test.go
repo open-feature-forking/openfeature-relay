@@ -459,3 +459,24 @@ func TestSuccessResponseNoVariantCustomReason(t *testing.T) {
 		t.Errorf("expected reason OFF_BY_POLICY, got %v", success.Reason)
 	}
 }
+
+// a value with no variant is still a value: an engine such as Flagsmith's resolves one
+func TestSuccessResponseValueWithoutVariant(t *testing.T) {
+	success := SuccessResponseFrom(evaluator.AnyValue{
+		Value: "hello", HasValue: true, Reason: "STATIC", FlagKey: "color", Metadata: map[string]interface{}{},
+	})
+
+	if success.Value != "hello" {
+		t.Errorf("expected the value, got %v", success.Value)
+	}
+	if success.Variant != "" {
+		t.Errorf("expected no variant, got %v", success.Variant)
+	}
+
+	bulk := BulkEvaluationResponseFrom([]evaluator.AnyValue{
+		{Value: "hello", HasValue: true, Reason: "STATIC", FlagKey: "color"},
+	}, nil)
+	if got := bulk.Flags[0].(EvaluationSuccess).Value; got != "hello" {
+		t.Errorf("expected the bulk value, got %v", got)
+	}
+}
