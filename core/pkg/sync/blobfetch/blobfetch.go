@@ -57,12 +57,12 @@ func New(kind, bucket, object string, store Store, log *logger.Logger) *Fetcher 
 		object:   object,
 		store:    store,
 		logger:   log.WithFields(zap.String("component", "sync"), zap.String("sync", kind)),
-		maxBytes: sync.DefaultMaxBytes,
+		maxBytes: sync.NoLimit,
 	}
 }
 
 // WithMaxBytes sets the largest object the fetcher accepts, as sync.SourceConfig.MaxBytes does: an object above it
-// fails the fetch. New starts with sync.DefaultMaxBytes, and a negative limit accepts any size.
+// fails the fetch. New starts without a limit, and so does a negative one.
 func (f *Fetcher) WithMaxBytes(limit int64) *Fetcher {
 	f.maxBytes = limit
 	return f

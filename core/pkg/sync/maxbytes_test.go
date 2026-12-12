@@ -3,6 +3,7 @@ package sync_test
 import (
 	"errors"
 	"io"
+	"math"
 	"runtime"
 	"testing"
 
@@ -18,11 +19,22 @@ func (e *endless) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func TestDefaultLimitIsTheBoundOfTheReferenceExpansion(t *testing.T) {
-	require.EqualValues(t, 64<<20, sync.DefaultMaxBytes)
-	require.EqualValues(t, sync.DefaultMaxBytes, sync.MaxBytesOf(sync.SourceConfig{}))
-	require.EqualValues(t, 1<<30, sync.MaxBytesOf(sync.SourceConfig{MaxBytes: 1 << 30}), "an explicit way to raise it")
-	require.Negative(t, sync.MaxBytesOf(sync.SourceConfig{MaxBytes: -1}))
+func TestMaxBytesIsOptIn(t *testing.T) {
+	require.EqualValues(t, 64<<20, sync.RecommendedMaxBytes)
+	require.Equal(t, sync.NoLimit, sync.MaxBytesOf(sync.SourceConfig{}), "a source without maxBytes has no limit")
+	require.EqualValues(t, 1<<30, sync.MaxBytesOf(sync.SourceConfig{MaxBytes: 1 << 30}))
+	require.NoError(t, sync.ValidateMaxBytes(sync.SourceConfig{}))
+	require.NoError(t, sync.ValidateMaxBytes(sync.SourceConfig{MaxBytes: 1}))
+	err := sync.ValidateMaxBytes(sync.SourceConfig{URI: "https://x.example", MaxBytes: -1})
+	require.ErrorContains(t, err, "https://x.example")
+	require.ErrorContains(t, err, "maxBytes must not be negative")
+}
+
+func TestAMaxInt64LimitReadsTheWholePayload(t *testing.T) {
+	data, err := sync.ReadAllLimited(io.LimitReader(&endless{}, 1<<16), math.MaxInt64, -1)
+	require.NoError(t, err)
+	require.Len(t, data, 1<<16, "the limit plus one must not overflow into an empty read")
+
 }
 
 func TestReadAllLimitedStopsAnEndlessBodyJustAboveTheLimit(t *testing.T) {

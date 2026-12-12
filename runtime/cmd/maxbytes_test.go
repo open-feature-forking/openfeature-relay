@@ -19,8 +19,8 @@ func TestMaxBytesIsASourceOptionOfBothInputs(t *testing.T) {
 
 	v := viper.New()
 	v.SetConfigType("yaml")
-	require.NoError(t, v.ReadConfig(strings.NewReader("sources:\n  - uri: https://flags.example/f.json\n    provider: http\n    maxBytes: -1\n")))
+	require.NoError(t, v.ReadConfig(strings.NewReader("sources:\n  - uri: https://flags.example/f.json\n    provider: http\n    maxBytes: 67108864\n")))
 	var fromFile []sync.SourceConfig
 	require.NoError(t, v.UnmarshalKey("sources", &fromFile))
-	require.EqualValues(t, -1, fromFile[0].MaxBytes)
+	require.EqualValues(t, 67108864, fromFile[0].MaxBytes)
 }

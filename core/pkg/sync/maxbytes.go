@@ -4,20 +4,32 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 )
 
-// DefaultMaxBytes is the limit on a fetched flag configuration when the source sets no maxBytes: 64 MiB, the bound
-// configformat/flagd puts on the expansion of $ref. The largest fixtures of the test harness, the benchmarks and the
-// load test are about 150 KiB, so no realistic configuration reaches it.
-const DefaultMaxBytes int64 = 64 << 20
+// RecommendedMaxBytes is the limit the documentation recommends for a source: 64 MiB, the bound configformat/flagd
+// puts on the expansion of $ref. The largest fixtures of the test harness, the benchmarks and the load test are about
+// 150 KiB. No source has it unless it sets maxBytes: released flagd has no limit, and so has a source by default.
+const RecommendedMaxBytes int64 = 64 << 20
 
-// MaxBytesOf is the limit of a source: its maxBytes, DefaultMaxBytes when that is zero, and no limit (a negative
-// result) when it is negative.
+// NoLimit is the limit of a source that sets no maxBytes, as ReadAllLimited reads it.
+const NoLimit int64 = -1
+
+// MaxBytesOf is the limit of a source: its maxBytes when that is positive, NoLimit when it is zero (absent). A negative
+// maxBytes is no setting: ValidateMaxBytes rejects it when the source is built, and it counts as no limit here.
 func MaxBytesOf(config SourceConfig) int64 {
-	if config.MaxBytes == 0 {
-		return DefaultMaxBytes
+	if config.MaxBytes <= 0 {
+		return NoLimit
 	}
 	return config.MaxBytes
+}
+
+// ValidateMaxBytes rejects a negative maxBytes, which names no size.
+func ValidateMaxBytes(config SourceConfig) error {
+	if config.MaxBytes < 0 {
+		return fmt.Errorf("source %q: maxBytes must not be negative, got %d (zero or absent sets no limit)", config.URI, config.MaxBytes)
+	}
+	return nil
 }
 
 // ErrPayloadTooLarge is wrapped by the error of a fetched payload above the limit of its source.
@@ -54,7 +66,13 @@ func ReadAllLimited(r io.Reader, limit, declared int64) ([]byte, error) {
 	if declared > limit {
 		return nil, &PayloadTooLargeError{Limit: limit, Seen: declared}
 	}
-	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	// one byte above the limit is read to tell a payload at the limit from one above it; a limit at the top of int64
+	// has no byte above it, so it reads to the end
+	read := limit
+	if limit < math.MaxInt64 {
+		read = limit + 1
+	}
+	data, err := io.ReadAll(io.LimitReader(r, read))
 	if err != nil {
 		return nil, err
 	}

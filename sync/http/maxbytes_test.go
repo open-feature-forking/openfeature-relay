@@ -107,7 +107,7 @@ func TestABodyAtTheLimitIsAccepted(t *testing.T) {
 }
 
 func TestTheLimitCanBeRaisedOrRemoved(t *testing.T) {
-	for name, maxBytes := range map[string]int64{"raised": 4 * limit, "removed": -1} {
+	for name, maxBytes := range map[string]int64{"raised": 4 * limit, "absent": 0} {
 		t.Run(name, func(t *testing.T) {
 			p, f := newSource(t, maxBytes)
 			p.set(func(p *payloadServer) { p.body = smallFlags + strings.Repeat(" ", 2*limit) })
@@ -118,9 +118,9 @@ func TestTheLimitCanBeRaisedOrRemoved(t *testing.T) {
 	}
 }
 
-func TestTheDefaultLimitApplies(t *testing.T) {
+func TestWithoutMaxBytesThereIsNoLimit(t *testing.T) {
 	_, f := newSource(t, 0)
-	require.Equal(t, sync.DefaultMaxBytes, f.maxBytes)
+	require.Equal(t, sync.NoLimit, f.maxBytes)
 }
 
 // An oversized payload is a failed fetch for the source: the first fetch keeps it not ready, and a later one keeps

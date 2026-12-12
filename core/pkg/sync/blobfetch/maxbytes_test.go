@@ -53,7 +53,7 @@ func TestTheFactoryAppliesTheLimitOfTheSource(t *testing.T) {
 		require.NoError(t, err)
 		return f.(*Fetcher)
 	}
-	require.Equal(t, sync.DefaultMaxBytes, create(0).maxBytes)
+	require.Equal(t, sync.NoLimit, create(0).maxBytes, "a source without maxBytes has no limit, as in released flagd")
 	require.EqualValues(t, 10, create(10).maxBytes)
 
 	_, err := create(int64(len(flagsA)-1)).Fetch(context.Background(), "")
