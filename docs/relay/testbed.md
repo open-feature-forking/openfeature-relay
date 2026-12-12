@@ -65,7 +65,8 @@ type Target interface {
 
 The server calls one method at a time.
 `Start` returns an error wrapping `control.ErrUnknownConfiguration` for a configuration the target does not have, and the server answers it with `400` at once and leaves the target as it was.
-When `Config.Configs` names a directory (the default `/configs`), the server checks the name against it before it takes the lock, so the target is not called at all; the target decides only when `Config.NoConfigs` is set.
+When `Config.Configs` names a directory (the default `/configs`), the server checks the name against it before it takes the lock, and a name with no file there is answered without calling the target; a name with a file is passed to the target, which may still answer `ErrUnknownConfiguration`, and the server answers that `400` too after the lock.
+With `Config.NoConfigs` the target decides every name.
 A target reads the combined flags from `Server.Document` when it loads that source.
 A target that also implements the optional `SelectorLoader` interface, `LoadSelector(ctx, name, data, version) error`, is handed each selector file the server holds when that file changes: after a `/change`, and when a `/start` restores the baseline in place.
 A target without it reads the selector files itself.
@@ -90,6 +91,8 @@ func main() {
 `control.Config` defaults reproduce the pinned launchpad (glossary: Launchpad API): port 8080, `/configs`, `/rawflags`, `/flags/allFlags.json`, a start timeout of 10 seconds and a change timeout of 5 seconds.
 The flagd testbed reads overrides from `TESTBED_*` environment variables.
 
+For the interim exception to the description's methods, `/start`, `/stop`, `/restart` and `/change` also answer `GET`, as the launchpad does: the switch is `acceptLaunchpadGET` in `testbed/control/server.go`, and every other method is `405` (UC-022 BR-001).
+
 Four launchpad quirks are fixed (UC-022 BR-001): a failed start keeps the last good configuration, an unknown configuration is answered at once, an unknown configuration takes no port down and cancels no pending restart, and `/change` rewrites no file.
 
 ## Running it
@@ -97,7 +100,7 @@ Four launchpad quirks are fixed (UC-022 BR-001): a failed start keeps the last g
 | Command | What it runs |
 |---------|--------------|
 | `make testbed-relay-image` | builds the relay testbed image `flagd-testbed:local` |
-| `make testbed-contract-both` | the launchpad contract against the flagd-testbed image and the relay testbed; on a pull request that touches the testbed's inputs (job `testbed-control`), and in the nightly `testbed` job |
+| `make testbed-contract-both` | the launchpad contract against the flagd-testbed image and the relay testbed; on a pull request that touches the testbed's inputs (job `testbed-control`), and in the `testbed` job nightly on `main`, with `FULL_CI=true`, or from a manual run |
 | `make testbed-contract-v4` | the contract against the flagd-testbed 4.x beta launchpad image (`test/testbed/launchpad-v4/Dockerfile`) and the relay testbed; the non-required job `testbed-v4-contract`, nightly on `main`, with `FULL_CI=true`, or from a manual run |
 | `make testbed-suites` | the RPC and in-process suites against both images, with the passing scenarios compared; the nightly `testbed` job, with `FULL_CI=true` or from a manual run, not on pull requests |
 | `make testbed-rpc-outages` | the RPC outage scenarios (`@reconnect`, `@events`, `@grace`); the job `testbed-rpc-outages`, nightly on `main`, with `FULL_CI=true`, or from a manual run, not on pull requests |
