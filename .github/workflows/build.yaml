@@ -341,7 +341,7 @@ jobs:
 
   upgrade-test:
     name: Upgrade differential
-    # The job builds two images (today's flagd and the flagd-full the Builder makes). It runs nightly, with FULL_CI=true
+    # The job pulls the pinned flagd release and builds the flagd-full the Builder makes. It runs nightly, with FULL_CI=true
     # and from a manual run (every flag is true there). A pull request runs it only when it touches what the job is built
     # from: a Dockerfile, distributions/, builder/, flagd/, test/upgrade/ or this workflow (the `upgrade` flag of the
     # changes job).
@@ -353,9 +353,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
-        with:
-          # the baseline is built from the upstream merge-base, which the shallow default does not fetch
-          fetch-depth: 0
       - name: Setup go
         uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5
         with:
@@ -370,7 +367,7 @@ jobs:
             ~/.cache/go-build
           key: go-upgrade-test-${{ hashFiles('**/go.sum') }}
           restore-keys: go-upgrade-test-
-      - name: Today's flagd and the flagd-full the Builder made, side by side (UC-009)
+      - name: The pinned flagd release and the flagd-full the Builder made, side by side (UC-009)
         run: make upgrade-test
       - name: Save the Go caches
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go-cache.outputs.cache-hit != 'true'
@@ -620,6 +617,9 @@ jobs:
     if: vars.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # the contract of test/testbed must dial the container's address here, not fall back to the published ports
+      TESTBED_REQUIRE_DIRECT: "1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4

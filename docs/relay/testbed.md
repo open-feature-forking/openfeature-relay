@@ -98,6 +98,12 @@ Four launchpad quirks are fixed (UC-022 BR-001): a failed start keeps the last g
 | `make testbed-suites` | the RPC and in-process suites against both images, with the passing scenarios compared |
 | `make testbed-rpc-outages` | the RPC outage scenarios (`@reconnect`, `@events`, `@grace`); in CI with `FULL_CI` or a manual run |
 
+The testbed targets (`testbed-launchpad-image`, `testbed-relay-image`, `testbed-contract*`, `testbed-suites`, `testbed-rpc-outages`), the documentation targets and the `test/testbed` tests call the container engine in `CONTAINER_ENGINE`, which is `docker` by default (a single binary name; empty counts as unset): `make testbed-contract CONTAINER_ENGINE=podman IMAGE=<image> KIND=relay`.
+A `TESTBED_RELAY_IMAGE` given on the command line or in the environment names an image that is already there, which is not built.
+The contract dials each container's address. Where the host cannot reach one (rootless podman with pasta, the default), it dials the ports the container publishes on random ports of 127.0.0.1 and reads the listening sockets from `/proc/net/tcp` inside the container, because the engine's proxy
+accepts connections whether or not anything listens. The test logs which of the two it uses; `TESTBED_REQUIRE_DIRECT=1` (set in CI) makes the fallback a failure. `/flags` is mounted with `:z` for SELinux hosts.
+The buildx targets (`docker-build-flagd`, `docker-push-flagd`), the CI image and release scripts under `.github/scripts`, `testbed-grpc-sync` (its containers reach each other by address) and the `test/image`, `test/upgrade`, `test/integration` and `test/concurrency` tests need docker. podman keeps built images under `localhost/`; `IMAGE=` takes the short name.
+
 ### Against the Java provider's suites
 
 `test/testbed/java-dropin.sh` runs the Java flagd provider's TCK (`tck`) or its legacy e2e suites (`e2e`) from a

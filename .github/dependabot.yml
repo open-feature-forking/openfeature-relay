@@ -1,5 +1,6 @@
-# The base images of the published images (step 17, Q2): the pinned digests move through pull requests, which follow the
-# loop like any other. Only the docker ecosystem; the Dockerfiles of flagd and flagd-proxy are K3-pinned and stay as they are.
+# The base images of the published images (step 17, Q2) and the released flagd the upgrade differential starts from:
+# the pinned versions and digests move through pull requests, which follow the loop like any other. Only the docker
+# ecosystem; the Dockerfiles of flagd and flagd-proxy are K3-pinned and stay as they are.
 version: 2
 updates:
   - package-ecosystem: docker
@@ -8,5 +9,15 @@ updates:
       interval: weekly
   - package-ecosystem: docker
     directory: /distributions/flagd-testbed
+    schedule:
+      interval: weekly
+  # The released flagd and flagd-proxy the upgrade differential starts from and rolls back to (UC-009): a new upstream
+  # release arrives as a pull request, and the differential's result on it decides whether the difference is accepted.
+  - package-ecosystem: docker
+    directory: /test/upgrade/baseline/flagd
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /test/upgrade/baseline/flagd-proxy
     schedule:
       interval: weekly

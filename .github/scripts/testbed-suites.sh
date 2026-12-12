@@ -7,7 +7,7 @@
 # With "outages", only TestRPC runs, with the @reconnect, @events and @grace scenarios included.
 #
 # The images are built by make testbed-launchpad-image and make testbed-relay-image; TESTBED_RELAY_IMAGE names the relay
-# testbed image (default flagd-testbed:local). Needs Docker and the Go toolchain,
+# testbed image (default flagd-testbed:local). Needs Docker or podman (CONTAINER_ENGINE) and the Go toolchain,
 # and runs from the root of the repository. The go test -json output of each image is kept in $TESTBED_OUT (default:
 # testbed-out, which CI uploads on a failure); a run that failed prints its failed tests' output and lists them (#190).
 set -euo pipefail

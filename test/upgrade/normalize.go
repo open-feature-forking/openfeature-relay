@@ -14,9 +14,11 @@ import (
 //
 // The rules, each with what it masks:
 //   - Text: clocks (a date and time of day) and the host ports the containers are published on.
+//   - Identity and ServiceVersion: the build identity, which differs by design (a release against a test build), once
+//     it is the expected one.
 //   - JSON: key order, and the value of flagConfigEtag and etag (opaque validators; #78). Numbers keep their literal.
 //   - Headers: the Date header, and the values of ETag and Last-Modified (opaque validators and a clock).
-//   - MetricSeries: the sample values, the values of the labels listed in variableLabels, and the host name inside
+//   - MetricSeries: the sample values, the values of the labels listed in variableLabels  and the host name inside
 //     os_description.
 //   - the span attributes in otlp_test.go: the keys listed in volatile, by exact name.
 
@@ -25,6 +27,9 @@ var (
 	timestamp = regexp.MustCompile(`\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?`)
 	// the ephemeral ports of the two containers: the mapped ones differ, the container ports do not
 	hostPort = regexp.MustCompile(`127\.0\.0\.1:\d{4,5}`)
+	// the build identity line of `flagd version`: the released image carries its release, the candidate the build
+	// arguments of the test
+	buildIdentity = regexp.MustCompile(`(flagd(?:-proxy)?): (v\S+) \([0-9a-f]+\), built at: \S+`)
 	// the opaque validators of the flag configuration
 	etag = regexp.MustCompile(`"?(flagConfigEtag|etag)"?\s*[:=]\s*"?[0-9a-f]{16,}"?`)
 )
@@ -34,6 +39,24 @@ func Text(s string) string {
 	s = timestamp.ReplaceAllString(s, "<time>")
 	s = hostPort.ReplaceAllString(s, "<addr>")
 	return strings.TrimSpace(s)
+}
+
+// Identity masks the commit and the date of the build identity line of `flagd version`, and its version too when it is
+// the expected one: the release has its own commit and date, and the candidate the ones the test builds it with. A
+// version other than the expected one stays in the text, so that it shows as a difference.
+func Identity(s, version string) string {
+	return buildIdentity.ReplaceAllStringFunc(s, func(m string) string {
+		sub := buildIdentity.FindStringSubmatch(m)
+		if sub[2] != version {
+			return m
+		}
+		return sub[1] + ": <version>"
+	})
+}
+
+// ServiceVersion masks the service_version label of the metrics when it is the expected version, for the same reason.
+func ServiceVersion(exposition, version string) string {
+	return strings.ReplaceAll(exposition, `service_version="`+version+`"`, `service_version="<version>"`)
 }
 
 // JSON renders a JSON body with its keys sorted and the validators masked; a body that is not JSON is returned as text.

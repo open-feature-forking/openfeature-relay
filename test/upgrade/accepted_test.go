@@ -50,6 +50,21 @@ func check(a *Accepted, items []string) []string {
 			if len(e.Observations) == 0 && len(e.CoveredBy) == 0 {
 				problems = append(problems, "the entry is neither shown by a scenario nor pinned by a test: "+e.Item)
 			}
+		case KindUnreleasedUpstream:
+			if e.Upstream == "" {
+				problems = append(problems, "the unreleased upstream change names no commit: "+e.Item)
+			}
+			if len(e.Observations) == 0 {
+				problems = append(problems, "the unreleased upstream change shows no observation: "+e.Item)
+			}
+			for _, o := range e.Observations {
+				if o.Scenario != ScenarioSpans && scenarios[o.Scenario] == nil {
+					problems = append(problems, "the observation names no scenario: "+o.Scenario+"/"+o.Key)
+				}
+				if o.Key == "" || strings.Contains(o.Key, "*") || o.Baseline == o.Candidate {
+					problems = append(problems, "the observation is a wildcard or accepts no difference: "+o.Scenario+"/"+o.Key)
+				}
+			}
 		case KindKnownBreak:
 			if e.Owner == "" {
 				problems = append(problems, "the known break has no owner: "+e.Item)
@@ -141,9 +156,31 @@ func TestGuideCoversAcceptedItems(t *testing.T) {
 		switch e.Kind {
 		case KindIssue78:
 			require.Contains(t, guide, "\n#### "+e.Item+"\n", "the guide has no section for #78's item")
-		case KindKnownBreak:
+		case KindKnownBreak, KindUnreleasedUpstream:
 			require.NotEmpty(t, e.Guide, "the known break names no text of the guide: "+e.Item)
 			require.Contains(t, guide, e.Guide, "the guide does not name the known break: "+e.Item)
 		}
 	}
+}
+
+// TestUnreleasedUpstreamNeedsItsCommit pins that an upstream-unreleased entry without a commit, or with a span
+// observation that accepts nothing, fails the check.
+func TestUnreleasedUpstreamNeedsItsCommit(t *testing.T) {
+	bad := &Accepted{Entries: []Entry{{Kind: KindUnreleasedUpstream, Item: "x",
+		Observations: []AcceptedDifference{{Scenario: ScenarioSpans, Key: "k", Baseline: "a", Candidate: "a"}}}}}
+	problems := strings.Join(check(bad, nil), "\n")
+	require.Contains(t, problems, "names no commit")
+	require.Contains(t, problems, "accepts no difference")
+}
+
+func TestSpanDifferences(t *testing.T) {
+	line := func(attrs string) string {
+		return "scope | POST / | SPAN_KIND_SERVER | STATUS_CODE_UNSET | parent=<root> | " + attrs
+	}
+	same := []string{line("a=1"), "scope | other | K | S | parent=<root> | "}
+	require.Empty(t, spanDifferences(same, same))
+	got := spanDifferences(append([]string{line("a=1")}, same[1]), append([]string{line("a=1,f=2")}, same[1]))
+	require.Equal(t, []Difference{{ScenarioSpans, "scope | POST / | SPAN_KIND_SERVER | STATUS_CODE_UNSET | parent=<root>", "a=1", "a=1,f=2"}}, got)
+	got = spanDifferences(same, same[:1])
+	require.Equal(t, "<not observed>", got[0].Candidate)
 }

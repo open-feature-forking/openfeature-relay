@@ -19,7 +19,7 @@ This guide lists what stays the same, the few behaviours that changed, and how t
 - **Startup time:** flagd-full reaches readiness within 10% of today's flagd with the same sources.
 - **Settings that today's flagd accepts only for compatibility**, such as the keep-alive settings of the flag sync service endpoint, are accepted and ignored.
 
-An upgrade-test in this repository runs today's flagd and flagd-full side by side with the same configuration and requests, and fails on any difference that is not listed below.
+An upgrade-test in this repository runs the flagd release it pins (today flagd v0.19.0) and flagd-full side by side with the same configuration and requests, and fails on any difference that is not listed below.
 
 ## What changed
 
@@ -178,10 +178,31 @@ When the store cannot read the flags, the stream ends with `DataLoss` instead of
     It syncs through this repository's file sync provider, so a request for a file that does not exist fails with the provider's text.
     The status code is the same; only the message differs.
 
+## Differences from the last flagd release
+
+flagd-full is built from this repository, which carries upstream flagd changes that no release has yet.
+The upgrade test pins the release and lists what it shows of them.
+
+- **The OFREP evaluation span carries the `feature_flag` attributes.**
+    The span of an OFREP evaluation request has `feature_flag.key`, `feature_flag.provider.name` and `feature_flag.result.variant`, which flagd v0.19.0 does not set.
+    Upstream change #2106; the span is otherwise the same.
+
 ## Rolling back
 
 An upgrade changes your configuration only where an item above asks for it (an `awssdk=v1` option, an exporter variable that flagd could not build), so a rollback needs no change beyond undoing those.
 Start the previous flagd release with the same command, configuration file and environment variables.
+The upgrade test rolls back to the pinned release (flagd v0.19.0) on the same flag source and the same ports, and a client that keeps asking is answered by the release, by flagd-full and by the release again, and sees a flag change made while flagd-full ran once, without going back.
+It checks flag evaluation over a file source; it does not roll back sources that hold state elsewhere, event streams across the switch, or a configuration that uses a feature newer than the release.
+
+The flagd that this repository carries has upstream features that flagd v0.19.0 lacks, and no scenario of the upgrade test uses them.
+A flag configuration that uses one of them does not roll back to v0.19.0 unchanged:
+
+- the `$resolve` targeting operator (#2127);
+- a `null` resolve variant and free-form reasons (#2140);
+- the HTTP sync authorization header file (#2128).
+
+Remove them from the configuration before you roll back to a release that predates them.
+
 If the behaviour you saw is not listed above, report it to the maintainers as a compatibility defect.
 
 ## For embedders

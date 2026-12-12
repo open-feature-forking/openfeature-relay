@@ -19,13 +19,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// baselineCommit is the upstream merge-base of this repository: the last commit of upstream flagd that the branch
-// carries (UC-009 Q1). Behaviour is compared against flagd built from it with upstream's own Dockerfile. When upstream
-// is merged in, this moves with the merge.
-const baselineCommit = "8d368009"
-
-// The same build arguments for both images, so that flagd version prints the same line.
+// The baseline is a released flagd, pinned by tag and digest in baseline/<module>/Dockerfile, which dependabot bumps
+// (.github/dependabot.yml). The candidate is built from this working tree with the module's own build.Dockerfile and
+// these build arguments.
 var buildArgs = []string{"VERSION=v0.0.0-upgrade", "COMMIT=0000000", "DATE=2026-01-01T00:00:00Z"}
+
+// expectedVersion is the version the image has to report: the tag of the pinned release for a baseline, the build
+// argument of the test for a candidate.
+func expectedVersion(t *testing.T, image string) string {
+	t.Helper()
+	if strings.HasSuffix(image, "-candidate") {
+		for _, a := range buildArgs {
+			if v, ok := strings.CutPrefix(a, "VERSION="); ok {
+				return v
+			}
+		}
+		t.Fatal("buildArgs has no VERSION")
+	}
+	module := "flagd"
+	if strings.HasPrefix(image, "flagd-proxy") {
+		module = "flagd-proxy"
+	}
+	data, err := os.ReadFile(filepath.Join(repoRoot(t), "test", "upgrade", "baseline", module, "Dockerfile"))
+	require.NoError(t, err)
+	m := regexp.MustCompile(`(?m)^FROM \S+:(v[^@\s]+)@sha256:`).FindSubmatch(data)
+	require.NotNil(t, m, "the baseline Dockerfile pins no tag")
+	return string(m[1])
+}
 
 // The ports flagd listens on by default.
 const (
@@ -86,45 +106,26 @@ func proxyImages(t *testing.T, flagdImage string) string {
 	return "flagd-proxy-upgrade-candidate"
 }
 
-// buildPair builds the image of module (the directory of its build.Dockerfile) from the baseline commit and from this
-// tree.
+// buildPair builds the baseline image of module from its pinned release (baseline/<module>/Dockerfile) and the
+// candidate image from this tree (the module's build.Dockerfile).
 func buildPair(t *testing.T, module, baselineTag, candidateTag string) error {
 	t.Helper()
-	var buildErr error
-	func() {
-		root := repoRoot(t)
-		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
-		defer cancel()
+	root := repoRoot(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
+	defer cancel()
 
-		// the baseline's context is the merge-base, exported from this repository's history: nothing is fetched
-		// UPGRADE_BASELINE_DIR names a tree that is exported already, for a checkout git cannot read from where the test
-		// runs, such as a Windows worktree seen from WSL
-		context := os.Getenv("UPGRADE_BASELINE_DIR")
-		if context == "" {
-			var err error
-			if context, err = os.MkdirTemp("", "upgrade-baseline-"); err != nil {
-				buildErr = err
-				return
-			}
-			defer os.RemoveAll(context)
-			archive := exec.CommandContext(ctx, "sh", "-c", fmt.Sprintf("git -C %q archive %s | tar -x -C %q", root, baselineCommit, context))
-			if out, err := archive.CombinedOutput(); err != nil {
-				buildErr = fmt.Errorf("exporting %s: %w: %s", baselineCommit, err, out)
-				return
-			}
-		}
-		for tag, dir := range map[string]string{baselineTag: context, candidateTag: root} {
-			args := []string{"build", "--progress=plain", "-f", filepath.Join(dir, module, "build.Dockerfile"), "-t", tag}
-			for _, a := range buildArgs {
-				args = append(args, "--build-arg", a)
-			}
-			if err := buildWithRetry(ctx, append(args, dir)); err != nil {
-				buildErr = fmt.Errorf("building %s: %w", tag, err)
-				return
-			}
-		}
-	}()
-	return buildErr
+	pin := filepath.Join(root, "test", "upgrade", "baseline", module)
+	if err := buildWithRetry(ctx, []string{"build", "--progress=plain", "-f", filepath.Join(pin, "Dockerfile"), "-t", baselineTag, pin}); err != nil {
+		return fmt.Errorf("pulling the released %s as %s: %w", module, baselineTag, err)
+	}
+	args := []string{"build", "--progress=plain", "-f", filepath.Join(root, module, "build.Dockerfile"), "-t", candidateTag}
+	for _, a := range buildArgs {
+		args = append(args, "--build-arg", a)
+	}
+	if err := buildWithRetry(ctx, append(args, root)); err != nil {
+		return fmt.Errorf("building %s: %w", candidateTag, err)
+	}
+	return nil
 }
 
 // transient matches the output of a build that failed because the module proxy or the network dropped a request.
@@ -195,20 +196,37 @@ func startWith(t *testing.T, image string, args []string, env map[string]string,
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
 	}
 	require.NoError(t, os.Chmod(dir, 0o755))
+	return startOn(t, image, args, env, dir, dockerFlags, nil)
+}
+
+// startOn is startWith on a directory the caller keeps across containers, and with the host ports given (container
+// port -> host port) instead of ephemeral ones.
+func startOn(t *testing.T, image string, args []string, env map[string]string, dir string, dockerFlags []string, hostPorts map[string]string) *run {
+	t.Helper()
+	r, err := tryStartOn(t, image, args, env, dir, dockerFlags, hostPorts)
+	require.NoError(t, err)
+	return r
+}
+
+// tryStartOn is startOn that returns the error of docker run, for a caller that retries.
+func tryStartOn(t *testing.T, image string, args []string, env map[string]string, dir string, dockerFlags []string, hostPorts map[string]string) (*run, error) {
+	t.Helper()
 	dockerArgs := []string{"run", "-d", "-v", dir + ":/data:ro"}
 	dockerArgs = append(dockerArgs, dockerFlags...)
 	for _, p := range []string{portEvaluation, portManagement, portSync, portOFREP} {
-		dockerArgs = append(dockerArgs, "-p", "127.0.0.1::"+p)
+		dockerArgs = append(dockerArgs, "-p", "127.0.0.1:"+hostPorts[p]+":"+p)
 	}
 	for k, v := range env {
 		dockerArgs = append(dockerArgs, "-e", k+"="+v)
 	}
 	dockerArgs = append(append(dockerArgs, image), args...)
 	id, err := docker(context.Background(), dockerArgs...)
-	require.NoError(t, err, id)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", err, id)
+	}
 	r := &run{t: t, id: id, dir: dir, ports: map[string]string{}}
 	t.Cleanup(func() { _, _ = docker(context.Background(), "rm", "-f", id) })
-	return r
+	return r, nil
 }
 
 // mapPorts reads the host ports once the container is running.

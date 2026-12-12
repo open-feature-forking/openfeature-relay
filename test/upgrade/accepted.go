@@ -14,13 +14,22 @@ const (
 	KindIssue78 = "#78"
 	// KindKnownBreak names a difference that is not accepted for good: the use case that removes it owns it.
 	KindKnownBreak = "known-break"
+	// KindUnreleasedUpstream names a difference from the pinned release that an upstream change explains, which this
+	// repository carries and no flagd release does yet. The pin's next bump that releases the change makes its
+	// observations unfired, and the entry goes.
+	KindUnreleasedUpstream = "upstream-unreleased"
+	// ScenarioSpans is the scenario name of the span comparison (TestSpans); its observations are keyed by the identity
+	// of the span.
+	ScenarioSpans = "spans"
 )
 
-// Entry is one difference between today's flagd and the flagd-full the Builder made that the project lead accepts.
+// Entry is one difference between the pinned flagd release and the flagd-full the Builder made that the project lead accepts.
 type Entry struct {
 	Kind string `yaml:"kind"`
 	// Item is text that appears in the item of #78 (kind #78) or names the break (kind known-break).
 	Item string `yaml:"item"`
+	// Upstream names the upstream commit and change that explain an upstream-unreleased entry.
+	Upstream string `yaml:"upstream,omitempty"`
 	// Owner is the use case that removes a known break.
 	Owner string `yaml:"owner,omitempty"`
 	// Observations are the differences of the differential that the entry allows, each with the values both flagds are
@@ -84,12 +93,17 @@ func (a *Accepted) Allows(d Difference) (Entry, bool) {
 	return Entry{}, false
 }
 
-// Unfired returns the observations of the entries that no difference matched.
-func (a *Accepted) Unfired() []AcceptedDifference {
+// Unfired returns the observations of the differential's scenarios that no difference matched.
+func (a *Accepted) Unfired() []AcceptedDifference { return a.unfired(false) }
+
+// UnfiredSpans returns the observations of the span comparison that no difference matched.
+func (a *Accepted) UnfiredSpans() []AcceptedDifference { return a.unfired(true) }
+
+func (a *Accepted) unfired(spans bool) []AcceptedDifference {
 	var out []AcceptedDifference
 	for _, e := range a.Entries {
 		for _, o := range e.Observations {
-			if !a.fired[o] {
+			if (o.Scenario == ScenarioSpans) == spans && !a.fired[o] {
 				out = append(out, o)
 			}
 		}
