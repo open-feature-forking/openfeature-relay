@@ -265,6 +265,7 @@ jobs:
         uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5
         with:
           go-version-file: 'flagd/go.mod'
+          cache: false # no go.sum at the repository root for setup-go's cache
 
       - name: Set up Docker Buildx
         id: buildx
@@ -420,8 +421,8 @@ jobs:
 
 
   # The testbed's control API against the OpenFeature provider TCK's description of it (UC-022): the conformance on a
-  # fake target and the completeness check, then both images' contract, when the testbed changes (the `control` flag of
-  # the changes job), and nightly with the other flags.
+  # fake target and the completeness check whenever the job runs (the `control` flag of the changes job), and both
+  # images' contract on a pull request; the testbed job runs that contract nightly.
   testbed-control:
     name: Testbed control API
     needs: changes
@@ -437,9 +438,11 @@ jobs:
         uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5
         with:
           go-version-file: 'flagd/go.mod'
+          cache: false
       - name: The description is valid, and the control API conforms to it on a fake target (no container)
         run: cd test/testbed && go test -count=1 -run 'TestDescriptionIsCompleteForTheServers|TestRelayControlAPIConformsOnAFakeTarget|TestConformanceFlagsAnAnswerTheDescriptionLacks' -v ./...
       - name: The contract and the description against both images
+        if: github.event_name == 'pull_request'
         run: make testbed-contract-both
 
 
@@ -582,6 +585,8 @@ jobs:
           # shellcheck disable=SC2086
           .github/scripts/image-build.sh "0.0.0-main.${GITHUB_SHA::7}" "$GITHUB_SHA" "$(date -u +%FT%TZ)" "$RUNNER_TEMP/image-build" $DISTRIBUTIONS
       - name: Scan the first layout (report only)
+        # exit-code "0" below keeps findings from failing the step; trivy still exits 1 on a fatal error such as a failed
+        # vulnerability database download (registry rate limits), which says nothing about the image under test.
         continue-on-error: true
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
@@ -594,7 +599,6 @@ jobs:
           # use an alternative trivy db to avoid rate limits
           TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2,ghcr.io/aquasecurity/trivy-db:2
       - name: Scan the other layouts (report only)
-        continue-on-error: true
         env:
           FIRST: ${{ matrix.scan_first }}
         run: .github/scripts/image-scan.sh "$RUNNER_TEMP/layouts" "$FIRST"
@@ -625,6 +629,7 @@ jobs:
         uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5
         with:
           go-version-file: 'flagd/go.mod'
+          cache: false # no go.sum at the repository root for setup-go's cache
       - name: The launchpad contract against both images (the launchpad quirks on the launchpad only)
         if: needs.publish-gate.outputs.build != 'true'
         run: make testbed-contract-both
@@ -653,6 +658,8 @@ jobs:
           if-no-files-found: ignore
       - name: Scan the testbed layout (report only)
         if: needs.publish-gate.outputs.build == 'true'
+        # Like the first layout scan: trivy exits 1 on a failed database download whatever exit-code says, and a
+        # report-only scan must not fail the testbed job for it.
         continue-on-error: true
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
@@ -808,6 +815,7 @@ jobs:
         uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5
         with:
           go-version-file: 'flagd/go.mod'
+          cache: false # no go.sum at the repository root for setup-go's cache (it warned: Dependencies file is not found)
       - name: TestRPC with the @reconnect, @events and @grace scenarios, against both images
         run: make testbed-rpc-outages
       - name: Keep the testbed outages output
@@ -834,6 +842,7 @@ jobs:
         uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5
         with:
           go-version-file: 'flagd/go.mod'
+          cache: false # no go.sum at the repository root for setup-go's cache
       - name: A grpc source against the relay testbed - reconnects, a fatal status code and a stream deadline (UC-023)
         # shell: bash makes the pipe fail with make; the log is what the failure summary reads
         shell: bash
@@ -940,3 +949,39 @@ jobs:
           name: load-test-logs
           path: ${{ runner.temp }}/load-logs
           if-no-files-found: ignore
+
+  # A failing scheduled run on main opens one tracking issue (or comments on the open one); the next green scheduled
+  # run closes it (#309). A skipped job counts as neither: only failed and cancelled jobs turn the run red.
+  report-scheduled:
+    name: Report the scheduled run
+    needs: [changes, lint, benchmark, test, docker-local, integration-test, upgrade-test, image-test, testbed-control, publish-gate,
+      release-dry-run, image-build, testbed, publish-images, move-main, testbed-rpc-outages, testbed-grpc-sync,
+      load-smoke, load-test]
+    if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'open-feature-forking/openfeature-relay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NEEDS: ${{ toJSON(needs) }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open, update or close the tracking issue
+        run: |
+          title='Nightly build is failing'
+          failed=$(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "- `\(.key)`: \(.value.result)"' <<<"$NEEDS")
+          # the oldest open issue with exactly this title that this job opened (not one a person filed by hand), if any
+          number=$(gh issue list --state open --author app/github-actions --search "\"$title\" in:title" --json number,title --jq "[.[] | select(.title == \"$title\")] | sort_by(.number) | .[0].number // empty")
+          if [ -n "$failed" ]; then
+            body=$(printf 'The scheduled run of `build` on main failed: %s\n\n%s\n\nThis issue closes itself when a scheduled run is green again.' "$RUN_URL" "$failed")
+            if [ -n "$number" ]; then
+              gh issue comment "$number" --body "$body"
+            else
+              gh issue create --title "$title" --body "$body"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --comment "The scheduled run is green again: $RUN_URL"
+          fi

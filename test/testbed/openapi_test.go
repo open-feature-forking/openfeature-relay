@@ -7,6 +7,7 @@ package testbed
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -45,16 +46,37 @@ type difference struct {
 	status int
 	// launchpad and relay say which source answers it.
 	launchpad, relay bool
-	why              string
+	// text is a plain-text answer (a prefix of the body, ends with a line feed); otherwise the answer is a JSON object
+	// {"status":"error","message":<string>}.
+	text string
+	why  string
+}
+
+// shaped reports whether the answer has the content type and the body shape of the difference.
+func (d difference) shaped(r reply) string {
+	if d.text != "" {
+		if r.ctype != "text/plain; charset=utf-8" || !strings.HasPrefix(r.body, d.text) || !strings.HasSuffix(r.body, "\n") {
+			return fmt.Sprintf("want text/plain starting %q, got %q %q", d.text, r.ctype, r.body)
+		}
+		return ""
+	}
+	var answer struct {
+		Status  string  `json:"status"`
+		Message *string `json:"message"`
+	}
+	if r.ctype != "application/json" || json.Unmarshal([]byte(r.body), &answer) != nil || answer.Status != "error" || answer.Message == nil {
+		return fmt.Sprintf(`want application/json {"status":"error","message":...}, got %q %q`, r.ctype, r.body)
+	}
+	return ""
 }
 
 var undescribed = []difference{
-	{"/start", 500, true, true, "an unknown configuration is described as 400 with a message; both images answer 500 {status, message} " +
+	{path: "/start", status: 500, launchpad: true, relay: true, why: "an unknown configuration is described as 400 with a message; both images answer 500 {status, message} " +
 		"(the launchpad after its readiness timeout, the relay testbed at once). 500 is also a start that did not get ready"},
-	{"/stop", 500, true, true, "the description has no failure of /stop"},
-	{"/restart", 400, true, true, "a seconds that is not a non-negative integer is not an answer of the description"},
-	{"/change", 500, true, true, "the description has no failure of /change; both images answer text/plain"},
-	{"/reset", 500, false, true, "the description has no failure of /reset"},
+	{path: "/stop", status: 500, launchpad: true, relay: true, why: "the description has no failure of /stop"},
+	{path: "/restart", status: 400, launchpad: true, relay: true, why: "a seconds that is not a non-negative integer is not an answer of the description"},
+	{path: "/change", status: 500, launchpad: true, relay: true, text: "Failed to toggle changing flag: ", why: "the description has no failure of /change; both images answer text/plain"},
+	{path: "/reset", status: 500, launchpad: false, relay: true, why: "the description has no failure of /reset"},
 }
 
 func (d difference) key() string { return d.path + " " + http.StatusText(d.status) }
@@ -149,6 +171,9 @@ func (c *conformance) verdict(method, rawPath string, got reply) (problem, note 
 		return "", ""
 	}
 	if d, ok := differenceFor(u.Path, got.code); ok {
+		if bad := d.shaped(got); bad != "" {
+			return fmt.Sprintf("%s %s -> %d is a listed difference, but its answer is not the listed one: %s", method, rawPath, got.code, bad), ""
+		}
 		return "", fmt.Sprintf("DIFFERENCE %s %s -> %d: %s", method, rawPath, got.code, d.why)
 	}
 	return fmt.Sprintf("%s %s -> %d %q %q does not conform to the description: %v", method, rawPath, got.code, got.ctype, got.body, err), ""
@@ -320,6 +345,8 @@ func TestRelayControlAPIConformsOnAFakeTarget(t *testing.T) {
 		return r
 	}
 
+	// The description has POST (GET for /healthz); the images answer any method, which the GET half checks, though the
+	// description does not validate it.
 	for _, method := range []string{http.MethodPost, http.MethodGet} {
 		require.Equal(t, 200, call(method, "/start").code)
 		require.Equal(t, 200, call(method, "/start?config=default").code)
@@ -369,6 +396,10 @@ func TestConformanceFlagsAnAnswerTheDescriptionLacks(t *testing.T) {
 		{"health", http.MethodGet, "/healthz", reply{200, "application/json", `{"status":"ok"}`}, true},
 		{"reset not implemented", http.MethodPost, "/reset", reply{501, "text/plain", "no"}, true},
 		{"a listed difference", http.MethodPost, "/start?config=nope", reply{500, "application/json", `{"status":"error","message":"x"}`}, true},
+		{"a listed difference with an html body", http.MethodPost, "/start", reply{500, "text/html", `<html>`}, false},
+		{"a listed difference with the wrong shape", http.MethodPost, "/stop", reply{500, "application/json", `{"oops":1}`}, false},
+		{"a text difference as json", http.MethodPost, "/change", reply{500, "application/json", `{"status":"error","message":"x"}`}, false},
+		{"a text difference", http.MethodPost, "/change", reply{500, "text/plain; charset=utf-8", "Failed to toggle changing flag: x\n"}, true},
 		{"an invalid request answered 200", http.MethodPost, "/restart?seconds=x", reply{200, "application/json", `{}`}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

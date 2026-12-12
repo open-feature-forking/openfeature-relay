@@ -148,7 +148,7 @@ The control module knows no flagd type; a target supplies the behaviour (start, 
 
 ### BR-009: Rendered Output
 
-`allFlags.json` is rendered from the in-memory state only after the store holds that state. It is byte-identical to what flagd-testbed v3.11.0 writes for the same state, it is written atomically with a temporary file and a rename in its directory, and the runtime never reads it. It is rendered at start, after every `/change` and after every start, and removed while a `/restart` keeps the gate closed.
+`allFlags.json` is rendered from the in-memory state only after the store holds that state. It is byte-identical to what flagd-testbed v3.11.0 writes for the same state, it is written atomically with a temporary file and a rename in its directory, and the runtime never reads it. It is rendered at start, after every `/change`, after every `/reset` and after every start, and removed while a `/restart` keeps the gate closed. A `/change` or a `/reset` during that outage renders it again with the state it now holds, so the file is back before the restart ends, and a call that timed out renders nothing.
 
 ### BR-010: The Provider TCK Description Is the Contract
 

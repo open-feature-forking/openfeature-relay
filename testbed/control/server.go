@@ -401,7 +401,7 @@ func (s *Server) handleChange(w http.ResponseWriter, r *http.Request) {
 
 // handleReset restores the baseline flags without an outage: the target is not stopped, started or gated, and it holds
 // the baseline when the answer is sent. It resets flags only; a stopped target stays stopped, and takes the baseline
-// when it starts. The OpenFeature provider TCK's control API describes it (OPTIONAL).
+// when it starts. Like /change it renders the file during an outage. The OpenFeature provider TCK's control API describes it (OPTIONAL).
 func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -413,7 +413,13 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 		document, version := s.Document()
 		// with no runtime to load into, the baseline is what the next start serves
 		if err := s.target.Load(ctx, document, version); err != nil && !errors.Is(err, ErrNoRuntime) {
-			s.setDocument(previous, previousBytes, previousVersion)
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				// As in /change, a timeout settles nothing: the target may still take the baseline in late, so the
+				// baseline stays the document and the next /change toggles from it. Nothing is rendered.
+				respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to reset flagd: Flags were not updated in time: %v", err))
+				return
+			}
+			s.setDocument(previous, previousBytes, previousVersion) // a definite refusal
 			respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to reset flagd: %v", err))
 			return
 		}

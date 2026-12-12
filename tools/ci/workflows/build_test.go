@@ -177,7 +177,7 @@ func TestMoveMainAnywayInput(t *testing.T) { // test_move_main_anyway_input
 func TestJobs(t *testing.T) { // test_jobs
 	assertEqualStrings(t, []string{"changes", "lint", "benchmark", "test", "docker-local", "integration-test", "upgrade-test",
 		"image-test", "testbed-control", "publish-gate", "release-dry-run", "image-build", "testbed", "publish-images", "move-main",
-		"testbed-rpc-outages", "testbed-grpc-sync", "load-smoke", "load-test"}, jobNames(t, build(t)))
+		"testbed-rpc-outages", "testbed-grpc-sync", "load-smoke", "load-test", "report-scheduled"}, jobNames(t, build(t)))
 }
 
 func flagNames() []string {
@@ -787,4 +787,55 @@ func TestGRPCSyncJobRunsTheTestbedTest(t *testing.T) { // test_grpc_sync_job_run
 func TestToolsCIRunsInMakeTest(t *testing.T) {
 	assertMatch(t, read(t, "Makefile"), `(?m)^PLAIN_TEST_MODULES :=(?:.*\\\n)*.*\btools/ci\b`)
 	assertIn(t, job(t, build(t), "test"), "- run: make test 2>&1 | tee test.log\n        shell: bash")
+}
+
+func TestEveryContinueOnErrorStepSaysWhy(t *testing.T) { // #309
+	lines := strings.Split(build(t), "\n")
+	found := 0
+	for i, l := range lines {
+		if strings.TrimSpace(l) != "continue-on-error: true" {
+			continue
+		}
+		found++
+		if i == 0 || !strings.HasPrefix(strings.TrimSpace(lines[i-1]), "#") {
+			t.Errorf("line %d: continue-on-error: true has no comment line above it giving its reason", i+1)
+		}
+	}
+	if found != 2 {
+		t.Errorf("found %d continue-on-error steps, want 2: a new one needs a reason and a decision", found)
+	}
+}
+
+func TestSetupGoNeverLooksForAGoSumAtTheRoot(t *testing.T) { // #309: "Dependencies file is not found (go.sum)"
+	// The repository is a go.work workspace without a root go.sum: setup-go's own cache finds no dependency file and
+	// warns. Each Go job either turns it off or names the files (the benchmark job).
+	for name, text := range allJobs(t, build(t)) {
+		for _, step := range strings.Split(text, "uses: actions/setup-go@")[1:] {
+			with := beforeSep(step, "\n      - ")
+			if !strings.Contains(with, "cache: false") && !strings.Contains(with, "cache-dependency-path") {
+				t.Errorf("%s: setup-go without cache: false or cache-dependency-path", name)
+			}
+		}
+	}
+}
+
+func TestScheduledFailuresOpenOneIssueAndTheGreenRunClosesIt(t *testing.T) { // #309
+	text := build(t)
+	j := job(t, text, "report-scheduled")
+	head := beforeSep(j, "steps:")
+	assertIn(t, head, "if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'open-feature-forking/openfeature-relay'")
+	assertIn(t, j, "--author app/github-actions")
+	assertMatch(t, head, `permissions:\n      contents: read\n      issues: write\n`)
+	// the job waits for every other job, or it would report before they finish
+	for _, name := range jobNames(t, text) {
+		if name != "report-scheduled" {
+			assertMatch(t, head, `[\[ ,]`+regexp.QuoteMeta(name)+`[,\]\n]`)
+		}
+	}
+	assertIn(t, j, `.value.result == "failure" or .value.result == "cancelled"`)
+	assertIn(t, j, "gh issue create")
+	assertIn(t, j, "gh issue comment")
+	assertIn(t, j, "gh issue close")
+	// issues: write is granted to this job and nowhere else
+	assertCount(t, 1, text, "issues: write")
 }

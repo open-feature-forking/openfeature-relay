@@ -60,7 +60,7 @@ type bed struct {
 	id    string
 	ip    string
 	flags string // the host directory mounted as /flags
-	// spec, when set, validates every exchange of call against testbed/openapi.yaml.
+	// spec, when set, validates every exchange of call against the provider TCK's description of the control API.
 	spec *conformance
 }
 
@@ -119,7 +119,7 @@ func (b *bed) do(method, path string) (reply, error) {
 }
 
 // call sends one request to the control port. The launchpad answers any HTTP method. Every exchange is checked
-// against testbed/openapi.yaml: a request it describes must get an answer it describes.
+// against the provider TCK's description: a request it describes must get an answer it describes.
 func (b *bed) call(method, path string) reply {
 	b.t.Helper()
 	r, err := b.do(method, path)

@@ -113,7 +113,7 @@ func TestFlagsFollowTheDiff(t *testing.T) { // test_workflows.py: test_flags_fol
 		{"reference", []string{"builder/reference/Dockerfile", "test/image/x_test.go", "flagd/build.Dockerfile"}, true},
 		{"reference", []string{"core/pkg/x.go", "README.md", "test/upgrade/x_test.go"}, false},
 		{"control", []string{"testbed/control/server.go", "test/testbed/go.mod", "distributions/flagd-testbed/Dockerfile",
-			"test-harness", ".github/workflows/build.yaml"}, true},
+			"test-harness", "Makefile", ".github/workflows/build.yaml"}, true},
 		{"control", []string{"core/pkg/x.go", "README.md", "test/upgrade/x_test.go", "docs/use_cases/UC-022.md"}, false},
 		{"image", []string{"go.sum", "core/go.mod", "flagd/build.Dockerfile", "distributions/flagd-full/Dockerfile",
 			".github/workflows/build.yaml"}, true},

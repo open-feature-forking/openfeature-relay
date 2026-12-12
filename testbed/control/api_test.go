@@ -670,3 +670,31 @@ func TestHealthzAnswersDuringAnOutage(t *testing.T) {
 		require.Equal(t, `{"status":"ok"}`+"\n", body, method)
 	}
 }
+
+// As in /change, a /reset that times out settles nothing: the baseline stays the document, so the next /change toggles
+// from it, and nothing is rendered.
+func TestResetTimeoutKeepsTheBaseline(t *testing.T) {
+	target := &fakeTarget{}
+	ts := newTestServer(t, target, func(c *Config) { c.ChangeTimeout = 100 * time.Millisecond })
+	baseline, _ := ts.Document()
+	ts.get(t, "/change")
+	rendered := ts.rendered(t)
+	target.setLoad(func(ctx context.Context, _ []byte, _ string) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+
+	code, contentType, body := ts.call(t, http.MethodPost, "/reset")
+
+	require.Equal(t, 500, code)
+	require.Equal(t, "application/json", contentType)
+	require.Equal(t, `{"status":"error","message":"Failed to reset flagd: Flags were not updated in time: context deadline exceeded"}`+"\n", body)
+	document, _ := ts.Document()
+	require.Equal(t, baseline, document, "the baseline stays the document")
+	require.Equal(t, rendered, ts.rendered(t), "nothing is rendered")
+
+	// the target took the baseline in late: the next change toggles from the baseline, so it shows a change
+	target.setLoad(nil)
+	_, body = ts.get(t, "/change")
+	require.Contains(t, body, "changed to 'bar'")
+}

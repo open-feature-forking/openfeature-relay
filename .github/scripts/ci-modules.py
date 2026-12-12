@@ -42,7 +42,7 @@ FLAG_PATTERNS = {
     # elsewhere is not a term: a pull request that changes it gets the differential from the nightly run.
     "upgrade": r"(^|/)[^/]*Dockerfile$|^distributions/|^builder/|^flagd/|^test/upgrade/|^\.github/workflows/build\.yaml$",
     # the testbed and its contract: the control API is checked against the Provider TCK's description of it
-    "control": r"^testbed/|^test/testbed/|^distributions/flagd-testbed/|^test-harness|^\.github/workflows/build\.yaml$",
+    "control": r"^testbed/|^test/testbed/|^distributions/flagd-testbed/|^test-harness|^Makefile$|^\.github/workflows/build\.yaml$",
 }
 
 # tools/ci is the repository's own CI tooling: its sources and module files do not call for a gated job. A path the
