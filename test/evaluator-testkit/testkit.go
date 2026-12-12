@@ -38,13 +38,16 @@ var suiteDir = func() string {
 	return filepath.Join(filepath.Dir(file), "..", "..", "test-harness", "evaluator")
 }()
 
+// jsonlogicTag marks the scenarios of the suite's JSON Logic operator feature.
+const jsonlogicTag = "@jsonlogic-operators"
+
 var flagsFile = filepath.Join(suiteDir, "flags", "testkit-flags.json")
 
 // flagsFileFor names the flags a scenario evaluates. The suite keeps the flags of its JSON Logic operator smoke tests in a
 // file of their own, and the scenarios of that feature carry its tag.
 func flagsFileFor(tags []string) string {
 	for _, t := range tags {
-		if t == "@jsonlogic-operators" {
+		if t == jsonlogicTag {
 			return filepath.Join(filepath.Dir(flagsFile), "jsonlogic-operators-flags.json")
 		}
 	}
@@ -81,7 +84,7 @@ func Check(t testing.TB, factory evaluator.Factory) contracttest.Report {
 	if err := evaluator.ValidateDeclarations(factory); err != nil {
 		return contracttest.Abort("invalid declarations: %v", err)
 	}
-	for _, p := range []string{suiteDir + "/gherkin", flagsFile, flagsFileFor([]string{"@jsonlogic-operators"})} {
+	for _, p := range []string{suiteDir + "/gherkin", flagsFile, flagsFileFor([]string{jsonlogicTag})} {
 		if _, err := os.Stat(p); err != nil {
 			return contracttest.Abort("the testbed's evaluator suite is missing (%v): run `git submodule update --init test-harness`", err)
 		}

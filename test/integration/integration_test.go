@@ -50,6 +50,8 @@ func getPlatform() string {
 }
 
 // The Gherkin tag expressions of the two suites; TestTagSelectionMatchesBranchPoint pins them.
+// The evaluator-testkit module reads this file, scenario_floor_test.go, testbed-suites.sh and the Makefile and fails when a tag
+// in them is in no feature file of the pinned test-harness (#346); a new expression keeps its tags in a const named *Tags.
 // The in-process suite also excludes @resolve: the in-process provider (flagd Go provider v0.8.0) evaluates flags with its own
 // embedded evaluator, which does not know the resolve operator yet; the testbed says to exclude the tag until the provider does.
 // The RPC suite runs those scenarios, because flagd evaluates them.
