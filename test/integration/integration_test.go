@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-git/go-git/v5"
 	flagd "github.com/open-feature/go-sdk-contrib/providers/flagd/pkg"
@@ -75,12 +77,73 @@ func testbedImage() (image, tag string) {
 	return "local-testbed-image", getGitCommitNative()
 }
 
+// engine is the container engine binary: CONTAINER_ENGINE, docker by default.
+var engine = func() string {
+	if e := strings.TrimSpace(os.Getenv("CONTAINER_ENGINE")); e != "" {
+		return e
+	}
+	return "docker"
+}()
+
+// useEngineSocket points testcontainers at the engine's API socket when the engine is not docker, which it does not
+// find on its own. Without one listening, it starts the engine's API service for the run and returns the stop function.
+func useEngineSocket() (stop func(), err error) {
+	stop = func() {}
+	if engine == "docker" || os.Getenv("DOCKER_HOST") != "" {
+		return stop, nil
+	}
+	out, err := exec.Command(engine, "info", "--format", "{{.Host.RemoteSocket.Path}}").Output()
+	if err != nil {
+		return stop, fmt.Errorf("%s info: %w", engine, err)
+	}
+	socket := strings.TrimPrefix(strings.TrimSpace(string(out)), "unix://")
+	if socket == "" {
+		return stop, fmt.Errorf("%s reports no API socket; set DOCKER_HOST", engine)
+	}
+	if c, derr := net.Dial("unix", socket); derr == nil {
+		c.Close()
+	} else {
+		dir, merr := os.MkdirTemp("", "engine-socket")
+		if merr != nil {
+			return stop, merr
+		}
+		socket = filepath.Join(dir, "engine.sock")
+		svc := exec.Command(engine, "system", "service", "--time", "0", "unix://"+socket)
+		if err := svc.Start(); err != nil {
+			return stop, fmt.Errorf("starting the %s API service: %w", engine, err)
+		}
+		stop = func() { _ = svc.Process.Kill(); _ = svc.Wait(); _ = os.RemoveAll(dir) }
+		up := false
+		for i := 0; i < 100 && !up; i++ {
+			if c, derr := net.Dial("unix", socket); derr == nil {
+				c.Close()
+				up = true
+			} else {
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+		if !up {
+			stop()
+			return func() {}, fmt.Errorf("the %s API service did not listen on %s within 10 s", engine, socket)
+		}
+	}
+	os.Setenv("DOCKER_HOST", "unix://"+socket)
+	// The reaper container mounts the socket into itself, which rootless podman does not allow without configuration.
+	os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true")
+	return stop, nil
+}
+
 func TestMain(m *testing.M) {
 	flag.Parse()
 
+	stop, err := useEngineSocket()
+	if err != nil {
+		panic(fmt.Sprintf("Failed to reach the container engine: %v", err))
+	}
+	defer stop()
+
 	// Setup: Build and start flagd-testbed container
 	ctx := context.Background()
-	var err error
 
 	err = setupFlagdTestbed(ctx)
 	if err != nil {
@@ -90,6 +153,7 @@ func TestMain(m *testing.M) {
 	// Run tests
 	code := m.Run()
 
+	stop()
 	os.Exit(code)
 }
 
@@ -124,12 +188,16 @@ func buildFlagdImage(ctx context.Context, buildContext string) (string, error) {
 	// The build downloads modules; a build that failed on the network (see transient) is retried, another failure is not.
 	var err error
 	for attempt := 1; attempt <= 3; attempt++ {
-		// Execute the docker buildx command
-		cmd := exec.Command("docker", "buildx", "build",
+		// Docker builds with buildx; other engines have no buildx and build natively.
+		args := []string{"buildx", "build"}
+		if engine != "docker" {
+			args = []string{"build"}
+		}
+		cmd := exec.Command(engine, append(args,
 			"--platform="+getPlatform(),
 			"-t", imageName,
 			"-f", "flagd/build.Dockerfile",
-			".")
+			".")...)
 
 		cmd.Dir = buildContext
 
@@ -143,7 +211,7 @@ func buildFlagdImage(ctx context.Context, buildContext string) (string, error) {
 		if buildErr == nil {
 			return imageName, nil
 		}
-		err = fmt.Errorf("docker buildx failed: %v\nOutput: %s", buildErr, output)
+		err = fmt.Errorf("%s build failed: %v\nOutput: %s", engine, buildErr, output)
 		if !transient.Match(output) {
 			return imageName, err
 		}

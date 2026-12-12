@@ -32,12 +32,21 @@ const (
 	imageTestEnv = "IMAGE_TEST"
 )
 
+// engine is the container engine binary: CONTAINER_ENGINE, docker by default. Docker builds with buildx; any other
+// engine (podman) builds with its own build and manifest commands.
+var engine = func() string {
+	if e := strings.TrimSpace(os.Getenv("CONTAINER_ENGINE")); e != "" {
+		return e
+	}
+	return "docker"
+}()
+
 var builderName = fmt.Sprintf("relay-image-test-%d", os.Getpid())
 
 // TestMain creates the buildx builder the tests share and removes it: the OCI exporter needs the docker-container
 // driver, which the default builder does not have.
 func TestMain(m *testing.M) {
-	if os.Getenv(imageTestEnv) == "" {
+	if os.Getenv(imageTestEnv) == "" || engine != "docker" {
 		os.Exit(m.Run())
 	}
 	create := exec.Command("docker", "buildx", "create", "--name", builderName, "--driver", "docker-container", "--bootstrap")
@@ -53,7 +62,7 @@ func TestMain(m *testing.M) {
 func requireDocker(t *testing.T) {
 	t.Helper()
 	if os.Getenv(imageTestEnv) == "" {
-		t.Skip("the image tests need Docker with buildx; make image-test sets IMAGE_TEST")
+		t.Skip("the image tests need a container engine (Docker with buildx, or podman); make image-test sets IMAGE_TEST")
 	}
 }
 
@@ -101,9 +110,44 @@ func buildArgs(distPath string, fips bool) []string {
 
 func buildx(t *testing.T, contextDir string, extra ...string) (string, error) {
 	t.Helper()
+	if engine != "docker" {
+		return buildNative(t, contextDir, extra)
+	}
 	args := append([]string{"buildx", "build", "--builder", builderName, "--progress=plain", "--provenance=false", "--sbom=false",
 		"-f", filepath.Join(repoRoot(t), "builder", "reference", "Dockerfile")}, extra...)
-	return run(t, contextDir, nil, "docker", append(args, contextDir)...)
+	return run(t, contextDir, nil, engine, append(args, contextDir)...)
+}
+
+var ociOutput = regexp.MustCompile(`^type=oci,dest=(.+)$`)
+
+// buildNative is buildx for an engine without buildx. --load has no counterpart, since the image lands in the local
+// storage anyway; --output type=oci,dest=<file> becomes a manifest list built from all platforms and pushed to an OCI
+// archive, which has the same index.
+func buildNative(t *testing.T, contextDir string, extra []string) (string, error) {
+	t.Helper()
+	args := []string{"build", "-f", filepath.Join(repoRoot(t), "builder", "reference", "Dockerfile")}
+	var layout string
+	for i := 0; i < len(extra); i++ {
+		switch {
+		case extra[i] == "--load":
+		case extra[i] == "--output" && i+1 < len(extra) && ociOutput.MatchString(extra[i+1]):
+			layout = ociOutput.FindStringSubmatch(extra[i+1])[1]
+			i++
+		default:
+			args = append(args, extra[i])
+		}
+	}
+	if layout == "" {
+		return run(t, contextDir, nil, engine, append(args, contextDir)...)
+	}
+	list := fmt.Sprintf("relay-image-test/manifest-%d-%d", os.Getpid(), time.Now().UnixNano())
+	defer func() { _ = exec.Command(engine, "manifest", "rm", list).Run() }()
+	out, err := run(t, contextDir, nil, engine, append(append(args, "--manifest", list), contextDir)...)
+	if err != nil {
+		return out, err
+	}
+	pushed, err := run(t, "", nil, engine, "manifest", "push", "--all", list, "oci-archive:"+layout)
+	return out + pushed, err
 }
 
 // loadLocal builds the image for the local platform into the local Docker (A2) and returns its tag.
@@ -116,7 +160,7 @@ func loadLocal(t *testing.T, name, distPath string, fips bool) string {
 	}
 	out, err := buildx(t, repoRoot(t), append(buildArgs(distPath, fips), "--platform", "linux/"+runtime.GOARCH, "--load", "-t", tag)...)
 	require.NoError(t, err, out)
-	t.Cleanup(func() { _ = exec.Command("docker", "rmi", "--force", tag).Run() })
+	t.Cleanup(func() { _ = exec.Command(engine, "rmi", "--force", tag).Run() })
 	return tag
 }
 
@@ -251,17 +295,17 @@ func TestReferenceImageRuns(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tag := loadLocal(t, name, generate(t, name), false)
 
-			out, err := run(t, "", nil, "docker", "image", "inspect", "--format", "{{.Config.User}} {{json .Config.Entrypoint}} {{json .Config.Cmd}}", tag)
+			out, err := run(t, "", nil, engine, "image", "inspect", "--format", "{{.Config.User}} {{json .Config.Entrypoint}} {{json .Config.Cmd}}", tag)
 			require.NoError(t, err, out)
 			require.Equal(t, `65532:65532 ["/flagd-build"] null`, strings.TrimSpace(out))
 
-			out, err = run(t, "", nil, "docker", append([]string{"run", "--rm", tag}, d.versionArgs...)...)
+			out, err = run(t, "", nil, engine, append([]string{"run", "--rm", tag}, d.versionArgs...)...)
 			require.NoError(t, err, out)
 			for _, line := range d.want {
 				require.Contains(t, out, line)
 			}
 
-			out, err = run(t, "", nil, "docker", "run", "--rm", "--entrypoint", "/bin/sh", tag, "-c", "true")
+			out, err = run(t, "", nil, engine, "run", "--rm", "--entrypoint", "/bin/sh", tag, "-c", "true")
 			require.Error(t, err, "the image has no shell: %s", out)
 		})
 	}
@@ -296,12 +340,12 @@ func moduleLines(t *testing.T, binary string) []string {
 // copyOut copies the binary out of an image, for the local platform.
 func copyOut(t *testing.T, tag string) string {
 	t.Helper()
-	id, err := run(t, "", nil, "docker", "create", tag)
+	id, err := run(t, "", nil, engine, "create", tag)
 	require.NoError(t, err, id)
 	id = strings.TrimSpace(id)
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "--force", id).Run() })
+	t.Cleanup(func() { _ = exec.Command(engine, "rm", "--force", id).Run() })
 	dest := filepath.Join(t.TempDir(), "flagd-build")
-	out, err := run(t, "", nil, "docker", "cp", id+":/flagd-build", dest)
+	out, err := run(t, "", nil, engine, "cp", id+":/flagd-build", dest)
 	require.NoError(t, err, out)
 	return dest
 }
@@ -336,7 +380,7 @@ func TestReferenceImageFIPS(t *testing.T) {
 	require.NoError(t, err, out)
 	require.Contains(t, out, "-tags=fips140,fips140v1.0")
 
-	out, err = run(t, "", nil, "docker", "run", "--rm", tag, "version")
+	out, err = run(t, "", nil, engine, "run", "--rm", tag, "version")
 	require.NoError(t, err, out)
 	require.Contains(t, out, "build variant: fips")
 }

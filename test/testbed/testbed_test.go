@@ -64,6 +64,8 @@ type bed struct {
 	t     *testing.T
 	id    string
 	ip    string         // the container's address; empty where the engine gives containers none (rootless podman with pasta)
+	peer  string         // the address other containers reach this one on; empty where the engine gives none
+	net   []string       // the flags that put a container on the network of this one, when the test made one
 	ports map[int]string // the host address each published port is reachable on
 	flags string         // the host directory mounted as /flags
 	// spec, when set, validates every exchange of call against the provider TCK's description of the control API.
@@ -83,8 +85,11 @@ var publishedPorts = []int{portEvaluation, portManagement, portSync, portControl
 
 // reachable reports whether the host can route to the container's address: a connection to the control port is accepted
 // or refused, not lost. Rootless podman with slirp4netns gives containers addresses the host cannot reach.
-func reachable(ip string) bool {
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, fmt.Sprint(portControl)), time.Second)
+func reachable(ip string) bool { return reachableOn(ip, portControl) }
+
+// reachableOn is reachable for any port.
+func reachableOn(ip string, port int) bool {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, fmt.Sprint(port)), time.Second)
 	if err == nil {
 		conn.Close()
 		return true
@@ -92,11 +97,20 @@ func reachable(ip string) bool {
 	return errors.Is(err, syscall.ECONNREFUSED)
 }
 
+// requireDirectOr fails when TESTBED_REQUIRE_DIRECT=1 and the host has no address for a container (ip is empty): CI must
+// keep testing the path it tested before, not fall back to the published ports unnoticed.
+func requireDirectOr(t *testing.T, ip, message string) {
+	t.Helper()
+	if ip == "" {
+		require.NotEqual(t, "1", os.Getenv("TESTBED_REQUIRE_DIRECT"), "TESTBED_REQUIRE_DIRECT=1: %s", message)
+	}
+}
+
 // runTestbed starts the image with its ports published and /flags mounted from dir, and returns the bed. :z relabels
 // the directory where SELinux enforces labels and does nothing elsewhere.
-func runTestbed(t *testing.T, image, dir string) *bed {
+func runTestbed(t *testing.T, image, dir string, flags ...string) *bed {
 	t.Helper()
-	args := []string{"run", "-d", "-v", dir + ":/flags:z"}
+	args := append([]string{"run", "-d", "-v", dir + ":/flags:z"}, flags...)
 	for _, p := range publishedPorts {
 		args = append(args, "-p", fmt.Sprintf("127.0.0.1::%d", p))
 	}
@@ -106,6 +120,7 @@ func runTestbed(t *testing.T, image, dir string) *bed {
 	// Where the container has an address the host can reach, the contract dials it. Without one the published ports
 	// are all there is; TESTBED_REQUIRE_DIRECT=1 (set in CI) turns that fallback into a failure.
 	b.ip = docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
+	b.peer = b.ip
 	if b.ip != "" && !reachable(b.ip) {
 		t.Logf("the container address %s is not reachable from the host", b.ip)
 		b.ip = ""
@@ -135,13 +150,13 @@ func docker(t *testing.T, args ...string) string {
 
 // startBed runs the image as the compose file of the testbed does: /flags is a host directory, and flagd starts with
 // the default configuration. It returns once flagd is ready.
-func startBed(t *testing.T) *bed {
+func startBed(t *testing.T, flags ...string) *bed {
 	t.Helper()
 	image := os.Getenv("TESTBED_IMAGE")
 	if image == "" {
 		t.Skip("the testbed contract needs a testbed image; make testbed-contract IMAGE=<image> sets TESTBED_IMAGE")
 	}
-	b := runTestbed(t, image, t.TempDir())
+	b := runTestbed(t, image, t.TempDir(), flags...)
 	b.spec = newConformance(t)
 	b.waitReady(60 * time.Second)
 	// the launchpad serves its control port only after flagd is ready
