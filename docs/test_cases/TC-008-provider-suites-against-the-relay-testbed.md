@@ -5,7 +5,7 @@
 **ID:** TC-008  
 **Goal:** GitHub Actions runs the flagd provider test suites against the relay testbed in place of the flagd-testbed image, drives it through start, change and restart over the control API, and the providers pass the same scenarios as against the flagd-testbed image.  
 **Priority:** High  
-**Status:** Draft
+**Status:** Implemented
 
 ## Roles
 
@@ -15,7 +15,7 @@
 ## Preconditions
 
 - The `test-harness` submodule is checked out; it provides the flagd-testbed image (`test-harness/flagd/Dockerfile`, built as `testbed-launchpad:local`), the raw flags and the Gherkin suites.
-- The relay testbed image `flagd-testbed:local` is built from `distributions/flagd-testbed/Dockerfile` by `make testbed-relay-image`.
+- The relay testbed image is `flagd-testbed:local`, built from `distributions/flagd-testbed/Dockerfile` by `make testbed-relay-image`; run 48970972151 used `flagd-testbed:layout` instead, which `.github/scripts/image-testbed.sh` loads from the registry's `flagd-testbed:main` and CI passes as `TESTBED_RELAY_IMAGE`.
 - Docker (or podman, with `CONTAINER_ENGINE=podman`) is available (`testbed` job).
 
 ## Flow
@@ -43,6 +43,7 @@ The 4.x launchpad keeps the change of a `/change` on a `/start` after `/stop`, o
 
 1. **Same verdicts**: The set of passing scenarios is the same against `flagd-testbed:local` as against `testbed-launchpad:local`.
 2. **Same contract**: The launchpad contract of `test/testbed` passes against both images, with the four launchpad quirks fixed on the relay testbed only. Where the relay testbed follows the TCK control API description and the launchpad does not (BR-001 of UC-022: `405` with `Allow` for a method the description lacks, `400` for an unknown configuration on `/start`), the contract asserts each kind's own behaviour (`TESTBED_KIND`); the launchpad assertions are unchanged.
+   The one interim exception (UC-022 BR-001) is that the relay testbed also answers `GET` on `/start`, `/stop`, `/restart` and `/change`, and the contract asserts it.
 
 ## Postconditions
 
