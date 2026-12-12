@@ -31,6 +31,9 @@ import (
 const (
 	kindLaunchpad = "launchpad"
 	kindRelay     = "relay"
+	// kindLaunchpadV4 is the published testbed 4.x launchpad image. It shares the launchpad's quirks (every `kind(t) != kindRelay`
+	// branch), has goldens only where they differ from the shared ones (testdata/v4), and its 4.x behaviours are asserted in testLaunchpadV4.
+	kindLaunchpadV4 = "launchpad-v4"
 
 	portEvaluation = 8013
 	portManagement = 8014
@@ -48,8 +51,10 @@ func kind(t *testing.T) string {
 		return kindLaunchpad
 	case kindRelay:
 		return kindRelay
+	case kindLaunchpadV4:
+		return kindLaunchpadV4
 	default:
-		t.Fatalf("TESTBED_KIND is %q, want %q or %q", k, kindLaunchpad, kindRelay)
+		t.Fatalf("TESTBED_KIND is %q, want %q, %q or %q", k, kindLaunchpad, kindLaunchpadV4, kindRelay)
 		return ""
 	}
 }
@@ -417,16 +422,37 @@ func (s *stream) ended(t *testing.T, within time.Duration) (end string, messages
 	}
 }
 
+// golden compares got with the recorded bytes. The 4.x launchpad reads testdata/v4/<name> when it exists and the shared file
+// otherwise, so the goldens it has in common with the 3.x launchpad and the relay testbed are kept once. TESTBED_UPDATE_GOLDEN
+// never touches the shared file for the 4.x launchpad: it writes testdata/v4/<name> when the bytes differ from the shared
+// ones and removes it when they are equal; the other kinds write the shared file.
 func golden(t *testing.T, name string, got []byte) {
 	t.Helper()
-	path := filepath.Join("testdata", name)
+	shared := filepath.Join("testdata", name)
+	own := filepath.Join("testdata", "v4", name)
+	path := shared
+	if kind(t) == kindLaunchpadV4 {
+		if _, err := os.Stat(own); err == nil {
+			path = own
+		}
+	}
 	if os.Getenv("TESTBED_UPDATE_GOLDEN") != "" {
-		require.NoError(t, os.WriteFile(path, got, 0o644))
+		if kind(t) != kindLaunchpadV4 {
+			require.NoError(t, os.WriteFile(shared, got, 0o644))
+			return
+		}
+		common, err := os.ReadFile(shared)
+		if err == nil && string(common) == string(got) {
+			require.NoError(t, os.RemoveAll(own))
+			return
+		}
+		require.NoError(t, os.MkdirAll(filepath.Dir(own), 0o755))
+		require.NoError(t, os.WriteFile(own, got, 0o644))
 		return
 	}
 	want, err := os.ReadFile(path)
 	require.NoError(t, err)
-	require.Equal(t, string(want), string(got), "%s differs from the recorded bytes", name)
+	require.Equal(t, string(want), string(got), "%s differs from the recorded bytes", path)
 }
 
 // TestTestbedContract runs the contract against the image named by TESTBED_IMAGE.

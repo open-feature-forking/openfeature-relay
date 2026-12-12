@@ -505,7 +505,7 @@ refresh-issue-78:
 testbed-launchpad-image:
 	$(CONTAINER_ENGINE) build -f test-harness/flagd/Dockerfile -t testbed-launchpad:local test-harness
 testbed-contract:
-	@test -n "$(IMAGE)" || { echo "usage: make testbed-contract IMAGE=<image> [KIND=launchpad|relay]"; exit 1; }
+	@test -n "$(IMAGE)" || { echo "usage: make testbed-contract IMAGE=<image> [KIND=launchpad|launchpad-v4|relay]"; exit 1; }
 	cd test/testbed && TESTBED_IMAGE=$(IMAGE) TESTBED_KIND=$(or $(KIND),launchpad) go test -count=1 -timeout 30m -v ./...
 
 # The relay testbed image: the testbed distribution, which the Builder generates from its manifest (UC-022). With
@@ -521,6 +521,18 @@ endif
 # The contract against both images: the launchpad as it is, the relay testbed with its quirks fixed.
 testbed-contract-both: testbed-launchpad-image testbed-relay-image
 	$(MAKE) testbed-contract IMAGE=testbed-launchpad:local KIND=launchpad
+	$(MAKE) testbed-contract IMAGE=$(TESTBED_RELAY_IMAGE) KIND=relay
+
+# The contract of the testbed 4.x launchpad (non-required, nightly): the oracle is the published beta image, the FROM line of
+# test/testbed/launchpad-v4/Dockerfile (tag and digest, bumped by Dependabot), not the test-harness submodule. A bump changes
+# that line and, where the bytes differ from the shared ones, the goldens under test/testbed/testdata/v4 (KIND=launchpad-v4
+# with TESTBED_UPDATE_GOLDEN=1 writes only those). KIND=launchpad-v4 adds the 4.x control API behaviours; the relay testbed
+# runs the same cases as KIND=relay.
+TESTBED_V4_IMAGE ?= $(strip $(shell sed -n 's/^FROM[[:space:]]*//p' test/testbed/launchpad-v4/Dockerfile | tr -d '\r'))
+.PHONY: testbed-contract-v4
+testbed-contract-v4: testbed-relay-image
+	$(CONTAINER_ENGINE) pull $(TESTBED_V4_IMAGE)
+	$(MAKE) testbed-contract IMAGE=$(TESTBED_V4_IMAGE) KIND=launchpad-v4
 	$(MAKE) testbed-contract IMAGE=$(TESTBED_RELAY_IMAGE) KIND=relay
 # TestRPC and TestInProcess against both images, which must pass the same scenarios (UC-022 Q14). The outage scenarios
 # (@reconnect, @events, @grace) are included by testbed-rpc-outages (Q16).

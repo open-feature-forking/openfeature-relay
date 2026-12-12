@@ -28,6 +28,7 @@ func TestTestbedDescription(t *testing.T) {
 	t.Run("optional-operations", testOptionalOperations)
 	t.Run("unknown-paths-and-methods", testUnknownPaths)
 	t.Run("promises", testPromises)
+	t.Run("launchpad-v4", testLaunchpadV4)
 	t.Run("reset", testReset)
 	t.Run("health-endpoints", testHealthEndpoints)
 	t.Run("tls-certificate", testTLSCertificate)
@@ -42,7 +43,7 @@ func testOptionalOperations(t *testing.T) {
 	b := startBed(t)
 	reset := b.call(http.MethodPost, "/reset")
 	health := b.call(http.MethodGet, "/healthz")
-	if kind(t) == kindLaunchpad {
+	if kind(t) != kindRelay {
 		require.Equal(t, 404, reset.code, "the launchpad has no /reset, and the description allows 404")
 		require.Equal(t, 404, health.code, "the launchpad has no /healthz, and the description allows 404")
 		return
@@ -130,10 +131,67 @@ func testPromises(t *testing.T) {
 	b.waitReady(20 * time.Second)
 }
 
+// testLaunchpadV4: what the 4.x launchpad adds to the 3.x one, and the relay testbed keeps as well: /start restores the
+// baseline of a running backend, and /start and /change answer only once the new state is served, so the first evaluation
+// after the answer sees it, with no wait in between. Repeated, because a promise that holds most of the time is not kept.
+func testLaunchpadV4(t *testing.T) {
+	if kind(t) == kindLaunchpad {
+		t.Skip("the 3.x launchpad does not keep these promises: see testPromises")
+	}
+	b := startBed(t)
+	require.Equal(t, "foo", b.resolved())
+
+	for i := 0; i < 5; i++ {
+		require.Equal(t, 200, b.call(http.MethodPost, "/change").code)
+		require.Equal(t, "bar", b.resolved(), "/change answered before bar was served (round %d)", i)
+		require.Equal(t, 200, b.call(http.MethodPost, "/change").code)
+		require.Equal(t, "foo", b.resolved(), "/change answered before foo was served (round %d)", i)
+		require.Equal(t, 200, b.call(http.MethodPost, "/change").code)
+		require.Equal(t, "bar", b.resolved(), "/change answered before bar was served (round %d)", i)
+
+		// /start of the running backend discards the change, and answers once the baseline is served
+		require.Equal(t, 200, b.call(http.MethodPost, "/start").code)
+		require.Equal(t, "foo", b.resolved(), "/start answered before the baseline was served (round %d)", i)
+	}
+
+	// Where the two differ: the relay testbed's /start serves the baseline whatever the state of the backend; the 4.x
+	// launchpad's restores it only when it reuses a running, ready backend of the same configuration (no pending restart),
+	// and every other start keeps the state of the earlier /change. Pinned, so a beta that changes it fails the test and the
+	// difference is revisited. A start of a backend that is not ready (crashed) is the third such case; it is not pinned
+	// because the contract has no way to crash flagd.
+	for _, c := range []struct {
+		name  string
+		setup func() // runs after a /change, and leaves the backend in the state under test
+		start string
+	}{
+		{"/start after /stop", func() { b.requireOK(t, "/stop"); b.requireRefused(portEvaluation) }, "/start?config=default"},
+		{"/start of another configuration on a running backend", func() {}, "/start?config=sync-payload"},
+		{"/start while a /restart is pending", func() { b.requireOK(t, "/restart?seconds=30") }, "/start?config=default"},
+	} {
+		// twice: the second start reuses the running default backend, which restores the baseline on the 4.x launchpad too, whatever
+		// the previous case left behind
+		for i := 0; i < 2; i++ {
+			require.Equal(t, 200, b.call(http.MethodPost, "/start?config=default").code)
+			b.waitReady(20 * time.Second)
+		}
+		require.Equal(t, "foo", b.resolved(), "%s starts from the baseline", c.name)
+		require.Equal(t, 200, b.call(http.MethodPost, "/change").code)
+		c.setup()
+		require.Equal(t, 200, b.call(http.MethodPost, c.start).code, c.name)
+		value := b.resolved()
+		if kind(t) == kindRelay {
+			require.Equal(t, "foo", value, "%s answered before the baseline was served", c.name)
+			continue
+		}
+		require.Equal(t, "bar", value, "%s: the 4.x launchpad keeps the change", c.name)
+		t.Logf("DIFFERENCE (launchpad-v4): %s serves %q, the state of the earlier /change; the relay testbed serves the baseline", c.name, value)
+	}
+}
+
 // testReset: /reset restores the baseline without an outage, and does not start a stopped backend. The launchpad has
 // no /reset (see testOptionalOperations).
 func testReset(t *testing.T) {
-	if kind(t) == kindLaunchpad {
+	if kind(t) != kindRelay {
 		t.Skip("the launchpad has no /reset")
 	}
 	b := startBed(t)
@@ -319,7 +377,7 @@ func testConcurrentCalls(t *testing.T) {
 // /flags/allFlags.json.
 func testChangeFailure(t *testing.T) {
 	b := startBed(t)
-	if kind(t) == kindLaunchpad {
+	if kind(t) != kindRelay {
 		docker(t, "exec", b.id, "sh", "-c", "echo '{not json' > /rawflags/changing-flag.json")
 	} else {
 		// the render replaces the file; a directory in its place cannot be replaced

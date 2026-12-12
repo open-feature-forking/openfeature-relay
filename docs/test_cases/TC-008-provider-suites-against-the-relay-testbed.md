@@ -36,6 +36,9 @@
 
 The `testbed/*` modules run in the `test` job (`make test`, through `test-contrib`) on every pull request. `make testbed-contract-both` and `make testbed-suites` run in the `testbed` job, whenever a change touches Go code, a Dockerfile, `distributions/`, `builder/`, `flagd/`, the testbed or the build, and on every `FULL_CI` or manual run.
 
+`make testbed-contract-v4` runs in the non-required job `testbed-v4-contract`, nightly or manual only: the contract against the flagd-testbed 4.x beta image.
+The 4.x launchpad keeps the change of a `/change` on a `/start` after `/stop`, of another configuration or during a pending `/restart`; the relay testbed serves the baseline.
+
 ## Validation
 
 1. **Same verdicts**: The set of passing scenarios is the same against `flagd-testbed:local` as against `testbed-launchpad:local`.

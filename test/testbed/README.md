@@ -35,6 +35,22 @@ The goldens in `testdata/` are the bytes of `/flags/allFlags.json` at start and 
 
 The test runs the image with the engine in `CONTAINER_ENGINE` (`docker` by default, `podman` works too) on the same host (Linux, or WSL). It dials the container's address. Where the host cannot reach one (rootless podman with pasta) it dials the ports published on 127.0.0.1 and reads the listening sockets from `/proc/net/tcp` inside the container; it logs which path it uses, and `TESTBED_REQUIRE_DIRECT=1` (set in CI) turns the fallback into a failure. The `/flags` mount has `:z` for SELinux.
 
+## The 4.x launchpad
+
+`make testbed-contract-v4` runs the contract against the published flagd-testbed 4.x beta image (no submodule, no local build) as
+`KIND=launchpad-v4`, and against the relay testbed as `KIND=relay`. The image, tag and digest, is the `FROM` line of
+`launchpad-v4/Dockerfile`, which Dependabot bumps. `launchpad-v4` takes the launchpad branches of every case.
+
+The goldens are shared: `golden()` reads `testdata/v4/<name>` for `launchpad-v4` when it exists and `testdata/<name>` otherwise
+(at `v4.0.0-beta.3` there is no `testdata/v4`: the v3.12.0 test-harness flags are the 4.x flags). `TESTBED_UPDATE_GOLDEN=1` with
+`KIND=launchpad-v4` never writes a shared file: it writes `testdata/v4/<name>` where the bytes differ and removes it where they do not.
+
+`testLaunchpadV4` adds the 4.x behaviours: `/start` of a running backend restores the baseline (an earlier `/change` is discarded),
+and `/start` and `/change` answer only once the new state is served. It also pins where the 4.x launchpad keeps the change and the
+relay testbed does not: `/start` after `/stop`, `/start?config=<other>` on a running backend, `/start` while a `/restart` is pending
+(and, not pinned, `/start` of a flagd that is not ready). The image has no `/reset` and no `/healthz`. CI runs it as the
+non-required, nightly or manual job `testbed-v4-contract`.
+
 ## The control API description
 
 The contract of the control port is the OpenFeature provider TCK's description of it, `specification/assets/provider-tck/openapi/control-api.yaml` of open-feature/spec (version 0.0.1). This repository does not carry a copy: `go.mod` pins the Go module that embeds it, `github.com/open-feature/spec/specification/assets/provider-tck`, at v0.1.0, and the test reads the file from there.
