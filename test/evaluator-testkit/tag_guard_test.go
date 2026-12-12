@@ -1,6 +1,8 @@
 package evaluatortestkit
 
 import (
+	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -82,11 +84,21 @@ func harnessTags(t *testing.T, root string) map[string]bool {
 // tags; so does a file in which fewer than min constants were picked.
 func goTags(t *testing.T, file string, min int, pick func(name string) bool) []tagSource {
 	t.Helper()
-	f, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+	out, err := readGoTags(file, min, pick)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return out
+}
+
+// readGoTags is goTags with its failures returned, so that a test can check which one.
+func readGoTags(file string, min int, pick func(name string) bool) ([]tagSource, error) {
+	f, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+	if err != nil {
+		return nil, err
+	}
 	var out []tagSource
+	var problems []string
 	picked := 0
 	ast.Inspect(f, func(n ast.Node) bool {
 		spec, ok := n.(*ast.ValueSpec)
@@ -103,7 +115,7 @@ func goTags(t *testing.T, file string, min int, pick func(name string) bool) []t
 				lit, _ = spec.Values[i].(*ast.BasicLit)
 			}
 			if lit == nil || lit.Kind != token.STRING {
-				t.Errorf("%s: %s is not a single string literal: keep it one, or extend the guard to read it", file, name.Name)
+				problems = append(problems, fmt.Sprintf("%s: %s is not a single string literal: keep it one, or extend the guard to read it", file, name.Name))
 				continue
 			}
 			v, _ := strconv.Unquote(lit.Value)
@@ -114,9 +126,12 @@ func goTags(t *testing.T, file string, min int, pick func(name string) bool) []t
 		return true
 	})
 	if picked < min {
-		t.Fatalf("%s: found %d tag constants, want at least %d: the guard no longer sees them", file, picked, min)
+		problems = append(problems, fmt.Sprintf("%s: found %d tag constants, want at least %d: the guard no longer sees them", file, picked, min))
 	}
-	return out
+	if len(problems) > 0 {
+		return nil, errors.New(strings.Join(problems, "\n"))
+	}
+	return out, nil
 }
 
 // shellArrayTags returns the tags in the bash array name=(...) of a script.
@@ -256,15 +271,19 @@ func TestGoTagsRejectsADerivedConstant(t *testing.T) {
 	if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sub := &testing.T{}
-	// A derived constant must be reported as an error of the guard, which t.Errorf records on sub.
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		goTags(sub, file, 1, func(n string) bool { return n == "rpcTags" })
-	}()
-	<-done
-	if !sub.Failed() {
-		t.Fatal("a derived constant did not fail the guard")
+	// The error must be the derived constant's, not the minimum's: a name that picked nothing fails the minimum too.
+	_, err := readGoTags(file, 1, func(n string) bool { return n == "rpcTags" })
+	if err == nil || !strings.Contains(err.Error(), "rpcTags is not a single string literal") || strings.Contains(err.Error(), "want at least") {
+		t.Fatalf("a derived constant did not fail the guard as such: %v", err)
+	}
+	// A name that matches nothing fails on the minimum alone.
+	_, err = readGoTags(file, 1, func(n string) bool { return n == "nothing" })
+	if err == nil || !strings.Contains(err.Error(), "want at least") {
+		t.Fatalf("a missing constant did not fail the minimum: %v", err)
+	}
+	// A plain literal is read.
+	got, err := readGoTags(file, 1, func(n string) bool { return n == "base" })
+	if err != nil || len(got) != 1 || got[0].tag != "@rpc" {
+		t.Fatalf("got %v, %v", got, err)
 	}
 }
