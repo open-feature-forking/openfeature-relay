@@ -49,3 +49,4 @@ The `testbed/*` modules run in the `test` job (`make test`, through `test-contri
 | Step | Gap |
 |------|-----|
 | 8 | The RPC provider's reconnect, event and grace scenarios run only in the `testbed-rpc-outages` job, with `FULL_CI` or a manual run; the `testbed` job excludes them from `TestRPC`. |
+| 9 | Only the Go provider's suites compare the two images in CI. The Java provider's TCK and legacy e2e suites compare them by hand with `test/testbed/java-dropin.sh` (#307). |
