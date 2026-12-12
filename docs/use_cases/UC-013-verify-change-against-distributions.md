@@ -28,7 +28,7 @@
 5. GitHub Actions builds the flagd-full image of the change and runs the flagd Test Harness RPC and in-process suites against it with the tag selection of today's flagd.
 6. GitHub Actions gives flagd-sync and flagd-full each flag configuration of the set and checks that flagd-sync rejects every flag configuration flagd-full rejects and accepts every one flagd-full accepts.
 7. GitHub Actions builds flagd-minimal from the change with the race detector, runs concurrent OFREP, flag evaluation and flag sync clients against it for 60 seconds while its flags change, and checks every answer and every stream against the flag generations written (NFR-017).
-8. GitHub Actions runs the evaluator benchmarks on the change and on the pull request's base commit and compares allocations and time per operation of each benchmark.
+8. Nightly on `main` and on a manual run, not on the pull request, GitHub Actions runs the evaluator and flagd benchmarks on the tested commit and on the newest commit at least 24 hours older, three times each, and compares the allocations per operation of each benchmark; time per operation is not compared.
 9. GitHub Actions reports the result of each check on the pull request.
 10. Maintainer sees that all checks passed and knows the change keeps every standard distribution building, flagd-full compatible, flagd-sync consistent with flagd-full and flagd-minimal correct under concurrent clients.
 
@@ -107,21 +107,12 @@
 
 ### A9: Allocation Regression
 
-**Trigger:** A benchmark allocates more per operation than on the pull request's base commit (step 8)  
+**Trigger:** The nightly comparison finds a benchmark that allocates more per operation than on the older commit, and the benchmark is not on the `NOISY` list of `compare-allocs.py` (step 8)  
 **Flow:**
 
-1. GitHub Actions reports each benchmark that regressed, with both measurements.
-2. Maintainer updates the change.
-3. Use case continues at step 2.
-
-### A10: Time Deviation Beyond 5%
-
-**Trigger:** A benchmark's time per operation differs from the pull request's base commit by more than 5% while its allocations do not increase (step 8)  
-**Flow:**
-
-1. GitHub Actions reports the benchmark with both measurements as a finding that does not fail the check.
-2. Maintainer decides in the review whether the change needs work.
-3. Use case continues at step 9.
+1. The nightly run fails and reports each benchmark that regressed, with both measurements, and names the commits of the day.
+2. Maintainer updates `main`.
+3. The next nightly run continues at step 8.
 
 ### A11: Incorrect Under Concurrent Load
 
@@ -140,7 +131,7 @@
 - Every standard distribution builds from the change.
 - flagd-full built from the change passes the RPC and in-process suites with today's tag selection, or with a selection the Maintainer accepted in review.
 - flagd-sync rejects and accepts exactly the flag configurations of the set that flagd-full rejects and accepts.
-- No evaluator benchmark allocates more per operation than on the pull request's base commit, and every time deviation beyond 5% is reported on the pull request.
+- No evaluator or flagd benchmark allocates more per operation than on the newest commit at least 24 hours older, as the nightly run compares them; time per operation is not compared.
 - flagd-minimal, flagd-sync, the evaluator module and the flagd configuration format module stay inside their dependency boundaries, and no module depends directly on `golang.org/x/exp`.
 - flagd-minimal built from the change answers every client from a flag generation inside the change window, every stream sees every flag generation, and the race detector reports nothing.
 
@@ -170,7 +161,7 @@ The flagd Test Harness suites run against the flagd-full image built from the ch
 
 ### BR-005: Benchmark Baseline and Gate
 
-The benchmark baseline is the pull request's base commit. A benchmark fails the check when its allocations per operation exceed the baseline. A time per operation more than 5% away from the baseline is reported and never fails the check, because shared CI runners do not measure time reliably.
+The benchmark baseline is the newest commit at least 24 hours older than the tested commit; the run skips when there is none. A benchmark fails the nightly run when its lowest allocations per operation of three runs exceed the baseline's highest, unless it is on the `NOISY` list of `compare-allocs.py`, where a stated tolerance applies. Time per operation is not compared, because shared CI runners do not measure time reliably.
 
 ### BR-006: Dependency Boundaries
 
@@ -195,5 +186,6 @@ This use case is `Tested` (TC-007): the build of every standard distribution fro
 | Gap | Delivered by |
 |-----|--------------|
 | Precondition, "required for merging": branch protection is a repository setting the project lead makes; no workflow enforces it | the project lead, after the proof of concept |
+| A10 (a report of time per operation beyond 5%): dropped, because shared CI runners are too noisy for ns/op | none; not delivered |
 | BR-005, NFR-001: the allocs/op of the evaluator benchmarks against the upstream commit the work branched from. Every benchmark's package path moved, so `compare-allocs.py` finds no common benchmark without a mapping of old paths to new ones | after the incubator ([#352](https://github.com/open-feature-forking/openfeature-relay/issues/352)) |
 | A6: a setup failure of the Test Harness or the flagd-full image fails the integration test with `failed to build flagd image` before any scenario; no test pins it | the project lead, after the proof of concept |

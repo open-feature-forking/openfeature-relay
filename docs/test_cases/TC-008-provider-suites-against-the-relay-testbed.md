@@ -45,7 +45,7 @@ Where the 4.x launchpad differs from the relay testbed is listed in [UC-022 BR-0
 ## Validation
 
 1. **Same verdicts**: The set of passing scenarios is the same against `flagd-testbed:local` as against `testbed-launchpad:local`.
-2. **Same contract**: The launchpad contract of `test/testbed` passes against both images, with the four launchpad quirks fixed on the relay testbed only. Where the relay testbed follows the TCK control API description and the launchpad does not (BR-001 of UC-022: `405` with `Allow` for a method the description lacks, `400` for an unknown configuration on `/start`), the contract asserts each kind's own behaviour (`TESTBED_KIND`); the launchpad assertions are unchanged.
+2. **Same contract**: The launchpad contract of `test/testbed` passes against both images, with the four launchpad quirks fixed on the relay testbed only. Where the relay testbed follows the TCK control API description and the launchpad does not ([UC-022 BR-001](../use_cases/UC-022-run-provider-test-suites-against-the-testbed.md)), the contract asserts each kind's own behaviour (`TESTBED_KIND`); the launchpad assertions are unchanged.
    The one interim exception (UC-022 BR-001) is that the relay testbed also answers `GET` on `/start`, `/stop`, `/restart` and `/change`, and the contract asserts it.
 
 ## Postconditions

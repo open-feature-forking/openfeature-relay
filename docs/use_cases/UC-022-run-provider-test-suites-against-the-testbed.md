@@ -119,7 +119,7 @@
 
 ### BR-001: Compatible API
 
-The control API keeps the Launchpad API of the pinned launchpad: endpoints, paths, payload shapes (JSON `{"status","message"}` with a trailing newline), messages and status codes, except the differences below. This is the whole list of differences between the relay testbed and the launchpad (the pinned one and the 4.x beta), and the one place that states them; other pages link here instead of restating them.
+The control API keeps the Launchpad API of the pinned launchpad: endpoints, paths, payload shapes (JSON `{"status","message"}` with a trailing newline), messages and status codes, except the differences below. This is the whole list of differences between the relay testbed and the launchpad (the pinned one and the 4.x beta), and the place that states them; TC-008 links here, and the testbed page and the README follow in #354.
 
 Where the relay testbed follows the TCK control API description (BR-010) and the launchpad does not (flagd-testbed 4.x does not adopt this either; the semantics are relay-owned):
 
