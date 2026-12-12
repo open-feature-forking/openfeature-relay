@@ -178,10 +178,16 @@ func newBed(t *testing.T, startTimeout time.Duration, extra map[string]string) *
 // local one.
 const bedReadyTimeout = 30 * time.Second
 
-// get calls the control API.
+// get calls the control API with the method of the description: POST, and GET for /healthz.
 func (b *bed) get(path string) (int, string) {
 	b.t.Helper()
-	resp, err := http.Get(b.control + path) //nolint:noctx // local test endpoint
+	method := http.MethodPost
+	if path == "/healthz" {
+		method = http.MethodGet
+	}
+	req, err := http.NewRequestWithContext(b.t.Context(), method, b.control+path, nil)
+	require.NoError(b.t, err)
+	resp, err := http.DefaultClient.Do(req)
 	require.NoError(b.t, err)
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
@@ -563,7 +569,7 @@ func TestUnknownConfigurationLeavesTheRuntimeServing(t *testing.T) {
 
 	code, body := b.get("/start?config=nope")
 
-	require.Equal(t, 500, code)
+	require.Equal(t, 400, code)
 	require.Contains(t, body, `unknown configuration \"nope\"`)
 	require.Less(t, time.Since(began), time.Second)
 	b.requireVariant("foo")

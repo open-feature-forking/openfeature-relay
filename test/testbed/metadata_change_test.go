@@ -35,12 +35,12 @@ func testMetadataChange(t *testing.T) {
 		require.Equal(t, b.rawFile("/rawflags/"+name), strings.TrimSpace(string(copied(name))), "%s is copied as it is", name)
 	}
 
-	require.Equal(t, ok("flagd started successfully"), b.call(http.MethodGet, "/start?config=metadata").body)
+	require.Equal(t, ok("flagd started successfully"), b.call(b.verb(), "/start?config=metadata").body)
 	value, code := b.resolveString(nil, "metadata-change-modified-flag")
 	require.Equal(t, 200, code)
 	require.Equal(t, "foo", value)
 
-	change := b.call(http.MethodGet, "/change")
+	change := b.call(b.verb(), "/change")
 	require.Equal(t, 200, change.code, change.body)
 	golden(t, "selector-metadata-change-flags.after-one-change.json", copied(metadataChangeFile))
 	require.Eventually(t, func() bool {
@@ -50,7 +50,7 @@ func testMetadataChange(t *testing.T) {
 
 	// /restart removes allFlags.json only, and keeps the change: the copy and flagd stay at the toggled file
 	afterOne := copied(metadataChangeFile)
-	require.Equal(t, 200, b.call(http.MethodGet, "/restart?seconds=2").code)
+	require.Equal(t, 200, b.call(b.verb(), "/restart?seconds=2").code)
 	_, err := b.allFlags()
 	require.ErrorIs(t, err, os.ErrNotExist, "allFlags.json is gone during the restart")
 	require.Equal(t, string(afterOne), string(copied(metadataChangeFile)), "the copies stay during the restart")
@@ -61,13 +61,13 @@ func testMetadataChange(t *testing.T) {
 		return code == 200 && value == "bar"
 	}, 5*time.Second, 100*time.Millisecond, "flagd still serves the toggled flag")
 
-	change = b.call(http.MethodGet, "/change")
+	change = b.call(b.verb(), "/change")
 	require.Equal(t, 200, change.code, change.body)
 	golden(t, "selector-metadata-change-flags.after-two-changes.json", copied(metadataChangeFile))
 
 	// /reset restores the source file's bytes; the launchpad has no /reset (testOptionalOperations)
 	if kind(t) == kindRelay {
-		change = b.call(http.MethodGet, "/change")
+		change = b.call(b.verb(), "/change")
 		require.Equal(t, 200, change.code, change.body)
 		reset := b.call(http.MethodPost, "/reset")
 		require.Equal(t, 200, reset.code, reset.body)
@@ -80,16 +80,16 @@ func testMetadataChange(t *testing.T) {
 
 	// under the other configurations, which read allFlags.json, /change toggles the file as well
 	for _, config := range []string{"ssl", "sync-payload", "default"} {
-		require.Equal(t, ok("flagd started successfully"), b.call(http.MethodGet, "/start?config="+config).body, config)
+		require.Equal(t, ok("flagd started successfully"), b.call(b.verb(), "/start?config="+config).body, config)
 		before := copied(metadataChangeFile)
-		change := b.call(http.MethodGet, "/change")
+		change := b.call(b.verb(), "/change")
 		require.Equal(t, 200, change.code, "%s: %s", config, change.body)
 		require.NotEqual(t, string(before), string(copied(metadataChangeFile)), "%s: /change toggles the file", config)
 		for _, name := range selectorFiles {
 			copied(name)
 		}
 	}
-	require.Equal(t, ok("flagd started successfully"), b.call(http.MethodGet, "/start?config=default").body)
+	require.Equal(t, ok("flagd started successfully"), b.call(b.verb(), "/start?config=default").body)
 }
 
 const metadataChangeFile = "selector-metadata-change-flags.json"

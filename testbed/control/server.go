@@ -103,13 +103,38 @@ func (s *Server) Addr() string {
 // Handler returns the control API without a listener of its own.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/start", s.handleStart)
-	mux.HandleFunc("/stop", s.handleStop)
-	mux.HandleFunc("/restart", s.handleRestart)
-	mux.HandleFunc("/change", s.handleChange)
-	mux.HandleFunc("/reset", s.handleReset)
-	mux.HandleFunc("/healthz", s.handleHealthz)
+	// The methods are those of the description: POST, and GET for /healthz. The mux answers any other method with 405
+	// and an Allow header; the launchpad answers every method.
+	mux.Handle("/start", launchpadMethods(http.HandlerFunc(s.handleStart)))
+	mux.Handle("/stop", launchpadMethods(http.HandlerFunc(s.handleStop)))
+	mux.Handle("/restart", launchpadMethods(http.HandlerFunc(s.handleRestart)))
+	mux.Handle("/change", launchpadMethods(http.HandlerFunc(s.handleChange)))
+	mux.HandleFunc("POST /reset", s.handleReset)
+	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	return mux
+}
+
+// acceptLaunchpadGET is the one exception to the methods of the TCK description: /start, /stop, /restart and /change
+// also answer GET, as the launchpad does, because the released Go test harness (go-sdk-contrib tests/flagd testframework)
+// calls them with GET. Interim, pending the maintainer's decision (#337); set it to false, or delete launchpadMethods,
+// and the four paths answer POST only. Every other method is 405 with an Allow header either way, and /reset and
+// /healthz follow the description strictly.
+var acceptLaunchpadGET = true
+
+// launchpadMethods serves POST and, while acceptLaunchpadGET is set, GET. HEAD is not GET here: it would run the call.
+func launchpadMethods(next http.Handler) http.Handler {
+	allow := "POST"
+	if acceptLaunchpadGET {
+		allow = "GET, POST"
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost || (acceptLaunchpadGET && r.Method == http.MethodGet) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Allow", allow)
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+	})
 }
 
 // Serve combines the raw flags, starts the target with the default configuration, and only when the target is ready
@@ -249,6 +274,14 @@ func respond(w http.ResponseWriter, code int, status, message string) {
 func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	config := r.URL.Query().Get("config")
 
+	// The description has 400 for an unknown configuration. It is decided before the lock, so it is answered at once
+	// even while a start or a delayed restart holds it. Nothing is started, stopped or restored, and a pending restart
+	// goes on. A start without a configuration uses the one in use, which is known.
+	if config != "" && !s.known(config) {
+		respond(w, http.StatusBadRequest, "error", fmt.Sprintf("Failed to start flagd: %v", fmt.Errorf("%w %q", ErrUnknownConfiguration, config)))
+		return
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if config == "" {
@@ -268,6 +301,10 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	// configuration is the exception: it changes nothing, so the outage that the restart is going to end goes on.
 	if !errors.Is(err, ErrUnknownConfiguration) {
 		s.cancelRestartLocked()
+	}
+	if errors.Is(err, ErrUnknownConfiguration) { // a target without a configs directory decides itself
+		respond(w, http.StatusBadRequest, "error", fmt.Sprintf("Failed to start flagd: %v", err))
+		return
 	}
 	if err != nil {
 		respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to start flagd: %v", err))

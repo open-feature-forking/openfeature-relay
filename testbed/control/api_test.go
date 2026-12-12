@@ -33,19 +33,73 @@ func TestAPITexts(t *testing.T) {
 		{"/change", 200, `{"status":"success","message":"Default variant successfully changed to 'foo'\n"}` + "\n"},
 	}
 	for _, tt := range tests {
-		code, contentType, body := ts.call(t, http.MethodGet, tt.path)
+		code, contentType, body := ts.call(t, http.MethodPost, tt.path)
 		require.Equal(t, tt.code, code, tt.path)
 		require.Equal(t, "application/json", contentType, tt.path)
 		require.Equal(t, tt.body, body, tt.path)
 	}
 }
 
-func TestAPIAnswersAnyMethod(t *testing.T) {
+// The description has POST, and GET for /healthz. Any other method is 405 with an Allow header, and does nothing. The one
+// exception, acceptLaunchpadGET, lets /start, /stop, /restart and /change answer GET too; HEAD is not GET.
+func TestAPIAnswersTheMethodsOfTheDescription(t *testing.T) {
+	for _, launchpadGET := range []bool{true, false} {
+		t.Run(fmt.Sprintf("acceptLaunchpadGET=%v", launchpadGET), func(t *testing.T) {
+			saved := acceptLaunchpadGET
+			acceptLaunchpadGET = launchpadGET
+			t.Cleanup(func() { acceptLaunchpadGET = saved })
+			target := &fakeTarget{}
+			ts := newTestServer(t, target, nil)
+			started := target.count("start-end:default")
+			post := "POST"
+			if launchpadGET {
+				post = "GET, POST"
+			}
+			for path, allow := range map[string]string{"/start": post, "/stop": post, "/restart": post, "/change": post, "/reset": "POST", "/healthz": "GET, HEAD"} {
+				for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodHead, http.MethodOptions} {
+					if strings.Contains(allow, method) {
+						continue
+					}
+					req, err := http.NewRequest(method, ts.http.URL+path, nil)
+					require.NoError(t, err)
+					resp, err := http.DefaultClient.Do(req)
+					require.NoError(t, err)
+					resp.Body.Close()
+					require.Equal(t, 405, resp.StatusCode, "%s %s", method, path)
+					require.Equal(t, allow, resp.Header.Get("Allow"), "%s %s", method, path)
+				}
+			}
+			require.Equal(t, started, target.count("start-end:default"), "a refused method starts nothing")
+			require.True(t, target.Ready(), "a refused method stops nothing")
+			code, _, body := ts.call(t, http.MethodPost, "/stop")
+			require.Equal(t, 200, code)
+			require.Contains(t, body, "flagd stopped successfully")
+			code, _, _ = ts.call(t, http.MethodGet, "/start")
+			if launchpadGET {
+				require.Equal(t, 200, code, "GET /start is the launchpad exception")
+			} else {
+				require.Equal(t, 405, code)
+			}
+		})
+	}
+}
+
+// An unknown configuration is answered at once even while another call holds the lock.
+func TestUnknownConfigurationDoesNotWaitForTheLock(t *testing.T) {
 	ts := newTestServer(t, &fakeTarget{}, nil)
-	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
-		code, _, body := ts.call(t, method, "/stop")
-		require.Equal(t, 200, code, method)
-		require.Contains(t, body, "flagd stopped successfully", method)
+	ts.mu.Lock() // a start or a delayed restart in progress
+	defer ts.mu.Unlock()
+
+	done := make(chan int, 1)
+	go func() {
+		code, _ := ts.send(t, "/start?config=nope")
+		done <- code
+	}()
+	select {
+	case code := <-done:
+		require.Equal(t, 400, code)
+	case <-time.After(time.Second):
+		t.Fatal("the answer waited for the lock")
 	}
 }
 
@@ -53,13 +107,13 @@ func TestStopFailureIsReported(t *testing.T) {
 	target := &fakeTarget{stopFn: func(context.Context) error { return errors.New("stuck") }}
 	ts := newTestServer(t, target, nil)
 
-	code, body := ts.get(t, "/stop")
+	code, body := ts.send(t, "/stop")
 
 	require.Equal(t, 500, code)
 	require.Equal(t, `{"status":"error","message":"Failed to stop flagd: stuck"}`+"\n", body)
 }
 
-// Q24: an unknown configuration is answered at once, naming it, and nothing is started or stopped.
+// Q24: an unknown configuration is answered 400 at once, as the description has it, naming it, and nothing is started or stopped.
 func TestUnknownConfiguration(t *testing.T) {
 	target := &fakeTarget{}
 	ts := newTestServer(t, target, nil)
@@ -67,10 +121,10 @@ func TestUnknownConfiguration(t *testing.T) {
 
 	for _, name := range []string{"nope", "../default", "ssl/../default"} {
 		began := time.Now()
-		code, body := ts.get(t, "/start?config="+name)
+		code, body := ts.send(t, "/start?config="+name)
 
 		require.Less(t, time.Since(began), 100*time.Millisecond, name)
-		require.Equal(t, 500, code, name)
+		require.Equal(t, 400, code, name)
 		require.Equal(t, fmt.Sprintf(`{"status":"error","message":"Failed to start flagd: unknown configuration %s"}`, jsonQuote(name))+"\n", body)
 	}
 	require.Len(t, target.log(), before, "no start and no stop: the gate and the runtime stay as they were")
@@ -90,9 +144,9 @@ func TestUnknownConfigurationFromTheTarget(t *testing.T) {
 	ts := newTestServer(t, target, func(c *Config) { c.NoConfigs = true })
 	before := len(target.log())
 
-	code, body := ts.get(t, "/start?config=ssl")
+	code, body := ts.send(t, "/start?config=ssl")
 
-	require.Equal(t, 500, code)
+	require.Equal(t, 400, code)
 	require.Equal(t, `{"status":"error","message":"Failed to start flagd: unknown configuration \"ssl\""}`+"\n", body)
 	require.Equal(t, 2, len(target.log())-before, "the start only")
 	require.Zero(t, target.count("stop"))
@@ -104,9 +158,9 @@ func TestUnknownConfigurationKeepsPendingRestart(t *testing.T) {
 	ts := newTestServer(t, target, nil)
 	starts := target.count("start-end")
 
-	ts.get(t, "/restart?seconds=1")
-	code, _ := ts.get(t, "/start?config=nope")
-	require.Equal(t, 500, code)
+	ts.send(t, "/restart?seconds=1")
+	code, _ := ts.send(t, "/start?config=nope")
+	require.Equal(t, 400, code)
 
 	require.Eventually(t, func() bool { return target.count("start-end") == starts+1 && target.count("open") == 2 }, 5*time.Second, 10*time.Millisecond,
 		"the restart still happens, and opens the target: %v", target.log())
@@ -123,8 +177,8 @@ func TestFailedStartCancelsPendingRestart(t *testing.T) {
 	ts := newTestServer(t, target, nil)
 	starts := target.count("start-end:default")
 
-	ts.get(t, "/restart?seconds=1")
-	code, _ := ts.get(t, "/start?config=broken")
+	ts.send(t, "/restart?seconds=1")
+	code, _ := ts.send(t, "/start?config=broken")
 	require.Equal(t, 500, code)
 
 	time.Sleep(1500 * time.Millisecond)
@@ -141,15 +195,15 @@ func TestFailedStartKeepsLastGoodConfiguration(t *testing.T) {
 	}}
 	ts := newTestServer(t, target, nil)
 
-	code, _ := ts.get(t, "/start?config=ssl")
+	code, _ := ts.send(t, "/start?config=ssl")
 	require.Equal(t, 200, code)
-	code, body := ts.get(t, "/start?config=broken")
+	code, body := ts.send(t, "/start?config=broken")
 	require.Equal(t, 500, code)
 	require.Equal(t, `{"status":"error","message":"Failed to start flagd: boom"}`+"\n", body)
 
-	code, _ = ts.get(t, "/start")
+	code, _ = ts.send(t, "/start")
 	require.Equal(t, 200, code)
-	code, _ = ts.get(t, "/restart?seconds=0")
+	code, _ = ts.send(t, "/restart?seconds=0")
 	require.Equal(t, 200, code)
 	require.Eventually(t, func() bool { return target.count("start-end:ssl") == 3 }, 5*time.Second, 10*time.Millisecond,
 		"a bare /start and a /restart start the last good configuration: %v", target.log())
@@ -169,7 +223,7 @@ func TestStartNotReadyIn10s(t *testing.T) {
 	stops := target.count("stop")
 
 	began := time.Now()
-	code, body := ts.get(t, "/start?config=broken")
+	code, body := ts.send(t, "/start?config=broken")
 
 	require.GreaterOrEqual(t, time.Since(began), 100*time.Millisecond)
 	require.Equal(t, 500, code)
@@ -183,7 +237,7 @@ func TestStartThatReturnsNotReadyIsAFailure(t *testing.T) {
 	ts := newTestServer(t, target, nil)
 	target.notReady.Store(true)
 
-	code, body := ts.get(t, "/start")
+	code, body := ts.send(t, "/start")
 
 	require.Equal(t, 500, code)
 	require.Contains(t, body, "flagd health check timed out")
@@ -195,14 +249,14 @@ func TestStopUntilStart(t *testing.T) {
 	ts := newTestServer(t, target, nil)
 	starts := target.count("start-end")
 
-	ts.get(t, "/restart?seconds=1")
-	code, _ := ts.get(t, "/stop")
+	ts.send(t, "/restart?seconds=1")
+	code, _ := ts.send(t, "/stop")
 	require.Equal(t, 200, code)
 
 	time.Sleep(1500 * time.Millisecond)
 	require.Equal(t, starts, target.count("start-end"), "the cancelled restart did not start: %v", target.log())
 
-	code, _ = ts.get(t, "/start")
+	code, _ = ts.send(t, "/start")
 	require.Equal(t, 200, code)
 	require.Equal(t, starts+1, target.count("start-end"))
 }
@@ -213,7 +267,7 @@ func TestRestartAnswersAtOnceAndStartsAfterTheDelay(t *testing.T) {
 	starts := target.count("start-end")
 
 	began := time.Now()
-	code, body := ts.get(t, "/restart?seconds=1")
+	code, body := ts.send(t, "/restart?seconds=1")
 
 	require.Less(t, time.Since(began), 500*time.Millisecond)
 	require.Equal(t, 200, code)
@@ -226,7 +280,7 @@ func TestRestartAnswersAtOnceAndStartsAfterTheDelay(t *testing.T) {
 func TestRestartWithoutSecondsUsesTheDefault(t *testing.T) {
 	ts := newTestServer(t, &fakeTarget{}, func(c *Config) { c.DefaultRestartSeconds = 7 })
 
-	_, body := ts.get(t, "/restart")
+	_, body := ts.send(t, "/restart")
 
 	require.Contains(t, body, "flagd will restart in 7 seconds")
 }
@@ -237,8 +291,8 @@ func TestRestartIsCancelledByALaterRestart(t *testing.T) {
 	ts := newTestServer(t, target, nil)
 	starts := target.count("start-end")
 
-	ts.get(t, "/restart?seconds=1")
-	ts.get(t, "/restart?seconds=2")
+	ts.send(t, "/restart?seconds=1")
+	ts.send(t, "/restart?seconds=2")
 
 	time.Sleep(1500 * time.Millisecond)
 	require.Equal(t, starts, target.count("start-end"), "the first restart was cancelled")
@@ -252,8 +306,8 @@ func TestRestartIsCancelledByAStart(t *testing.T) {
 	ts := newTestServer(t, target, nil)
 	starts := target.count("start-end")
 
-	ts.get(t, "/restart?seconds=1")
-	ts.get(t, "/start")
+	ts.send(t, "/restart?seconds=1")
+	ts.send(t, "/start")
 
 	time.Sleep(1500 * time.Millisecond)
 	require.Equal(t, starts+1, target.count("start-end"), "only the manual start ran: %v", target.log())
@@ -269,7 +323,7 @@ func TestChangeTimesOut(t *testing.T) {
 	rendered := ts.rendered(t)
 	document, version := ts.Document()
 
-	code, contentType, body := ts.call(t, http.MethodGet, "/change")
+	code, contentType, body := ts.call(t, http.MethodPost, "/change")
 
 	require.Equal(t, 500, code)
 	require.Equal(t, "text/plain; charset=utf-8", contentType)
@@ -281,7 +335,7 @@ func TestChangeTimesOut(t *testing.T) {
 
 	// the target takes it in late; the next change toggles from the state that stayed
 	target.setLoad(nil)
-	code, body = ts.get(t, "/change")
+	code, body = ts.send(t, "/change")
 	require.Equal(t, 200, code)
 	require.Contains(t, body, "changed to 'foo'", "the toggle after the timeout starts from the toggled state")
 	require.Equal(t, ts.rendered(t), func() []byte { d, _ := ts.Document(); return d }())
@@ -294,7 +348,7 @@ func TestLoadRejectedRendersNothing(t *testing.T) {
 	rendered := ts.rendered(t)
 	_, version := ts.Document()
 
-	code, _, body := ts.call(t, http.MethodGet, "/change")
+	code, _, body := ts.call(t, http.MethodPost, "/change")
 
 	require.Equal(t, 500, code)
 	require.Equal(t, "Failed to toggle changing flag: flag definition rejected\n", body)
@@ -303,7 +357,7 @@ func TestLoadRejectedRendersNothing(t *testing.T) {
 	require.Equal(t, version, now)
 
 	target.setLoad(nil)
-	code, body = ts.get(t, "/change")
+	code, body = ts.send(t, "/change")
 	require.Equal(t, 200, code)
 	require.Contains(t, body, "changed to 'bar'", "the rejected toggle did not count")
 }
@@ -324,7 +378,7 @@ func TestLoadGetsTheDocumentItCanRead(t *testing.T) {
 	})
 	ts = newTestServer(t, target, nil)
 
-	ts.get(t, "/change")
+	ts.send(t, "/change")
 
 	require.Equal(t, ts.rendered(t), got.document)
 	require.Equal(t, got.document, got.current, "Document already returns what Load is handed")
@@ -338,12 +392,12 @@ func TestChangeDuringOutageRenders(t *testing.T) {
 	target := &fakeTarget{}
 	ts := newTestServer(t, target, nil)
 
-	ts.get(t, "/restart?seconds=30")
+	ts.send(t, "/restart?seconds=30")
 	_, err := os.Stat(ts.render)
 	require.True(t, os.IsNotExist(err), "the file is gone during the outage")
 	loads := target.count("load")
 
-	code, _ := ts.get(t, "/change")
+	code, _ := ts.send(t, "/change")
 
 	require.Equal(t, 200, code)
 	require.Equal(t, loads+1, target.count("load"))
@@ -355,10 +409,10 @@ func TestChangeDuringOutageRenders(t *testing.T) {
 func TestChangeAfterStop(t *testing.T) {
 	target := &fakeTarget{}
 	ts := newTestServer(t, target, nil)
-	ts.get(t, "/stop")
+	ts.send(t, "/stop")
 	loads := target.count("load")
 
-	code, _ := ts.get(t, "/change")
+	code, _ := ts.send(t, "/change")
 
 	require.Equal(t, 200, code)
 	require.Equal(t, loads+1, target.count("load"))
@@ -374,7 +428,7 @@ func TestChangeWithNoRuntimeFailsAtOnce(t *testing.T) {
 	rendered := ts.rendered(t)
 
 	began := time.Now()
-	code, _, body := ts.call(t, http.MethodGet, "/change")
+	code, _, body := ts.call(t, http.MethodPost, "/change")
 
 	require.Less(t, time.Since(began), time.Second)
 	require.Equal(t, 500, code)
@@ -385,7 +439,7 @@ func TestChangeWithNoRuntimeFailsAtOnce(t *testing.T) {
 func TestChangeWithoutTheChangingFlagFails(t *testing.T) {
 	ts := newTestServer(t, &fakeTarget{}, func(c *Config) { c.ChangingFlag = "no-such-flag" })
 
-	code, _, body := ts.call(t, http.MethodGet, "/change")
+	code, _, body := ts.call(t, http.MethodPost, "/change")
 
 	require.Equal(t, 500, code)
 	require.Equal(t, "Failed to toggle changing flag: no-such-flag not found in configuration\n", body)
@@ -409,14 +463,14 @@ func TestChangeDuringStartIsSerialized(t *testing.T) {
 
 	started := make(chan int, 1)
 	go func() {
-		code, _ := ts.get(t, "/start?config=ssl")
+		code, _ := ts.send(t, "/start?config=ssl")
 		started <- code
 	}()
 	require.Eventually(t, func() bool { return target.count("start-begin:ssl") == 1 }, 5*time.Second, 5*time.Millisecond)
 
 	changed := make(chan int, 1)
 	go func() {
-		code, _ := ts.get(t, "/change")
+		code, _ := ts.send(t, "/change")
 		changed <- code
 	}()
 	time.Sleep(200 * time.Millisecond)
@@ -440,12 +494,12 @@ func TestChangeDuringTheDelayedStartIsSerialized(t *testing.T) {
 		return nil
 	})
 
-	ts.get(t, "/restart?seconds=0")
+	ts.send(t, "/restart?seconds=0")
 	require.Eventually(t, func() bool { return target.count("start-begin") == 2 }, 5*time.Second, 5*time.Millisecond)
 
 	changed := make(chan int, 1)
 	go func() {
-		code, _ := ts.get(t, "/change")
+		code, _ := ts.send(t, "/change")
 		changed <- code
 	}()
 	time.Sleep(200 * time.Millisecond)
@@ -482,13 +536,13 @@ func TestStartRestoresTheBaselineInPlace(t *testing.T) {
 		return nil
 	})
 
-	code, _ := ts.get(t, "/change")
+	code, _ := ts.send(t, "/change")
 	require.Equal(t, 200, code)
 	changed, _ := ts.Document()
 	require.NotEqual(t, baseline, changed)
 	starts, stops := target.count("start-begin"), target.count("stop")
 
-	code, body := ts.get(t, "/start?config=default")
+	code, body := ts.send(t, "/start?config=default")
 
 	require.Equal(t, 200, code)
 	require.Contains(t, body, "flagd started successfully")
@@ -502,7 +556,7 @@ func TestStartRestoresTheBaselineInPlace(t *testing.T) {
 	require.Equal(t, baseline, ts.rendered(t))
 
 	// the baseline is in force already: nothing to load
-	code, _ = ts.get(t, "/start")
+	code, _ = ts.send(t, "/start")
 	require.Equal(t, 200, code)
 	require.Len(t, loaded, 2)
 	require.Equal(t, starts, target.count("start-begin"))
@@ -513,10 +567,10 @@ func TestStartOfAnotherConfigurationRestarts(t *testing.T) {
 	target := &fakeTarget{}
 	ts := newTestServer(t, target, nil)
 	baseline, _ := ts.Document()
-	ts.get(t, "/change")
+	ts.send(t, "/change")
 	starts := target.count("start-begin")
 
-	code, _ := ts.get(t, "/start?config=ssl")
+	code, _ := ts.send(t, "/start?config=ssl")
 
 	require.Equal(t, 200, code)
 	require.Equal(t, starts+1, target.count("start-begin"))
@@ -531,11 +585,11 @@ func TestStartAfterStopStartsInFull(t *testing.T) {
 	target := &fakeTarget{}
 	ts := newTestServer(t, target, nil)
 	baseline, _ := ts.Document()
-	ts.get(t, "/change")
-	ts.get(t, "/stop")
+	ts.send(t, "/change")
+	ts.send(t, "/stop")
 	starts, opens := target.count("start-begin"), target.count("open")
 
-	code, _ := ts.get(t, "/start")
+	code, _ := ts.send(t, "/start")
 
 	require.Equal(t, 200, code)
 	require.Equal(t, starts+1, target.count("start-begin"))
@@ -548,11 +602,11 @@ func TestStartAfterStopStartsInFull(t *testing.T) {
 func TestStartFallsBackWhenTheRestoreFails(t *testing.T) {
 	target := &fakeTarget{}
 	ts := newTestServer(t, target, nil)
-	ts.get(t, "/change")
+	ts.send(t, "/change")
 	target.setLoad(func(context.Context, []byte, string) error { return ErrNoRuntime })
 	starts := target.count("start-begin")
 
-	code, _ := ts.get(t, "/start")
+	code, _ := ts.send(t, "/start")
 
 	require.Equal(t, 200, code)
 	require.Equal(t, starts+1, target.count("start-begin"))
@@ -562,13 +616,13 @@ func TestStartFallsBackWhenTheRestoreFails(t *testing.T) {
 func TestUnknownConfigurationKeepsTheChange(t *testing.T) {
 	target := &fakeTarget{}
 	ts := newTestServer(t, target, nil)
-	ts.get(t, "/change")
+	ts.send(t, "/change")
 	changed, _ := ts.Document()
 	calls := len(target.log())
 
-	code, _ := ts.get(t, "/start?config=nope")
+	code, _ := ts.send(t, "/start?config=nope")
 
-	require.Equal(t, 500, code)
+	require.Equal(t, 400, code)
 	document, _ := ts.Document()
 	require.Equal(t, changed, document)
 	require.Len(t, target.log(), calls)
@@ -580,7 +634,7 @@ func TestResetRestoresTheBaselineWithoutAnOutage(t *testing.T) {
 	target := &fakeTarget{}
 	ts := newTestServer(t, target, nil)
 	baseline, _ := ts.Document()
-	ts.get(t, "/change")
+	ts.send(t, "/change")
 	changed, _ := ts.Document()
 	require.NotEqual(t, baseline, changed)
 	before := target.log()
@@ -596,7 +650,7 @@ func TestResetRestoresTheBaselineWithoutAnOutage(t *testing.T) {
 	require.Equal(t, append(before, "load"), target.log(), "one load, no stop and no start")
 
 	// the next change toggles from the baseline again
-	_, body = ts.get(t, "/change")
+	_, body = ts.send(t, "/change")
 	require.Contains(t, body, "changed to 'bar'")
 }
 
@@ -605,7 +659,7 @@ func TestResetOfTheBaselineLoadsNothing(t *testing.T) {
 	ts := newTestServer(t, target, nil)
 	before := target.log()
 
-	code, _ := ts.get(t, "/reset")
+	code, _ := ts.send(t, "/reset")
 
 	require.Equal(t, 200, code)
 	require.Equal(t, before, target.log())
@@ -615,11 +669,11 @@ func TestResetOfTheBaselineLoadsNothing(t *testing.T) {
 func TestResetDoesNotStartAStoppedTarget(t *testing.T) {
 	target := &fakeTarget{}
 	ts := newTestServer(t, target, nil)
-	ts.get(t, "/change")
-	ts.get(t, "/stop")
+	ts.send(t, "/change")
+	ts.send(t, "/stop")
 	starts := target.count("start-begin")
 
-	code, _ := ts.get(t, "/reset")
+	code, _ := ts.send(t, "/reset")
 
 	require.Equal(t, 200, code)
 	require.Equal(t, starts, target.count("start-begin"))
@@ -631,7 +685,7 @@ func TestResetDoesNotStartAStoppedTarget(t *testing.T) {
 func TestResetFailureKeepsTheChange(t *testing.T) {
 	target := &fakeTarget{}
 	ts := newTestServer(t, target, nil)
-	ts.get(t, "/change")
+	ts.send(t, "/change")
 	changed, _ := ts.Document()
 	target.setLoad(func(context.Context, []byte, string) error { return errors.New("refused") })
 
@@ -648,10 +702,10 @@ func TestResetFailureKeepsTheChange(t *testing.T) {
 func TestResetWithNoRuntimeSucceeds(t *testing.T) {
 	target := &fakeTarget{}
 	ts := newTestServer(t, target, nil)
-	ts.get(t, "/change")
+	ts.send(t, "/change")
 	target.setLoad(func(context.Context, []byte, string) error { return ErrNoRuntime })
 
-	code, _ := ts.get(t, "/reset")
+	code, _ := ts.send(t, "/reset")
 
 	require.Equal(t, 200, code)
 	baseline, _ := ts.Document()
@@ -661,14 +715,12 @@ func TestResetWithNoRuntimeSucceeds(t *testing.T) {
 // /healthz reports the control API, which is reachable during an outage.
 func TestHealthzAnswersDuringAnOutage(t *testing.T) {
 	ts := newTestServer(t, &fakeTarget{}, nil)
-	ts.get(t, "/stop")
+	ts.send(t, "/stop")
 
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		code, contentType, body := ts.call(t, method, "/healthz")
-		require.Equal(t, 200, code, method)
-		require.Equal(t, "application/json", contentType, method)
-		require.Equal(t, `{"status":"ok"}`+"\n", body, method)
-	}
+	code, contentType, body := ts.call(t, http.MethodGet, "/healthz")
+	require.Equal(t, 200, code)
+	require.Equal(t, "application/json", contentType)
+	require.Equal(t, `{"status":"ok"}`+"\n", body)
 }
 
 // As in /change, a /reset that times out settles nothing: the baseline stays the document, so the next /change toggles
@@ -677,7 +729,7 @@ func TestResetTimeoutKeepsTheBaseline(t *testing.T) {
 	target := &fakeTarget{}
 	ts := newTestServer(t, target, func(c *Config) { c.ChangeTimeout = 100 * time.Millisecond })
 	baseline, _ := ts.Document()
-	ts.get(t, "/change")
+	ts.send(t, "/change")
 	rendered := ts.rendered(t)
 	target.setLoad(func(ctx context.Context, _ []byte, _ string) error {
 		<-ctx.Done()
@@ -695,6 +747,6 @@ func TestResetTimeoutKeepsTheBaseline(t *testing.T) {
 
 	// the target took the baseline in late: the next change toggles from the baseline, so it shows a change
 	target.setLoad(nil)
-	_, body = ts.get(t, "/change")
+	_, body = ts.send(t, "/change")
 	require.Contains(t, body, "changed to 'bar'")
 }
