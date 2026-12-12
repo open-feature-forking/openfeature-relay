@@ -1,0 +1,37 @@
+{
+  "flags": {
+    "metadata-change-inheriting-flag": {
+      "defaultVariant": "foo",
+      "state": "ENABLED",
+      "variants": {
+        "bar": "bar",
+        "foo": "foo"
+      }
+    },
+    "metadata-change-modified-flag": {
+      "defaultVariant": "bar",
+      "metadata": {
+        "version": "11"
+      },
+      "state": "ENABLED",
+      "variants": {
+        "bar": "bar",
+        "foo": "foo"
+      }
+    },
+    "metadata-change-overriding-flag": {
+      "defaultVariant": "foo",
+      "metadata": {
+        "version": "20"
+      },
+      "state": "ENABLED",
+      "variants": {
+        "bar": "bar",
+        "foo": "foo"
+      }
+    }
+  },
+  "metadata": {
+    "version": "2"
+  }
+}

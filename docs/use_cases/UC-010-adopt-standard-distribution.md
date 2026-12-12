@@ -101,14 +101,20 @@
 
 ### Failure Postconditions
 
-- A distribution never serves a request while a source scheme or a setting of its configuration has no component in it. A source that names a configuration format the distribution does not contain is the one exception: the distribution skips it and serves the other sources (BR-001).
+- A distribution never serves a request while a source scheme or a setting of its configuration has no component in it.
+  A source that names a configuration format other than flagd's, and the distribution does not contain, is the one exception: the distribution skips it and serves the other sources (BR-001).
+  A source that names no format, or names flagd, in a distribution without flagd's format is not an exception: the distribution stops startup (BR-001).
 - The configuration remains usable with flagd-full, so returning to it needs no change.
 
 ## Business Rules
 
 ### BR-001: Fail on Unavailable Component
 
-A distribution started with a source whose scheme it does not support stops before it serves any request and lists the schemes it supports (FR-022). A setting of a component the distribution does not contain stops startup the same way, as an invalid component configuration does. A distribution never skips a source scheme or setting silently. The one deliberate skip is a source that names a configuration format the distribution does not contain: the distribution logs an error naming the source and the formats it has, leaves the source out of readiness and serves the other sources (UC-018 BR-011, UC-017 A9).
+A distribution started with a source whose scheme it does not support stops before it serves any request and lists the schemes it supports (FR-022).
+A setting of a component the distribution does not contain stops startup the same way, as an invalid component configuration does.
+A distribution never skips a source scheme or setting silently.
+The one deliberate skip is a source that names a configuration format other than flagd's that the distribution does not contain: the distribution logs an error naming the source and the formats it has, leaves the source out of readiness and serves the other sources (UC-018 BR-011, UC-017 A9).
+A source that names no format, or names flagd, in a distribution without flagd's format is not skipped: the distribution stops startup with an error naming the source and the formats it has.
 
 ### BR-002: Same Configuration Surface
 

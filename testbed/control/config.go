@@ -3,7 +3,7 @@ package control
 import "time"
 
 // Config is the plain data a testbed's command fills from flags, environment variables or a file. The zero value of
-// a field means its default, which reproduces the launchpad of flagd-testbed v3.11.0.
+// a field means its default, which reproduces the pinned launchpad.
 type Config struct {
 	// Address is where the control API listens. Default ":8080".
 	Address string `json:"address"`

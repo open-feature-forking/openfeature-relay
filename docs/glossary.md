@@ -78,11 +78,11 @@
 | Provider Author       | A person who maintains an OpenFeature provider for flagd, remote or in-process; an in-process provider embeds the evaluator.              |                               |
 | Maintainer            | A person who maintains flagd, its component modules and the standard distributions.                                                       |                               |
 | Testbed | A distribution of the flagd-testbed role: flagd built from `distributions/flagd-testbed` with the control module and a listener gate, against which provider test suites run. | |
-| Control Module | The reusable module (`testbed/control`) that serves the Launchpad API on its own port, outside the listener gate, keeps the combined flags in memory, renders them to `allFlags.json`, and drives a runtime through a control target. | |
-| Testbed Source | The testbed's sync provider (scheme `testbed:`): it serves the combined flags the control module holds in memory, so the runtime reads no file the testbed changes. | |
-| Launchpad API | The control API of flagd-testbed v3.11.0 on port 8080: `/start`, `/stop`, `/restart` and `/change`, with their texts and codes. | |
+| Control Module | The reusable module (`testbed/control`) that serves the Launchpad API on its own port, outside the listener gate, keeps the combined flags and the selector files in memory, renders them to `allFlags.json` and copies of the selector files, and drives a runtime through a control target. | |
+| Testbed Source | The testbed's sync provider (scheme `testbed:`): it serves the combined flags and the selector files the control module holds in memory, each under the URI of its source, so the runtime reads no file the testbed changes. | |
+| Launchpad API | The control API of the flagd-testbed launchpad that the `test-harness` submodule pins, v3.12.0, on port 8080: `/start`, `/stop`, `/restart` and `/change`, with their texts and codes, and the files it writes to `/flags`. The rest of the specification and the code name it "the pinned launchpad" and state no version. | |
 | Listener Gate | The layer through which the runtime opens its listeners; closing it closes every listener and connection with a plain close, opening it binds them again. | |
-| Control Target | The interface through which the control module drives a runtime: start, stop, load a document and report readiness. | |
+| Control Target | The interface through which the control module drives a runtime: start, stop, load a document, optionally load a selector file, and report readiness. | |
 | Flag Generation | One version of the flags the load test writes to flagd-minimal's flag file; each generation has its own expected answers (NFR-017). | |
 | Apply Bound | The longest time a flag generation may take from being written to answering requests and reaching streams; a later arrival fails the load test as slow (NFR-017). | |
 | Change Interval | The time between two flag generations in the load test; longer than the apply bound, so at most two generations are correct at once (NFR-017). | |

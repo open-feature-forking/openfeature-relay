@@ -10,15 +10,20 @@
 // A testbed for another provider SDK, or for another vendor, implements Target and reuses the server and its tests.
 // The package imports the standard library only: it sits above the runtime and outlives it, so it cannot import it.
 //
-// Compatible with the launchpad of flagd-testbed v3.11.0 for every case that works there. Four quirks are fixed:
+// Compatible with the pinned launchpad (the test-harness submodule) for every case that works there. Four quirks are
+// fixed:
 //   - a failed /start leaves the last good configuration remembered;
 //   - an unknown configuration is answered at once, naming it, instead of after the readiness timeout;
 //   - an unknown configuration no longer takes the target down: the launchpad kills flagd before it looks at the
 //     name, so the target and a pending restart stay as they were;
-//   - /change toggles the flag in memory and rewrites no file of the raw flags.
+//   - /change toggles the flag and the metadata change file in memory and rewrites no file of the raw flags.
 //
-// One behaviour is taken from flagd-testbed's launchpad after v3.11.0: /start restores the baseline flags, so a /change
-// does not survive it; a full start restoring them is stricter than the launchpad of v3.11.0. When the target already
+// As the launchpad does, the selector files of the raw flags are not combined: each is written as it is next to the
+// combined flag document, and /change also toggles the metadata change file. A target that is a SelectorLoader serves
+// them to its sources from memory; one that is not reads them itself.
+//
+// One behaviour is taken from later upstream: /start restores the baseline flags and selector files, so a /change
+// does not survive it; a full start restoring them is stricter than the pinned launchpad. When the target already
 // runs the configuration and is open, the baseline is loaded into it in place and the target is not stopped or started;
 // after a /stop, a /restart or a failed start, and for another configuration, the start is a full one. /restart keeps
 // the changed flags.

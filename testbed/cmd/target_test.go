@@ -154,6 +154,7 @@ func newBed(t *testing.T, startTimeout time.Duration, extra map[string]string) *
 	b.target = newTarget(cfg.Configs, "test", src, components, logger.NewLogger(zap.NewNop(), false))
 	b.server = control.New(cfg, b.target)
 	b.target.document = b.server.Document
+	b.target.selector = b.server.Selector
 
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
