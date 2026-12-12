@@ -8,7 +8,7 @@
 **Secondary Actors:** GitHub Actions, flagd Test Harness  
 **Goal:** Run a provider's Gherkin suite against the flagd being released, with the outages the suite controls, without changing the suite.  
 **Trigger:** A provider suite starts the testbed through the flagd-testbed compose file  
-**Status:** Implemented  
+**Status:** Tested  
 
 **Requirements:** [FR-056, FR-057, NFR-014, NFR-015](../requirements.md)
 
@@ -172,15 +172,16 @@ Like every path, both answer any method.
 A `/reset` with no runtime to load into, which is the case after a failed switch, answers `200`, renders the baseline, and the baseline is what the next start serves.
 The flagd-testbed launchpad serves neither (`404`, which the description allows).
 
-The contract test validates every request and response of the control port, for both images, against the description. An answer the description lacks (`500` of `/start`, `/stop`, `/change` and `/reset`, `400` of `/restart`) is a listed difference, and the test fails on an answer that is not listed and on a listed one that has gone, for both images.
+The contract test validates every request and response of the control port, for both images, against the description.
+An answer the description lacks (`500` of `/start`, `/stop`, `/change` and `/reset`, `400` of `/restart`) is a listed difference, and the test fails on an answer that is not listed and on a listed one that has gone, for both images.
 A promise of the description that the launchpad does not keep (the answer of `/start` and `/change` before the new flags are served, a `/start` that keeps the changes of `/change`, overlapping calls) is only logged for the launchpad as `DISAGREEMENT (launchpad)`, because the race is not deterministic.
 The relay testbed must keep every promise, and the test fails when it does not.
 A completeness check compares the paths and statuses that the sources of the testbed and the launchpad route and answer with the description.
 
 ## Accepted Test Gaps
 
-This use case is `Implemented`: the main success scenario, every alternative flow and every business rule have an automated test, and both the flagd-testbed image and the relay testbed pass the RPC and in-process suites with the same scenarios in CI (`testbed` job).
-No test case under `docs/test_cases/` is `Implemented` yet: TC-008 stays `Draft` until a full run of `build` on a commit that contains #326 (ce94fc52) is green.
+This use case is `Tested`: the main success scenario, every alternative flow and every business rule have an automated test, and both the flagd-testbed image and the relay testbed pass the RPC and in-process suites with the same scenarios in CI (`testbed` job).
+TC-008 is `Implemented`: its full run 48970972151 of `build` on `ce94fc52`, which contains #326, is green, and every step names a test that ran in it.
 These parts are accepted gaps:
 
 - Fault injection and `/faults`: #194.
