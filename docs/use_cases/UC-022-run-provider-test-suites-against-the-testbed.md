@@ -78,8 +78,8 @@
 **Trigger:** `/start` names a configuration the testbed does not have (step 3)  
 **Flow:**
 
-1. The testbed answers at once, within 100 milliseconds, with `500` and the message `Failed to start flagd: unknown configuration "<name>"`.
-2. The gate and the runtime stay as they were, and the last good configuration stays remembered.
+1. The testbed answers at once, within 100 milliseconds, with `400` and the message `Failed to start flagd: unknown configuration "<name>"`, as the TCK control API describes it.
+2. Nothing is started or stopped: the gate, the runtime, the flags and a pending restart stay as they were, and the last good configuration stays remembered.
 3. Use case ends.
 
 ### A10: Default Configuration Does Not Start
@@ -107,7 +107,15 @@
 
 ### BR-001: Compatible API
 
-The control API keeps the Launchpad API of the pinned launchpad: endpoints, paths, methods (any), payload shapes (JSON `{"status","message"}` with a trailing newline), messages and status codes, except four quirks that are fixed and one behaviour taken from later upstream:
+The control API keeps the Launchpad API of the pinned launchpad: endpoints, paths, payload shapes (JSON `{"status","message"}` with a trailing newline), messages and status codes, except the differences below: four quirks that are fixed, one behaviour taken from later upstream, and the places where the relay testbed follows the TCK control API description (BR-010) where the launchpad does not. This is the whole list of differences between the relay testbed and the launchpad, and the one place that states them.
+
+Where the relay testbed follows the description (flagd-testbed 4.x does not adopt this either; the semantics are relay-owned):
+
+- only the methods of the description are served: `POST` on `/start`, `/stop`, `/restart`, `/change` and `/reset`, `GET` on `/healthz`. Any other method is answered `405` with an `Allow` header and does nothing; the launchpad answers any method on every path;
+- an unknown configuration on `/start` is answered `400`, where the launchpad answers `500` after its readiness timeout (A9). `500` stays the answer of a start that did not get ready;
+- `/reset` and `/healthz` exist (BR-010); the launchpad answers `404`.
+
+The quirks fixed:
 
 - a failed start no longer replaces the remembered configuration;
 - an unknown configuration is answered at once (A9) and not after the readiness timeout;
@@ -154,9 +162,9 @@ The control module knows no flagd type; a target supplies the behaviour (start, 
 
 ### BR-010: The Provider TCK Description Is the Contract
 
-The machine-readable contract of the control API is `specification/assets/provider-tck/openapi/control-api.yaml` of open-feature/spec ("OpenFeature Provider TCK — Backend Control API"), consumed at a pinned release of the Go module that embeds it (`test/testbed/go.mod`); the repository carries no description of its own. The control API serves every operation of it, the optional ones too: `POST /reset` restores the baseline flags and selector files in the running target without an outage, answers once the baseline is served, and starts no stopped target; `GET /healthz` answers `200 {"status":"ok"}` while the control port is open, during an outage as well. Like every path, both answer any method. The flagd-testbed launchpad serves neither (`404`, which the description allows).
+The machine-readable contract of the control API is `specification/assets/provider-tck/openapi/control-api.yaml` of open-feature/spec ("OpenFeature Provider TCK — Backend Control API"), consumed at a pinned release of the Go module that embeds it (`test/testbed/go.mod`); the repository carries no description of its own. The control API serves every operation of it, the optional ones too: `POST /reset` restores the baseline flags and selector files in the running target without an outage, answers once the baseline is served, and starts no stopped target; `GET /healthz` answers `200 {"status":"ok"}` while the control port is open, during an outage as well. Both answer the method of the description only (BR-001). The flagd-testbed launchpad serves neither (`404`, which the description allows).
 
-The contract test validates every request and response of the control port, for both images, against the description. An answer the description lacks (`500` of `/start`, `/stop`, `/change` and `/reset`, `400` of `/restart`) is a listed difference, and so is a promise the launchpad does not keep (the answer of `/start` and `/change` before the new flags are served, a `/start` that keeps the changes of `/change`, overlapping calls); the test fails on a difference that is not listed and on one that has gone. A completeness check compares the paths and statuses that the sources of the testbed and the launchpad route and answer with the description.
+The contract test validates every request and response of the control port, for both images, against the description. An answer the description lacks (`500` of `/start`, `/stop`, `/change` and `/reset`, `400` of `/restart`; for the launchpad also `500` of `/start` for an unknown configuration) is a listed difference. A request with a method the description lacks must get `405` with an `Allow` header from the relay testbed; the launchpad's answer to it is not validated. Candidates for the description, which says nothing about them: `500` for a failed `/start`, `/stop`, `/change` and `/reset`, and `400` for a `seconds` that is no non-negative integer, and so is a promise the launchpad does not keep (the answer of `/start` and `/change` before the new flags are served, a `/start` that keeps the changes of `/change`, overlapping calls); the test fails on a difference that is not listed and on one that has gone. A completeness check compares the paths and statuses that the sources of the testbed and the launchpad route and answer with the description.
 
 ## Accepted Test Gaps
 
