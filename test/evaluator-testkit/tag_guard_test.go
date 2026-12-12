@@ -19,11 +19,27 @@ import (
 // repository defines a tag expression and fails when a tag does not occur in the feature files of the pinned test-harness
 // (#346), so the rename fails at the bump. It needs the submodule and no container.
 
-var (
-	tagToken = regexp.MustCompile(`~?@[A-Za-z0-9_-]+`)
-	// A line of tags in a feature file holds nothing but tags.
-	tagLine = regexp.MustCompile(`^\s*(@[A-Za-z0-9_-]+\s*)+$`)
-)
+// tagToken is one tag of an expression, with its "~"; a tag runs to the next space, operator or parenthesis (@os.linux).
+var tagToken = regexp.MustCompile(`~?@[^\s&|,()~]+`)
+
+// featureLineTags returns the tags of a feature file line: a line whose first non-blank character is "@" holds
+// whitespace-separated tags up to a "#" comment.
+func featureLineTags(line string) []string {
+	line = strings.TrimSpace(line)
+	if !strings.HasPrefix(line, "@") {
+		return nil
+	}
+	var tags []string
+	for _, f := range strings.Fields(line) {
+		if strings.HasPrefix(f, "#") {
+			break
+		}
+		if strings.HasPrefix(f, "@") {
+			tags = append(tags, f)
+		}
+	}
+	return tags
+}
 
 // tagSource is a tag and the place of this repository it was read from.
 type tagSource struct{ tag, where string }
@@ -49,10 +65,8 @@ func harnessTags(t *testing.T, root string) map[string]bool {
 			return err
 		}
 		for _, line := range strings.Split(string(raw), "\n") {
-			if tagLine.MatchString(line) {
-				for _, tok := range strings.Fields(line) {
-					tags[tok] = true
-				}
+			for _, tag := range featureLineTags(line) {
+				tags[tag] = true
 			}
 		}
 		return nil
@@ -63,25 +77,33 @@ func harnessTags(t *testing.T, root string) map[string]bool {
 	return tags
 }
 
-// goTags returns the tags in the string constants of a Go file whose name pick accepts.
-func goTags(t *testing.T, file string, pick func(name string) bool) []tagSource {
+// goTags returns the tags in the string constants of a Go file whose name pick accepts. A picked constant that is not a
+// single string literal (a concatenation, a derivation from another constant) fails, because the guard could not read its
+// tags; so does a file in which fewer than min constants were picked.
+func goTags(t *testing.T, file string, min int, pick func(name string) bool) []tagSource {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out []tagSource
+	picked := 0
 	ast.Inspect(f, func(n ast.Node) bool {
 		spec, ok := n.(*ast.ValueSpec)
 		if !ok {
 			return true
 		}
 		for i, name := range spec.Names {
-			if !pick(name.Name) || i >= len(spec.Values) {
+			if !pick(name.Name) {
 				continue
 			}
-			lit, ok := spec.Values[i].(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
+			picked++
+			var lit *ast.BasicLit
+			if i < len(spec.Values) {
+				lit, _ = spec.Values[i].(*ast.BasicLit)
+			}
+			if lit == nil || lit.Kind != token.STRING {
+				t.Errorf("%s: %s is not a single string literal: keep it one, or extend the guard to read it", file, name.Name)
 				continue
 			}
 			v, _ := strconv.Unquote(lit.Value)
@@ -91,6 +113,9 @@ func goTags(t *testing.T, file string, pick func(name string) bool) []tagSource 
 		}
 		return true
 	})
+	if picked < min {
+		t.Fatalf("%s: found %d tag constants, want at least %d: the guard no longer sees them", file, picked, min)
+	}
 	return out
 }
 
@@ -109,10 +134,14 @@ func shellArrayTags(t *testing.T, file, name string) []tagSource {
 	for _, tok := range tagToken.FindAllString(m[1], -1) {
 		out = append(out, tagSource{tok, file + ": " + name})
 	}
+	if len(out) == 0 {
+		t.Fatalf("%s: array %s holds no tag", file, name)
+	}
 	return out
 }
 
-// makefileTags returns the tags a comment of the Makefile names; recipe lines (@echo, @set) are not read.
+// makefileTags returns the tags a recipe or variable line of the Makefile sets in TESTBED_ENABLE_TAGS or
+// TESTBED_DISABLE_TAGS; comments are prose and are not read.
 func makefileTags(t *testing.T, file string) []tagSource {
 	t.Helper()
 	raw, err := os.ReadFile(file)
@@ -121,15 +150,19 @@ func makefileTags(t *testing.T, file string) []tagSource {
 	}
 	var out []tagSource
 	for _, line := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(line, "#") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
 			continue
 		}
-		for _, tok := range tagToken.FindAllString(line, -1) {
-			out = append(out, tagSource{tok, file + ": comment"})
+		for _, m := range makefileEnvTags.FindAllStringSubmatch(line, -1) {
+			for _, tok := range tagToken.FindAllString(m[1], -1) {
+				out = append(out, tagSource{tok, file + ": " + strings.TrimSpace(line)})
+			}
 		}
 	}
 	return out
 }
+
+var makefileEnvTags = regexp.MustCompile(`TESTBED_(?:ENABLE|DISABLE)_TAGS\s*[:?]?=\s*(\S*)`)
 
 func repoPath(parts ...string) string {
 	return filepath.Join(append([]string{"..", ".."}, parts...)...)
@@ -140,22 +173,27 @@ func repoPath(parts ...string) string {
 func collectTags(t *testing.T) []tagSource {
 	t.Helper()
 	var all []tagSource
-	all = append(all, goTags(t, repoPath("test", "integration", "integration_test.go"),
+	all = append(all, goTags(t, repoPath("test", "integration", "integration_test.go"), 3,
 		func(n string) bool { return strings.HasSuffix(n, "Tags") })...)
-	all = append(all, goTags(t, repoPath("test", "integration", "scenario_floor_test.go"),
+	all = append(all, goTags(t, repoPath("test", "integration", "scenario_floor_test.go"), 2,
 		func(n string) bool { return n == "enabled" || n == "disabled" })...)
 	script := repoPath(".github", "scripts", "testbed-suites.sh")
 	all = append(all, shellArrayTags(t, script, "enabled_tags")...)
 	all = append(all, shellArrayTags(t, script, "disabled_tags")...)
 	all = append(all, makefileTags(t, repoPath("Makefile"))...)
-	for _, e := range excludedTags {
-		all = append(all, tagSource{e.tag, "test/evaluator-testkit/testkit.go: excludedTags"})
-	}
-	all = append(all, tagSource{jsonlogicTag, "test/evaluator-testkit/testkit.go: jsonlogicTag"})
 	for i := range all {
 		all[i].tag = strings.TrimPrefix(all[i].tag, "~")
 	}
 	return all
+}
+
+// testkitTags are the tags test/evaluator-testkit selects within the evaluator suite alone.
+func testkitTags() []tagSource {
+	var out []tagSource
+	for _, e := range excludedTags {
+		out = append(out, tagSource{e.tag, "test/evaluator-testkit/testkit.go: excludedTags"})
+	}
+	return append(out, tagSource{jsonlogicTag, "test/evaluator-testkit/testkit.go: jsonlogicTag"})
 }
 
 // missingTags lists the tags that no feature carries, with the place each was read from.
@@ -179,11 +217,54 @@ func TestEveryTagOfTheSuiteExpressionsExistsInThePinnedTestbed(t *testing.T) {
 	for _, m := range missingTags(sources, have) {
 		t.Errorf("tag %s occurs in no feature file of the pinned test-harness: renamed or removed upstream, or misspelled", m)
 	}
+	// The testkit selects within the evaluator suite only, so a tag that only another suite still carries does not count.
+	suiteHave := harnessTags(t, filepath.Join(suiteDir, "gherkin"))
+	for _, m := range missingTags(testkitTags(), suiteHave) {
+		t.Errorf("tag %s occurs in no feature file of the evaluator suite: renamed or removed upstream, or misspelled", m)
+	}
 }
 
 func TestMissingTagsAreReported(t *testing.T) {
-	got := missingTags([]tagSource{{"@rpc", "a"}, {"@rcp", "b"}}, map[string]bool{"@rpc": true})
-	if len(got) != 1 || !strings.HasPrefix(got[0], "@rcp") {
+	got := missingTags([]tagSource{{"@rpc", "a"}, {"@rcp", "b"}, {"@os", "c"}}, map[string]bool{"@rpc": true, "@os.linux": true})
+	if len(got) != 2 || !strings.HasPrefix(got[0], "@os ") || !strings.HasPrefix(got[1], "@rcp") {
 		t.Fatalf("got %v", got)
+	}
+}
+
+func TestTagParsing(t *testing.T) {
+	if got := featureLineTags("    @unixsocket @os.linux"); strings.Join(got, ",") != "@unixsocket,@os.linux" {
+		t.Errorf("tag line: %v", got)
+	}
+	if got := featureLineTags("  @caching @a # note @b"); strings.Join(got, ",") != "@caching,@a" {
+		t.Errorf("tag line with a comment: %v", got)
+	}
+	if got := featureLineTags("  # @caching"); got != nil {
+		t.Errorf("comment line: %v", got)
+	}
+	if got := featureLineTags("  Given a flag"); got != nil {
+		t.Errorf("step line: %v", got)
+	}
+	got := tagToken.FindAllString("@rpc && ~@os.linux && (~@a||@b),@c", -1)
+	if strings.Join(got, " ") != "@rpc ~@os.linux ~@a @b @c" {
+		t.Errorf("expression: %v", got)
+	}
+}
+
+func TestGoTagsRejectsADerivedConstant(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "x.go")
+	src := "package x\nconst base = \"@rpc\"\nconst rpcTags = base + \" && ~@cachng\"\n"
+	if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sub := &testing.T{}
+	// A derived constant must be reported as an error of the guard, which t.Errorf records on sub.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		goTags(sub, file, 1, func(n string) bool { return n == "rpcTags" })
+	}()
+	<-done
+	if !sub.Failed() {
+		t.Fatal("a derived constant did not fail the guard")
 	}
 }
