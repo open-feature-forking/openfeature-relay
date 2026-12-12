@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"testing"
@@ -23,12 +24,29 @@ import (
 
 const testbedDir = "../../test-harness"
 
-// The default tags select 338 (RPC) and 334 (in-process) scenarios on test-harness v3.12.0; the floors leave about 5%
-// for a testbed that drops a few. Zero means the feature files were not found. Raise a floor when the suite grows.
+// Scenario counts on test-harness v3.12.0, and the floors that leave about 5% for a testbed that drops a few. A floor
+// belongs to its tag set and to the scenarios switched off for it: TestRPC selects 338 scenarios with the default tags
+// and 307 when testbed-suites.sh switches @resolve off (TESTBED_DISABLE_TAGS); with the outage tags
+// (TESTBED_RPC_OUTAGES=true) it selects 314 under testbed-suites.sh. TestInProcess selects 334. Zero means the feature
+// files were not found. Raise a floor when the suite grows.
 const (
-	rpcScenarioFloor       = 320
-	inProcessScenarioFloor = 315
+	rpcScenarioFloor         = 320
+	rpcScenarioFloorDisabled = 291
+	rpcOutageScenarioFloor   = 298
+	inProcessScenarioFloor   = 315
 )
+
+// rpcFloor is the floor of TestRPC's tag set: the outage set or the default one, with or without scenarios switched off.
+func rpcFloor(outages bool) int {
+	switch {
+	case outages:
+		return rpcOutageScenarioFloor
+	case os.Getenv(disabledTagsEnv) != "":
+		return rpcScenarioFloorDisabled
+	default:
+		return rpcScenarioFloor
+	}
+}
 
 // knownUndefined matches the steps the testframework has no definition for that the suites passed before this guard.
 // Two kinds:

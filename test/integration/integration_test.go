@@ -215,12 +215,13 @@ func TestRPC(t *testing.T) {
 	}
 
 	// Run tests with RPC-specific tags - exclude connection/event issues we won't tackle
+	outages := os.Getenv("TESTBED_RPC_OUTAGES") == "true"
 	tags := suiteTags(rpcTags)
-	if os.Getenv("TESTBED_RPC_OUTAGES") == "true" {
+	if outages {
 		tags = suiteTags(rpcOutageTags)
 	}
 
-	runSuite(t, testframework.RPC, runner, featurePaths, tags, rpcScenarioFloor)
+	runSuite(t, testframework.RPC, runner, featurePaths, tags, rpcFloor(outages))
 }
 
 func TestInProcess(t *testing.T) {
