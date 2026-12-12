@@ -5,7 +5,7 @@
 **ID:** TC-003  
 **Goal:** An Extension Author publishes a vendor's configuration format and its paired evaluator, and an Operator serves that vendor's flags per environment through a vendor distribution's OFREP service endpoint with the results the vendor's evaluator gives.  
 **Priority:** High  
-**Status:** Draft
+**Status:** Implemented
 
 ## Roles
 
