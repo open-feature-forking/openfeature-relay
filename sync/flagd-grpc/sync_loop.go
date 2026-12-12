@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"math"
 	"slices"
 	"time"
@@ -101,7 +102,7 @@ func (g *Sync) fatalError(ctx context.Context, err error, recycled bool) error {
 	if !slices.Contains(g.Options.FatalStatusCodes, code) {
 		return nil
 	}
-	return fmt.Errorf("sync source %q: status %s before its first payload: %w", g.URI, statusName(code), err)
+	return fmt.Errorf("sync source %q: status %s before its first payload: %w", secret.RedactURI(g.URI), statusName(code), err)
 }
 
 // statusName is the name of a gRPC status code as the operator writes it in fatalStatusCodes: PERMISSION_DENIED, not

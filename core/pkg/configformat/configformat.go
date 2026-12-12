@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"strings"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
@@ -62,7 +63,7 @@ type Rejection struct {
 }
 
 func (r Rejection) Error() string {
-	return fmt.Sprintf("source %q, entry %q: %s", r.Source, r.Entry, r.Reason)
+	return fmt.Sprintf("source %q, entry %q: %s", secret.RedactURI(r.Source), r.Entry, r.Reason)
 }
 
 // Factory creates a configuration format.

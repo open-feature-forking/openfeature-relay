@@ -61,7 +61,7 @@ func (Factory) Type() string { return Type }
 func (Factory) CreateTrigger(settings sync.Settings) (sync.Trigger, error) {
 	parsed, err := parseSettings(settings.Config)
 	if err != nil {
-		return nil, fmt.Errorf("the %s fetch trigger of %q: %w", Type, settings.Source.URI, err)
+		return nil, fmt.Errorf("the %s fetch trigger of %q: %w", Type, secret.RedactURI(settings.Source.URI), err)
 	}
 	// the shared resolver reads the secrets and merges them over the headers; its error names the source and the header
 	headers, err := sync.ResolveHeaders(sync.SourceConfig{
@@ -71,11 +71,11 @@ func (Factory) CreateTrigger(settings sync.Settings) (sync.Trigger, error) {
 		return nil, fmt.Errorf("the %s fetch trigger: %w", Type, err)
 	}
 	if _, err := checkHeaders(headers); err != nil {
-		return nil, fmt.Errorf("the %s fetch trigger of %q: %w", Type, settings.Source.URI, err)
+		return nil, fmt.Errorf("the %s fetch trigger of %q: %w", Type, secret.RedactURI(settings.Source.URI), err)
 	}
 	return &trigger{
 		url:     parsed.target.String(),
-		shown:   describe(parsed.target),
+		shown:   secret.RedactURI(parsed.target.String()),
 		headers: headers,
 		idle:    parsed.idle,
 		log:     settings.Logger,
@@ -305,12 +305,6 @@ func checkHeaders(headers map[string]string) (map[string]string, error) {
 		}
 	}
 	return headers, nil
-}
-
-// describe is the address of the stream as an error or a log line shows it: without credentials and query, which
-// may carry a token.
-func describe(target *url.URL) string {
-	return target.Scheme + "://" + target.Host + target.EscapedPath()
 }
 
 // newClient creates the client of one trigger. A stream is long-lived, so the client sets no overall timeout, only one

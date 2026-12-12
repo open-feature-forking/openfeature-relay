@@ -214,3 +214,9 @@ func TestSanitizeURI(t *testing.T) {
 		})
 	}
 }
+
+func TestSourceAttributesGiveOneSeriesPerSourceWhateverItsCredentials(t *testing.T) {
+	first := SourceAttributes(SourceHTTP, "https://u:one@host.example/f.json?token=a&sig=b", "")
+	second := SourceAttributes(SourceHTTP, "https://u:two@host.example/f.json?token=c&sig=d", "")
+	require.Equal(t, first, second, "a rotated token forks no series")
+}

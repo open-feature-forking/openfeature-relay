@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/utils"
 	"go.uber.org/zap"
@@ -61,7 +62,7 @@ func NewFetcher(config sync.SourceConfig, log *logger.Logger) *Fetcher {
 		zap.String("sync", Provider),
 	)
 	if config.AuthHeader != "" && config.AuthHeaderPath != "" {
-		fetchLogger.Warn(fmt.Sprintf("both authHeader and authHeaderPath are set for %s, authHeader is ignored", config.URI))
+		fetchLogger.Warn(fmt.Sprintf("both authHeader and authHeaderPath are set for %s, authHeader is ignored", secret.RedactURI(config.URI)))
 	}
 
 	return &Fetcher{
@@ -106,7 +107,7 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.uri, http.NoBody)
 	if err != nil {
-		return sync.FetchResult{}, fmt.Errorf("error creating request for url %s: %w", f.uri, err)
+		return sync.FetchResult{}, fmt.Errorf("error creating request for url %s: %w", secret.RedactURI(f.uri), secret.RedactError(err))
 	}
 	req.Header.Add("Accept", "application/json")
 	req.Header.Add("Accept", "application/yaml")
@@ -130,7 +131,7 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 
 	resp, err := f.getClient().Do(req)
 	if err != nil {
-		return sync.FetchResult{}, fmt.Errorf("error calling endpoint %s: %w", f.uri, err)
+		return sync.FetchResult{}, fmt.Errorf("error calling endpoint %s: %w", secret.RedactURI(f.uri), secret.RedactError(err))
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
@@ -143,7 +144,7 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 		return sync.FetchResult{Unchanged: true}, nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return sync.FetchResult{}, fmt.Errorf("error fetching from url %s: %s", f.uri, resp.Status)
+		return sync.FetchResult{}, fmt.Errorf("error fetching from url %s: %s", secret.RedactURI(f.uri), resp.Status)
 	}
 
 	etag := resp.Header.Get("ETag")
@@ -192,6 +193,7 @@ func (f *Fetcher) getClient() Client {
 			f.logger.Error(fmt.Sprintf("Cannot init OAuth. Default to normal HTTP client: %v", err))
 		}
 	}
+	guardRedirects(client, f.uri, f.headers)
 	f.client = client
 	return client
 }

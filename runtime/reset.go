@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"sort"
 	"strings"
 
@@ -152,7 +153,7 @@ func (r *Runtime) pendingSources() string {
 	var pending []string
 	for source, ready := range r.sourceReadiness {
 		if !ready {
-			pending = append(pending, fmt.Sprintf("%q", source))
+			pending = append(pending, fmt.Sprintf("%q", secret.RedactURI(source)))
 		}
 	}
 	sort.Strings(pending)
