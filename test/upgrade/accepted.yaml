@@ -63,6 +63,9 @@ accepted:
     item: "Unchanged file content is not delivered again"
     covered_by: ["sync/file tests"]
   - kind: "#78"
+    item: "An empty blob object is skipped with a warning"
+    covered_by: ["core/pkg/sync/blobfetch TestEmptyObjectKeepsTheFlags", "core/pkg/sync/blobfetch TestEmptyObjectDelivery", "runtime TestEmptyDocumentsThroughTheRuntime"]
+  - kind: "#78"
     item: "Every fetch has a default deadline"
     covered_by: ["core/pkg/sync/fetching tests"]
   - kind: "#78"

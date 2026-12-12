@@ -4,6 +4,7 @@
 package blobfetch
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -73,6 +74,9 @@ func (f *Fetcher) Init(context.Context) error {
 	return nil
 }
 
+// utf8BOM is the byte order mark some editors and tools put in front of a text.
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
 const modTimePrefix = "mod:"
 
 // splitVersion reads the source version, "<identity> <digest>".
@@ -102,6 +106,15 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 	data, contentType, err := f.store.Read(ctx)
 	if err != nil {
 		return sync.FetchResult{}, fmt.Errorf("couldn't get object: error downloading object %s/%s: %w", f.bucket, f.object, err)
+	}
+
+	if len(bytes.TrimSpace(bytes.TrimPrefix(data, utf8BOM))) == 0 {
+		// An object that is empty, or only whitespace or a byte order mark, is what an upload that truncates it or a
+		// touch leaves for a moment. It is not a configuration: the source keeps the flags it has. The version
+		// keeps the digest of the last configuration, so that the same object is not warned about again and a
+		// restored copy of that configuration is not delivered again.
+		f.logger.Warn(fmt.Sprintf("object %s/%s is empty, keeping the current flags", f.bucket, f.object))
+		return sync.FetchResult{Unchanged: true, Version: identity + " " + previousDigest}, nil
 	}
 
 	digest := utils.GenerateSha(data)

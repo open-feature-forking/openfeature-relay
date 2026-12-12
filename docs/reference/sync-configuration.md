@@ -28,6 +28,12 @@ The `file`, `http`, `gcs`, `azblob` and `s3` sync providers expect the data to b
 The file extension is used to determine the serialization format.
 If the file extension hasn't been defined, the [media type](https://en.wikipedia.org/wiki/Media_type) will be used instead.
 
+A `gcs`, `azblob` or `s3` object that is empty, or holds only whitespace or a byte order mark, is not a configuration: flagd logs a warning, delivers nothing and keeps the flags the source has, and the source stays ready.
+An `http` body of zero bytes is skipped the same way, with a debug message.
+With no flags yet, flagd is not ready until a configuration arrives.
+A YAML object that holds only `---` or a comment is delivered, and flagd's configuration format rejects it with an error and keeps the flags.
+A document of `{}` or `null` is rejected by flagd's configuration format in the same way; only `{"flags":{}}` removes the flags of a source.
+
 ### Custom gRPC Target URI
 
 Apart from default `dns` resolution, Flagd also support different resolution method e.g. `xds`.

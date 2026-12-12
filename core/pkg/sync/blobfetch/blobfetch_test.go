@@ -14,6 +14,9 @@ import (
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync/fetching"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync/synctest"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 const (
@@ -310,4 +313,151 @@ func TestCloseClosesTheStore(t *testing.T) {
 
 	require.NoError(t, New("mock", "mock://bucket/", "flags.json", &fakeStore{}, logger.NewLogger(nil, false)).Close(),
 		"a store that cannot be closed is fine")
+}
+
+// observedLogger is a logger whose entries the test reads.
+func observedLogger() (*logger.Logger, *observer.ObservedLogs) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	return logger.NewLogger(zap.New(core), false), logs
+}
+
+// TestEmptyObjectKeepsTheFlags pins what a blob source does with an object that holds no configuration, as the
+// http source does with an empty body: an empty or whitespace-only object is unchanged and logged as a warning once,
+// while "{}" is an explicit empty document and is delivered.
+func TestEmptyObjectKeepsTheFlags(t *testing.T) {
+	ctx := context.Background()
+	newFetcher := func(t *testing.T, store *fakeStore) (*Fetcher, *observer.ObservedLogs) {
+		t.Helper()
+		log, logs := observedLogger()
+		f, err := factoryOf(store).CreateFetcher(sync.Settings{Source: sync.SourceConfig{URI: sourceURI}, Logger: log})
+		require.NoError(t, err)
+		return f.(*Fetcher), logs
+	}
+
+	for name, empty := range map[string]string{"zero bytes": "", "whitespace only": " \n\t\r\n", "a byte order mark only": "\uFEFF\n"} {
+		t.Run(name+" after a configuration is unchanged and warns once", func(t *testing.T) {
+			store := &fakeStore{}
+			store.set("etag-1", flagsA)
+			fetcher, logs := newFetcher(t, store)
+			first, err := fetcher.Fetch(ctx, "")
+			require.NoError(t, err)
+
+			store.set("etag-2", empty)
+			res, err := fetcher.Fetch(ctx, first.Version)
+			require.NoError(t, err)
+			require.True(t, res.Unchanged)
+			require.Empty(t, res.Data)
+			require.Equal(t, 1, logs.FilterLevelExact(zapcore.WarnLevel).Len())
+
+			// the same object is not read or warned about again
+			reads := store.reads.Load()
+			again, err := fetcher.Fetch(ctx, res.Version)
+			require.NoError(t, err)
+			require.True(t, again.Unchanged)
+			require.Equal(t, reads, store.reads.Load())
+			require.Equal(t, 1, logs.FilterLevelExact(zapcore.WarnLevel).Len())
+
+			// the previous configuration, restored, is what the source already has
+			store.set("etag-3", flagsA)
+			restored, err := fetcher.Fetch(ctx, res.Version)
+			require.NoError(t, err)
+			require.True(t, restored.Unchanged)
+
+			// a new object that is empty again is a new occurrence
+			store.set("etag-4", empty)
+			_, err = fetcher.Fetch(ctx, restored.Version)
+			require.NoError(t, err)
+			require.Equal(t, 2, logs.FilterLevelExact(zapcore.WarnLevel).Len())
+		})
+
+		t.Run(name+" on the first fetch is unchanged and the next configuration is delivered", func(t *testing.T) {
+			store := &fakeStore{}
+			store.set("etag-1", empty)
+			fetcher, logs := newFetcher(t, store)
+			res, err := fetcher.Fetch(ctx, "")
+			require.NoError(t, err)
+			require.True(t, res.Unchanged)
+			require.Equal(t, 1, logs.FilterLevelExact(zapcore.WarnLevel).Len())
+
+			store.set("etag-2", flagsA)
+			next, err := fetcher.Fetch(ctx, res.Version)
+			require.NoError(t, err)
+			require.False(t, next.Unchanged)
+			require.Equal(t, flagsA, string(next.Data))
+		})
+	}
+
+	t.Run("an explicit empty document is delivered", func(t *testing.T) {
+		store := &fakeStore{}
+		store.set("etag-1", flagsA)
+		fetcher, logs := newFetcher(t, store)
+		first, err := fetcher.Fetch(ctx, "")
+		require.NoError(t, err)
+
+		store.set("etag-2", "{}")
+		res, err := fetcher.Fetch(ctx, first.Version)
+		require.NoError(t, err)
+		require.False(t, res.Unchanged)
+		require.Equal(t, "{}", string(res.Data))
+		require.Zero(t, logs.FilterLevelExact(zapcore.WarnLevel).Len())
+	})
+}
+
+// TestEmptyObjectDelivery pins, as a fetching sync provider built around the fetcher, that an empty object delivers
+// nothing, on the first load as on a later update, and that the source is ready all the same.
+func TestEmptyObjectDelivery(t *testing.T) {
+	store := &fakeStore{}
+	store.set("etag-1", "")
+	log, logs := observedLogger()
+	f, err := factoryOf(store).CreateFetcher(sync.Settings{Source: sync.SourceConfig{URI: sourceURI}, Logger: log})
+	require.NoError(t, err)
+	trigger := signalTrigger{make(chan struct{}, 1)}
+	s := fetching.New(fetching.Options{
+		Fetcher: f, Triggers: []sync.Trigger{trigger}, Logger: log, Source: sourceURI, SourceType: sync.SourceBlob,
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	deliveries := make(chan sync.DataSync, 8)
+	stopped := make(chan error, 1)
+	require.NoError(t, s.Init(ctx))
+	go func() { stopped <- s.Sync(ctx, deliveries) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-stopped:
+		case <-time.After(10 * time.Second):
+			t.Error("the sync provider did not stop")
+		}
+	})
+	requireNoDelivery := func() {
+		t.Helper()
+		select {
+		case got := <-deliveries:
+			t.Fatalf("unexpected delivery of %q", got.FlagData)
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	poll := func() { trigger.signals <- struct{}{} }
+
+	// first load: no flags yet, and the source is ready with none
+	require.Eventually(t, s.IsReady, 5*time.Second, 10*time.Millisecond)
+	requireNoDelivery()
+
+	store.set("etag-2", flagsA)
+	poll()
+	select {
+	case got := <-deliveries:
+		require.Equal(t, flagsA, got.FlagData)
+	case <-time.After(8 * time.Second):
+		t.Fatal("no delivery of the configuration")
+	}
+
+	// a later update to an empty object keeps the flags of the source
+	reads := store.reads.Load()
+	store.set("etag-3", "  \n")
+	poll()
+	require.Eventually(t, func() bool { return store.reads.Load() == reads+1 }, 5*time.Second, 10*time.Millisecond)
+	requireNoDelivery()
+	require.True(t, s.IsReady())
+	require.Equal(t, 2, logs.FilterLevelExact(zapcore.WarnLevel).Len(), "the first load's and the update's object")
 }
