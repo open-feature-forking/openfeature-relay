@@ -32,9 +32,9 @@ new_builder
 build_layout flagd-testbed "" -f distributions/flagd-testbed/Dockerfile \
   --build-arg "VERSION=v${version}" --build-arg "COMMIT=${commit}" --build-arg "DATE=${date}"
 check_layout flagd-testbed ""
-python3 "${oci_layout}" load "${layouts}/flagd-testbed.tar" "${registry}/flagd-testbed:main" | "${engine}" load >/dev/null
-"${engine}" tag "${registry}/flagd-testbed:main" flagd-testbed:layout
-"${engine}" rmi "${registry}/flagd-testbed:main" >/dev/null 2>&1 || true
+python3 "${oci_layout}" load "${layouts}/flagd-testbed.tar" "${registry}/flagd-testbed:main" | docker load >/dev/null
+docker tag "${registry}/flagd-testbed:main" flagd-testbed:layout
+docker rmi "${registry}/flagd-testbed:main" >/dev/null 2>&1 || true
 note "- loaded the linux/amd64 image of the layout as flagd-testbed:layout"
 
 if [ "${failures}" -gt 0 ]; then exit 1; fi

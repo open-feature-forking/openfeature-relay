@@ -58,17 +58,62 @@ func kind(t *testing.T) string {
 type bed struct {
 	t     *testing.T
 	id    string
-	ip    string
-	flags string // the host directory mounted as /flags
+	ip    string         // the container's address; empty where the engine gives containers none (rootless podman with pasta)
+	ports map[int]string // the host address each published port is reachable on
+	flags string         // the host directory mounted as /flags
 }
 
 // engine is the container engine binary: CONTAINER_ENGINE, docker by default.
 var engine = func() string {
-	if e := os.Getenv("CONTAINER_ENGINE"); e != "" {
+	if e := strings.TrimSpace(os.Getenv("CONTAINER_ENGINE")); e != "" {
 		return e
 	}
 	return "docker"
 }()
+
+// publishedPorts are the ports of a testbed container that are published on random loopback ports of the host.
+var publishedPorts = []int{portEvaluation, portManagement, portSync, portControl}
+
+// reachable reports whether the host can route to the container's address: a connection to the control port is accepted
+// or refused, not lost. Rootless podman with slirp4netns gives containers addresses the host cannot reach.
+func reachable(ip string) bool {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, fmt.Sprint(portControl)), time.Second)
+	if err == nil {
+		conn.Close()
+		return true
+	}
+	return errors.Is(err, syscall.ECONNREFUSED)
+}
+
+// runTestbed starts the image with its ports published and /flags mounted from dir, and returns the bed. :z relabels
+// the directory where SELinux enforces labels and does nothing elsewhere.
+func runTestbed(t *testing.T, image, dir string) *bed {
+	t.Helper()
+	args := []string{"run", "-d", "-v", dir + ":/flags:z"}
+	for _, p := range publishedPorts {
+		args = append(args, "-p", fmt.Sprintf("127.0.0.1::%d", p))
+	}
+	id := docker(t, append(args, image)...)
+	t.Cleanup(func() { _ = exec.Command(engine, "rm", "-f", id).Run() })
+	b := &bed{t: t, id: id, flags: dir, ports: map[int]string{}}
+	// Where the container has an address the contract dials it: a published port is accepted by the engine's proxy
+	// before the container is asked, which hides whether anything listens. Without an address the published port is
+	// all there is.
+	b.ip = docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
+	if b.ip != "" && !reachable(b.ip) {
+		b.ip = ""
+	}
+	if b.ip == "" {
+		for _, p := range publishedPorts {
+			out := docker(t, "port", id, fmt.Sprintf("%d/tcp", p))
+			line, _, _ := strings.Cut(out, "\n")
+			_, hostPort, err := net.SplitHostPort(strings.TrimSpace(line))
+			require.NoError(t, err, "published address of port %d: %q", p, out)
+			b.ports[p] = net.JoinHostPort("127.0.0.1", hostPort)
+		}
+	}
+	return b
+}
 
 func docker(t *testing.T, args ...string) string {
 	t.Helper()
@@ -85,19 +130,19 @@ func startBed(t *testing.T) *bed {
 	if image == "" {
 		t.Skip("the testbed contract needs a testbed image; make testbed-contract IMAGE=<image> sets TESTBED_IMAGE")
 	}
-	flags := t.TempDir()
-	id := docker(t, "run", "-d", "-v", flags+":/flags", image)
-	t.Cleanup(func() { _ = exec.Command(engine, "rm", "-f", id).Run() })
-	ip := docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
-	require.NotEmpty(t, ip, "the container has no address")
-	b := &bed{t: t, id: id, ip: ip, flags: flags}
+	b := runTestbed(t, image, t.TempDir())
 	b.waitReady(60 * time.Second)
 	// the launchpad serves its control port only after flagd is ready
 	require.Eventually(t, func() bool { return !b.refused(portControl) }, 30*time.Second, 100*time.Millisecond, "the control port opens")
 	return b
 }
 
-func (b *bed) addr(port int) string { return net.JoinHostPort(b.ip, fmt.Sprint(port)) }
+func (b *bed) addr(port int) string {
+	if b.ip == "" {
+		return b.ports[port]
+	}
+	return net.JoinHostPort(b.ip, fmt.Sprint(port))
+}
 
 type reply struct {
 	code  int
@@ -138,11 +183,19 @@ func (b *bed) waitReady(within time.Duration) {
 // refused reports whether nothing listens on the port: the connection is refused, not accepted and closed.
 func (b *bed) refused(port int) bool {
 	conn, err := net.DialTimeout("tcp", b.addr(port), time.Second)
-	if err == nil {
-		conn.Close()
+	if err != nil {
+		return errors.Is(err, syscall.ECONNREFUSED) || (b.ip == "" && errors.Is(err, syscall.ECONNRESET))
+	}
+	defer conn.Close()
+	if b.ip != "" {
 		return false
 	}
-	return errors.Is(err, syscall.ECONNREFUSED)
+	// Through a published port the engine accepts first and resets or closes when the container has nothing
+	// listening, so a connection that is reset or closed straight away counts as refused here.
+	_ = conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	_, err = conn.Read(make([]byte, 1))
+	var timeout net.Error
+	return !(errors.As(err, &timeout) && timeout.Timeout())
 }
 
 func (b *bed) requireRefused(ports ...int) {
@@ -611,17 +664,11 @@ func testControlPortOpensReady(t *testing.T) {
 	if image == "" {
 		t.Skip("the testbed contract needs a testbed image; make testbed-contract IMAGE=<image> sets TESTBED_IMAGE")
 	}
-	id := docker(t, "run", "-d", "-v", t.TempDir()+":/flags", image)
-	t.Cleanup(func() { _ = exec.Command(engine, "rm", "-f", id).Run() })
-	ip := docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
-	require.NotEmpty(t, ip, "the container has no address")
-	b := &bed{t: t, id: id, ip: ip}
+	b := runTestbed(t, image, t.TempDir())
 
 	deadline := time.Now().Add(60 * time.Second)
 	for {
-		conn, err := net.DialTimeout("tcp", b.addr(portControl), time.Second)
-		if err == nil {
-			conn.Close()
+		if !b.refused(portControl) {
 			break
 		}
 		require.True(t, time.Now().Before(deadline), "the control port never opens")

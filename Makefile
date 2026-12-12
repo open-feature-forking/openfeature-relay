@@ -1,6 +1,11 @@
 PHONY: .docker-build .build .run .mockgen
-# The container engine of the image targets and of the scripts and tests they run (docker or podman).
-export CONTAINER_ENGINE ?= docker
+# The container engine of the testbed and documentation targets and of the tests they run (docker or podman). The
+# buildx targets (docker-build-flagd, docker-push-flagd) and the CI image scripts under .github/scripts need docker.
+# An empty value counts as unset. Only a single binary name works: the Go tests run it without a shell.
+ifeq ($(strip $(CONTAINER_ENGINE)),)
+override CONTAINER_ENGINE := docker
+endif
+export CONTAINER_ENGINE
 PREFIX=/usr/local
 PUBLIC_JSON_SCHEMA_DIR=docs/schema/v0/
 ALL_GO_MOD_DIRS := $(shell find . \( -path ./test/integration -o -path ./.claude -o -path ./test-harness -o -path ./spec -o -path ./schemas -o -path ./playground-app -o -path "./distributions/*/build" -o -path "./test/distributions/*/build" -o -path ./.flagd-generated -o -path ./.flagd-full-build \) -prune -o -type f -name 'go.mod' -exec dirname {} \; | sort)
@@ -58,9 +63,9 @@ docker-build: # default to flagd
 docker-push: # default to flagd
 	make docker-push-flagd
 docker-build-flagd:
-	$(CONTAINER_ENGINE) buildx build --build-arg=VERSION="$$(git describe --tags --abbrev=0)" --build-arg=COMMIT="$$(git rev-parse --short HEAD)" --build-arg DATE="$$(date +%FT%TZ)" --platform="linux/arm64" -t ${IMG} -f flagd/build.Dockerfile .
+	docker buildx build --build-arg=VERSION="$$(git describe --tags --abbrev=0)" --build-arg=COMMIT="$$(git rev-parse --short HEAD)" --build-arg DATE="$$(date +%FT%TZ)" --platform="linux/arm64" -t ${IMG} -f flagd/build.Dockerfile .
 docker-push-flagd:
-	$(CONTAINER_ENGINE) buildx build --push --build-arg=VERSION="$$(git describe --tags --abbrev=0)" --build-arg=COMMIT="$$(git rev-parse --short HEAD)" --build-arg DATE="$$(date +%FT%TZ)" --platform="linux/ppc64le,linux/s390x,linux/amd64,linux/arm64" -t ${IMG} -f flagd/build.Dockerfile .
+	docker buildx build --push --build-arg=VERSION="$$(git describe --tags --abbrev=0)" --build-arg=COMMIT="$$(git rev-parse --short HEAD)" --build-arg DATE="$$(date +%FT%TZ)" --platform="linux/ppc64le,linux/s390x,linux/amd64,linux/arm64" -t ${IMG} -f flagd/build.Dockerfile .
 build: workspace-init # default to flagd
 	make build-flagd
 build-flagd:
@@ -497,8 +502,9 @@ refresh-issue-78:
 # UC-022: the launchpad contract of a flagd testbed image. testbed-launchpad-image builds today's upstream image from the
 # test-harness submodule (git submodule update --init test-harness); KIND is launchpad or relay.
 .PHONY: testbed-launchpad-image testbed-contract
+export TESTBED_LAUNCHPAD_IMAGE ?= testbed-launchpad:local
 testbed-launchpad-image:
-	$(CONTAINER_ENGINE) build -f test-harness/flagd/Dockerfile -t testbed-launchpad:local test-harness
+	$(CONTAINER_ENGINE) build -f test-harness/flagd/Dockerfile -t $(TESTBED_LAUNCHPAD_IMAGE) test-harness
 testbed-contract:
 	@test -n "$(IMAGE)" || { echo "usage: make testbed-contract IMAGE=<image> [KIND=launchpad|relay]"; exit 1; }
 	cd test/testbed && TESTBED_IMAGE=$(IMAGE) TESTBED_KIND=$(or $(KIND),launchpad) go test -count=1 -timeout 30m -v ./...
@@ -517,7 +523,7 @@ else
 endif
 # The contract against both images: the launchpad as it is, the relay testbed with its quirks fixed.
 testbed-contract-both: testbed-launchpad-image testbed-relay-image
-	$(MAKE) testbed-contract IMAGE=testbed-launchpad:local KIND=launchpad
+	$(MAKE) testbed-contract IMAGE=$(TESTBED_LAUNCHPAD_IMAGE) KIND=launchpad
 	$(MAKE) testbed-contract IMAGE=$(TESTBED_RELAY_IMAGE) KIND=relay
 # TestRPC and TestInProcess against both images, which must pass the same scenarios (UC-022 Q14). The outage scenarios
 # (@reconnect, @events, @grace) are included by testbed-rpc-outages (Q16).
@@ -526,8 +532,9 @@ testbed-suites: testbed-launchpad-image testbed-relay-image
 testbed-rpc-outages: testbed-launchpad-image testbed-relay-image
 	.github/scripts/testbed-suites.sh outages
 
-# UC-023 (Q14): flagd-full with a grpc source against the relay testbed. It builds both images, so it needs Docker and
-# stays out of `make test`; the test skips without TESTBED_FLAGD_IMAGE.
+# UC-023 (Q14): flagd-full with a grpc source against the relay testbed. It builds both images, so it needs Docker or podman and
+# stays out of `make test`; the test skips without TESTBED_FLAGD_IMAGE. Its containers reach each other by address, which
+# needs a network with addresses (not rootless podman's pasta default).
 .PHONY: testbed-grpc-sync
 testbed-grpc-sync:
 	$(CONTAINER_ENGINE) build -f distributions/flagd-testbed/Dockerfile -t testbed-relay:grpc-sync .
