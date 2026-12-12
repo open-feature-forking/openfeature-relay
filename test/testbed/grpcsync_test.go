@@ -193,7 +193,8 @@ func (n *node) exited(within time.Duration) (int, bool) {
 }
 
 // TestGRPCSourceReconnects: /restart closes the testbed's listeners for real, and flagd-full waits retryBackoffMaxMs
-// between the end of the stream and the next attempt (Q4: the delay is a lower bound, because the layers add up).
+// between the end of the stream and the next attempt (Q4: the delay is a lower bound, because the layers add up). While
+// the gate is closed it keeps resolving the flags it accepted (UC-023 A3).
 func TestGRPCSourceReconnects(t *testing.T) {
 	b, image := relayBed(t)
 	const backoffMax = 2 * time.Second
@@ -201,13 +202,20 @@ func TestGRPCSourceReconnects(t *testing.T) {
 	n.requireReady()
 	require.True(t, n.resolves(), "the flags came over sync; logs:\n%s", n.text())
 
-	b.requireOK(t, "/restart?seconds=3")
+	b.requireOK(t, "/restart?seconds=5")
 	b.requireRefused(portSync)
+	// UC-023 A3: the gate is closed, and flagd-full keeps the flags it accepted
+	require.True(t, n.resolves(), "flagd-full resolves while the testbed gate is closed; logs:\n%s", n.text())
 
 	var ended, reopened time.Time
+	var probed, resolvedAfterEnd bool
 	require.Eventually(t, func() bool {
 		stream := n.find("error with stream listener")
 		again := n.find("connection re-established")
+		if len(stream) > 0 && !probed && b.refused(portSync) {
+			// the stream has ended and the gate is still closed
+			probed, resolvedAfterEnd = true, n.resolves()
+		}
 		if len(stream) == 0 || len(again) == 0 {
 			return false
 		}
@@ -217,6 +225,8 @@ func TestGRPCSourceReconnects(t *testing.T) {
 
 	require.GreaterOrEqual(t, reopened.Sub(ended), backoffMax, "the stream was re-opened before retryBackoffMaxMs")
 	require.Less(t, reopened.Sub(ended), 30*time.Second, "the stream was not re-opened in reasonable time")
+	require.True(t, probed, "flagd-full was probed after its stream ended while the gate was closed; logs:\n%s", n.text())
+	require.True(t, resolvedAfterEnd, "flagd-full resolves after its stream ended, with the gate closed; logs:\n%s", n.text())
 	b.waitReady(30 * time.Second)
 	require.True(t, n.ready(), "flagd-full stays ready; logs:\n%s", n.text())
 	require.True(t, n.resolves(), "flagd-full still evaluates")
