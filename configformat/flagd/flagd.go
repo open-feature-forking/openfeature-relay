@@ -187,15 +187,17 @@ func defaultVariantFlag(definition Definition) string {
 	return ""
 }
 
-// maxExpandedBytes bounds the size of a document after its `$ref`s are resolved. A reference expands to a
+// maxExpandedBytes bounds the size of the references' expansion in a document. A reference expands to a
 // copy of its evaluator, so a chain of evaluators that each refer to the previous one twice doubles the
 // document at every level.
 const maxExpandedBytes = 64 << 20
 
 // transposeEvaluators replaces every `{"$ref":"<name>"}` object of the document with the evaluator of that
-// name, which may itself contain references. The result does not depend on the order of the evaluators. A
-// reference to an evaluator that does not exist stays in place, as in flagd, and is logged. A circular
-// reference, or an expansion above maxExpandedBytes, is an error.
+// name, which may itself contain references. The result does not depend on the order of the evaluators.
+// A reference stays in place, as in flagd, when it names no evaluator, and when its evaluator is part of a
+// cycle of references or the reference is inside one: flagd leaves such a reference unresolved in the
+// flags that use it, which fail at evaluation. Each is logged once. An expansion above maxExpandedBytes
+// is an error.
 func (v *Validator) transposeEvaluators(state string) (string, error) {
 	var ev evaluators
 	if err := json.Unmarshal([]byte(state), &ev); err != nil {
@@ -208,24 +210,38 @@ func (v *Validator) transposeEvaluators(state string) (string, error) {
 		return "", fmt.Errorf("normalize: %w", err)
 	}
 
-	for _, name := range sortedKeys(ev.Evaluators) {
+	names := sortedKeys(ev.Evaluators)
+	trees := make(map[string]any, len(names))
+	for _, name := range names {
 		if len(ev.Evaluators[name]) < 3 {
 			return "", errors.New("evaluator object is empty")
 		}
+		dec := json.NewDecoder(strings.NewReader(string(ev.Evaluators[name])))
+		dec.UseNumber()
+		var tree any
+		if err := dec.Decode(&tree); err != nil {
+			return "", fmt.Errorf("evaluator '%s': %w", name, err)
+		}
+		trees[name] = tree
 	}
 
-	r := &refResolver{raw: ev.Evaluators, done: map[string]resolved{}, missing: map[string]bool{}}
+	r := &refResolver{raw: ev.Evaluators, trees: trees, done: map[string]resolved{}, missing: map[string]bool{}}
+	r.findCycles(names)
+
 	out := make(map[string]any, len(raw))
-	for k, val := range raw {
+	for _, k := range sortedKeys(raw) {
 		if k == "$evaluators" {
-			out[k] = val
+			out[k] = raw[k]
 			continue
 		}
-		res, err := r.walk(val)
+		res, err := r.walk(raw[k])
 		if err != nil {
 			return "", err
 		}
 		out[k] = res.value
+	}
+	for _, cycle := range r.cycles {
+		v.logger.Warn(fmt.Sprintf("$ref cycle %s in $evaluators: the references of the cycle are left unresolved", cycle))
 	}
 	for _, name := range sortedKeys(r.missing) {
 		v.logger.Warn(fmt.Sprintf("$ref '%s' names no evaluator in $evaluators and is left unresolved", name))
@@ -240,44 +256,159 @@ func (v *Validator) transposeEvaluators(state string) (string, error) {
 
 type resolved struct {
 	value any
-	size  int64 // bytes of value once marshalled, estimated
+	size  int64 // bytes of value once marshalled
 	refs  bool  // whether value holds a resolved reference
 }
 
 type refResolver struct {
-	raw      map[string]json.RawMessage
-	done     map[string]resolved
-	visiting []string
-	missing  map[string]bool
-	total    int64
+	raw     map[string]json.RawMessage
+	trees   map[string]any
+	done    map[string]resolved
+	cyclic  map[string]bool // evaluators that can reach themselves through references
+	cycles  []string        // one description per strongly connected set of evaluators
+	missing map[string]bool
+	total   int64
 }
 
-// evaluator resolves the evaluator name once. An evaluator without references keeps its text as written.
+// findCycles marks the evaluators on a cycle of references. A reference to one of them is never resolved,
+// which makes the result independent of the order the evaluators are visited in.
+func (r *refResolver) findCycles(names []string) {
+	edges := make(map[string][]string, len(names))
+	for _, name := range names {
+		set := map[string]bool{}
+		collectRefs(r.trees[name], r.raw, set)
+		edges[name] = sortedKeys(set)
+	}
+
+	// Tarjan's strongly connected components
+	index, low := map[string]int{}, map[string]int{}
+	onStack := map[string]bool{}
+	var stack []string
+	next := 0
+	r.cyclic = map[string]bool{}
+	var connect func(n string)
+	connect = func(n string) {
+		index[n], low[n] = next, next
+		next++
+		stack = append(stack, n)
+		onStack[n] = true
+		for _, m := range edges[n] {
+			if _, seen := index[m]; !seen {
+				connect(m)
+				low[n] = min(low[n], low[m])
+			} else if onStack[m] {
+				low[n] = min(low[n], index[m])
+			}
+		}
+		if low[n] != index[n] {
+			return
+		}
+		var members []string
+		for {
+			m := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			onStack[m] = false
+			members = append(members, m)
+			if m == n {
+				break
+			}
+		}
+		if len(members) == 1 && !slices.Contains(edges[n], n) {
+			return
+		}
+		slices.Sort(members)
+		for _, m := range members {
+			r.cyclic[m] = true
+		}
+		r.cycles = append(r.cycles, describeCycle(members, edges))
+	}
+	for _, name := range names {
+		if _, seen := index[name]; !seen {
+			connect(name)
+		}
+	}
+	slices.Sort(r.cycles)
+}
+
+// describeCycle names a shortest cycle through the smallest member of a strongly connected set, in a
+// fixed order: "a -> b -> a".
+func describeCycle(members []string, edges map[string][]string) string {
+	start := members[0]
+	in := map[string]bool{}
+	for _, m := range members {
+		in[m] = true
+	}
+	prev := map[string]string{}
+	queue := []string{start}
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		for _, m := range edges[n] {
+			if !in[m] {
+				continue
+			}
+			if m == start {
+				path := []string{start}
+				for c := n; c != start; c = prev[c] {
+					path = append(path, c)
+				}
+				slices.Reverse(path[1:])
+				return strings.Join(append(path, start), " -> ")
+			}
+			if _, seen := prev[m]; !seen {
+				prev[m] = n
+				queue = append(queue, m)
+			}
+		}
+	}
+	return start
+}
+
+// collectRefs adds the names of the evaluators that node refers to.
+func collectRefs(node any, evaluators map[string]json.RawMessage, into map[string]bool) {
+	switch n := node.(type) {
+	case map[string]any:
+		if ref, ok := n["$ref"].(string); ok && len(n) == 1 {
+			if _, exists := evaluators[ref]; exists {
+				into[ref] = true
+			}
+			return
+		}
+		for _, c := range n {
+			collectRefs(c, evaluators, into)
+		}
+	case []any:
+		for _, c := range n {
+			collectRefs(c, evaluators, into)
+		}
+	}
+}
+
+// evaluator resolves the evaluator name once. The references of an evaluator are never circular here:
+// those of a cycle are left unresolved. An evaluator without a resolved reference is inserted as written;
+// it is compacted when the document is marshalled.
 func (r *refResolver) evaluator(name string) (resolved, error) {
 	if res, ok := r.done[name]; ok {
 		return res, nil
 	}
-	if i := slices.Index(r.visiting, name); i >= 0 {
-		return resolved{}, fmt.Errorf("circular $ref: %s", strings.Join(append(slices.Clone(r.visiting[i:]), name), " -> "))
-	}
-	r.visiting = append(r.visiting, name)
-	defer func() { r.visiting = r.visiting[:len(r.visiting)-1] }()
-
-	dec := json.NewDecoder(strings.NewReader(string(r.raw[name])))
-	dec.UseNumber()
-	var tree any
-	if err := dec.Decode(&tree); err != nil {
-		return resolved{}, fmt.Errorf("evaluator '%s': %w", name, err)
-	}
-	res, err := r.walk(tree)
+	res, err := r.walk(r.trees[name])
 	if err != nil {
 		return resolved{}, err
 	}
 	if !res.refs {
-		res = resolved{value: r.raw[name], size: int64(len(r.raw[name]))}
+		res = resolved{value: r.raw[name], size: leafSize(r.raw[name])}
 	}
 	r.done[name] = res
 	return res, nil
+}
+
+// leafSize is the size of a scalar as json.Marshal writes it, escapes included.
+func leafSize(v any) int64 {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return int64(len(fmt.Sprint(v)))
+	}
+	return int64(len(b))
 }
 
 func (r *refResolver) walk(node any) (resolved, error) {
@@ -286,7 +417,10 @@ func (r *refResolver) walk(node any) (resolved, error) {
 		if ref, ok := n["$ref"].(string); ok && len(n) == 1 {
 			if _, exists := r.raw[ref]; !exists {
 				r.missing[ref] = true
-				return resolved{value: n, size: int64(len(ref)) + 10}, nil
+				return resolved{value: n, size: leafSize(n)}, nil
+			}
+			if r.cyclic[ref] {
+				return resolved{value: n, size: leafSize(n)}, nil
 			}
 			res, err := r.evaluator(ref)
 			if err != nil {
@@ -300,13 +434,13 @@ func (r *refResolver) walk(node any) (resolved, error) {
 		}
 		out := resolved{size: 2}
 		values := make(map[string]any, len(n))
-		for k, c := range n {
-			res, err := r.walk(c)
+		for _, k := range sortedKeys(n) {
+			res, err := r.walk(n[k])
 			if err != nil {
 				return resolved{}, err
 			}
 			values[k] = res.value
-			out.size += int64(len(k)) + 4 + res.size
+			out.size += leafSize(k) + 1 + res.size + 1
 			out.refs = out.refs || res.refs
 		}
 		out.value = values
@@ -331,10 +465,8 @@ func (r *refResolver) walk(node any) (resolved, error) {
 			out.value = n
 		}
 		return out, nil
-	case string:
-		return resolved{value: n, size: int64(len(n)) + 2}, nil
 	default:
-		return resolved{value: n, size: 8}, nil
+		return resolved{value: n, size: leafSize(n)}, nil
 	}
 }
 

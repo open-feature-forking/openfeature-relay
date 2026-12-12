@@ -86,19 +86,93 @@ func TestMissingRefIsKeptAndWarned(t *testing.T) {
 	}
 }
 
-func TestCyclicRefsAreRejected(t *testing.T) {
-	v, _ := observedValidator()
-	for name, evs := range map[string]string{
-		"self":  `"a":{"and":[{"$ref":"a"}]}`,
-		"two":   `"a":{"and":[{"$ref":"b"}]},"b":{"and":[{"$ref":"a"}]}`,
-		"three": `"a":{"and":[{"$ref":"b"}]},"b":{"and":[{"$ref":"c"}]},"c":{"or":[{"$ref":"a"}]}`,
+// A cycle is accepted as in flagd: its references stay unresolved, one warning names the cycle, and a flag
+// that does not use the cycle is unaffected.
+func TestCyclicRefsStayUnresolved(t *testing.T) {
+	for name, tc := range map[string]struct{ evs, cycle, targeting string }{
+		"self":  {`"a":{"and":[{"$ref":"a"}]}`, "a -> a", `{"$ref":"a"}`},
+		"two":   {`"a":{"and":[{"$ref":"b"}]},"b":{"and":[{"$ref":"a"}]}`, "a -> b -> a", `{"$ref":"a"}`},
+		"three": {`"a":{"and":[{"$ref":"b"}]},"b":{"and":[{"$ref":"c"}]},"c":{"or":[{"$ref":"a"}]}`, "a -> b -> c -> a", `{"$ref":"a"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := v.Validate(configformat.Input{Source: "s", Data: refDoc(`{"$ref":"a"}`, evs)})
-			if err == nil || !strings.Contains(err.Error(), "circular") {
-				t.Fatalf("err = %v, want a circular reference error", err)
+			for i := 0; i < 50; i++ {
+				v, logs := observedValidator()
+				doc := fmt.Sprintf(`{"flags":{"cyc":{%s,"targeting":{"$ref":"a"}},"ok":{%s,"targeting":{"$ref":"fine"}}},"$evaluators":{%s,"fine":{"==":[1,1]}}}`,
+					refFlag, refFlag, tc.evs)
+				d, err := v.Validate(configformat.Input{Source: "s", Data: doc})
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := map[string]string{}
+				for _, f := range d.Flags {
+					got[f.Key] = string(f.Targeting)
+				}
+				if got["ok"] != `{"==":[1,1]}` {
+					t.Fatalf("flag outside the cycle: %s", got["ok"])
+				}
+				if got["cyc"] != tc.targeting {
+					t.Fatalf("flag on the cycle: %s, want %s", got["cyc"], tc.targeting)
+				}
+				var warned []string
+				for _, e := range logs.All() {
+					if strings.Contains(e.Message, "cycle") {
+						warned = append(warned, e.Message)
+					}
+				}
+				if len(warned) != 1 || !strings.Contains(warned[0], "cycle "+tc.cycle+" in") {
+					t.Fatalf("warnings %q, want one naming %q", warned, tc.cycle)
+				}
 			}
 		})
+	}
+}
+
+// An evaluator that refers to a cycle resolves up to the cycle.
+func TestRefToCycleStopsAtTheCycle(t *testing.T) {
+	v, _ := observedValidator()
+	doc := refDoc(`{"$ref":"c"}`, `"a":{"and":[{"$ref":"a"}]},"c":{"or":[{"$ref":"a"},{"$ref":"d"}]},"d":{"==":[1,1]}`)
+	d, err := v.Validate(configformat.Input{Source: "s", Data: doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(d.Flags[0].Targeting), `{"or":[{"$ref":"a"},{"==":[1,1]}]}`; got != want {
+		t.Fatalf("targeting %s, want %s", got, want)
+	}
+}
+
+// The expansion is measured as marshalled: long numbers and escaped characters count in full.
+func TestExpansionCountsTheEncodedSize(t *testing.T) {
+	long := "1." + strings.Repeat("0", 200000) + "1"
+	escaped := strings.Repeat("<", 1<<20)
+	for name, e0 := range map[string]string{
+		"long number": `{"or":[{"$ref":"z"},` + long + `]}`,
+		"escapes":     `{"or":[{"$ref":"z"},"` + escaped + `"]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			v, _ := observedValidator()
+			evs := []string{`"z":{"==":[1,1]}`, `"e0":` + e0}
+			for i := 1; i <= 12; i++ {
+				evs = append(evs, fmt.Sprintf(`"e%d":{"or":[{"$ref":"e%d"},{"$ref":"e%d"}]}`, i, i-1, i-1))
+			}
+			doc := refDoc(`{"if":[{"$ref":"e12"},"on","off"]}`, strings.Join(evs, ","))
+			_, err := v.Validate(configformat.Input{Source: "s", Data: doc})
+			if err == nil || !strings.Contains(err.Error(), "too large") {
+				t.Fatalf("err = %v, want an expansion size error", err)
+			}
+		})
+	}
+}
+
+// An evaluator name with characters that JSON escapes resolves (it did not in flagd).
+func TestRefNamesWithEscapedCharactersResolve(t *testing.T) {
+	v, _ := observedValidator()
+	doc := refDoc(`{"if":[{"$ref":"a<\"b&"},"on","off"]}`, `"a<\"b&":{"==":[1,1]}`)
+	d, err := v.Validate(configformat.Input{Source: "s", Data: doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(d.Flags[0].Targeting), `{"if":[{"==":[1,1]},"on","off"]}`; got != want {
+		t.Fatalf("targeting %s, want %s", got, want)
 	}
 }
 
