@@ -8,7 +8,7 @@
 **Secondary Actors:** GitHub Actions, flagd Test Harness  
 **Goal:** Run a provider's Gherkin suite against the flagd being released, with the outages the suite controls, without changing the suite.  
 **Trigger:** A provider suite starts the testbed through the flagd-testbed compose file  
-**Status:** Tested  
+**Status:** Implemented  
 
 **Requirements:** [FR-056, FR-057, NFR-014, NFR-015](../requirements.md)
 
@@ -93,14 +93,15 @@
 
 ### A11: Reset Fails or Times Out
 
-**Trigger:** The suite calls `/reset`, and the store rejects the baseline or does not hold it within the change timeout of 5 seconds (step 5; BR-010)  
+**Trigger:** The suite calls `/reset`, and the store rejects the baseline flags or a selector file, or does not hold them within the change timeout of 5 seconds (step 5; BR-010)  
 **Flow:**
 
-1. The testbed answers `500` with the JSON message `Failed to reset flagd: <reason>`.
-2. When the store refused the load, the in-memory state keeps the change.
-3. When the call timed out, the baseline stays the in-memory state, so the next `/change` toggles from it, and the rendered `allFlags.json` keeps the changed state, because nothing is rendered.
-4. When the runtime is not running, `/reset` answers `200` and the baseline is what the next start serves.
-5. Use case ends.
+1. The testbed answers `500` with the JSON message `Failed to reset flagd: <reason>`; a timeout says `Flags were not updated in time`.
+2. When the store refused the combined flags, the in-memory flags and the selector files keep the change.
+3. When the combined flags timed out, the baseline stays the in-memory document, so the next `/change` toggles from it, and no selector file is handed over: the testbed keeps the files the target holds.
+4. When a selector file fails after the combined flags were taken in, the testbed keeps for each file what the target holds: the baseline for the files the target took in (a timeout included), the previous file for the one it refused and the ones not handed over.
+5. The rendered `allFlags.json` and selector files keep the changed state, because nothing is rendered after a failure.
+6. Use case ends.
 
 ## Postconditions
 
@@ -165,16 +166,21 @@ The control module knows no flagd type; a target supplies the behaviour (start, 
 
 ### BR-010: The Provider TCK Description Is the Contract
 
-The machine-readable contract of the control API is `specification/assets/provider-tck/openapi/control-api.yaml` of open-feature/spec ("OpenFeature Provider TCK — Backend Control API"), consumed at a pinned release of the Go module that embeds it (`test/testbed/go.mod`); the repository carries no description of its own. The control API serves every operation of it, the optional ones too: `POST /reset` restores the baseline flags and selector files in the running target without an outage, answers once the baseline is served, and starts no stopped target; `GET /healthz` answers `200 {"status":"ok"}` while the control port is open, during an outage as well. Like every path, both answer any method. The flagd-testbed launchpad serves neither (`404`, which the description allows).
+The machine-readable contract of the control API is `specification/assets/provider-tck/openapi/control-api.yaml` of open-feature/spec ("OpenFeature Provider TCK — Backend Control API"), consumed at a pinned release of the Go module that embeds it (`test/testbed/go.mod`); the repository carries no description of its own.
+The control API serves every operation of it, the optional ones too: `POST /reset` restores the baseline flags and selector files in the running target without an outage, answers once the baseline is served, and starts no stopped target; `GET /healthz` answers `200 {"status":"ok"}` while the control port is open, during an outage as well.
+Like every path, both answer any method.
+A `/reset` with no runtime to load into, which is the case after a failed switch, answers `200`, renders the baseline, and the baseline is what the next start serves.
+The flagd-testbed launchpad serves neither (`404`, which the description allows).
 
 The contract test validates every request and response of the control port, for both images, against the description. An answer the description lacks (`500` of `/start`, `/stop`, `/change` and `/reset`, `400` of `/restart`) is a listed difference, and the test fails on an answer that is not listed and on a listed one that has gone, for both images.
 A promise of the description that the launchpad does not keep (the answer of `/start` and `/change` before the new flags are served, a `/start` that keeps the changes of `/change`, overlapping calls) is only logged for the launchpad as `DISAGREEMENT (launchpad)`, because the race is not deterministic.
-The relay testbed must keep every promise, and the test fails when it does not. A completeness check compares the paths and statuses that the sources of the testbed and the launchpad route and answer with the description.
+The relay testbed must keep every promise, and the test fails when it does not.
+A completeness check compares the paths and statuses that the sources of the testbed and the launchpad route and answer with the description.
 
 ## Accepted Test Gaps
 
-This use case is `Tested` (TC-008): the main success scenario, every alternative flow and every business rule have an automated test, and both the flagd-testbed image and the relay testbed pass the RPC and in-process suites with the same scenarios in CI (`testbed` job).
-The covering jobs `Testbed RPC outages`, `Relay testbed`, `Testbed gRPC source` and `Testbed control API` are green in the manual run 48962973946 (branch `chore/308-container-engine`, since merged) and, for the first three, in run 48957820818 (branch `fix/306-outages-floor`).
+This use case is `Implemented`: the main success scenario, every alternative flow and every business rule have an automated test, and both the flagd-testbed image and the relay testbed pass the RPC and in-process suites with the same scenarios in CI (`testbed` job).
+No test case under `docs/test_cases/` is `Implemented` yet: TC-008 stays `Draft` until a full run of `build` on a commit that contains #326 (ce94fc52) is green.
 These parts are accepted gaps:
 
 - Fault injection and `/faults`: #194.

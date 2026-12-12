@@ -5,7 +5,7 @@
 **ID:** TC-008  
 **Goal:** GitHub Actions runs the flagd provider test suites against the relay testbed in place of the flagd-testbed image, drives it through start, change and restart over the control API, and the providers pass the same scenarios as against the flagd-testbed image.  
 **Priority:** High  
-**Status:** Implemented
+**Status:** Draft
 
 ## Roles
 
@@ -31,7 +31,8 @@
 | 7 | Restart testbed | The suite calls `/restart`; the testbed answers at once, closes the gate, removes the rendered file and starts again after the delay | `/restart?seconds=3` | [UC-022](../use_cases/UC-022-run-provider-test-suites-against-the-testbed.md) | `TestRestartAnswersAtOnceAndStartsAfterTheDelay` (`testbed/control`); `TestRestartClosesEveryRuntimePort`, `TestChangeSurvivesRestart` (`testbed/cmd`); contract `outage`, `files`, `change-after-restart` (`test/testbed`) |
 | 8 | Verify providers reconnect | The providers reconnect and fire their ready events after the restart | Gherkin `@reconnect`, `@events`, `@grace` | - | in-process: `TestInProcess` (`make testbed-suites`, whose tags keep these scenarios); RPC: `TestRPC` with `TESTBED_RPC_OUTAGES=true` (`make testbed-rpc-outages`, `testbed-rpc-outages` job), see Gaps |
 | 9 | Verify same scenarios pass | The suites pass the same scenarios against the relay testbed as against the flagd-testbed image | `launchpad.json`, `relay.json` | - | `.github/scripts/compare-pass-sets.py` in `make testbed-suites` |
-| 10 | Reset testbed | The suite calls `/reset`; the testbed restores the baseline flags without an outage; a refused or timed out load answers `500` (UC-022 A11) | `/reset`, `/healthz` | [UC-022](../use_cases/UC-022-run-provider-test-suites-against-the-testbed.md) | `TestResetRestoresTheBaselineWithoutAnOutage`, `TestResetFailureKeepsTheChange`, `TestResetTimeoutKeepsTheBaseline`, `TestResetWithNoRuntimeSucceeds`, `TestHealthzAnswersDuringAnOutage` (`testbed/control`) |
+| 10 | Reset testbed | The suite calls `/reset`; the testbed restores the baseline flags and selector files without an outage; a failed load answers `500` (UC-022 A11) | `/reset`, `/healthz` | [UC-022](../use_cases/UC-022-run-provider-test-suites-against-the-testbed.md) | `TestResetRestoresTheBaselineWithoutAnOutage`, `TestResetFailureKeepsTheChange`, `TestResetTimeoutKeepsTheBaseline`, `TestResetWithNoRuntimeSucceeds`, `TestHealthzAnswersDuringAnOutage` (`testbed/control`) |
+| 11 | Reset selector files | The same `/reset` restores the selector files with the flags; a refused or timed out load keeps for each file what the target holds | `/reset`, `selector-flags.json`, the metadata change file | [UC-022](../use_cases/UC-022-run-provider-test-suites-against-the-testbed.md) | `TestResetRestoresTheMetadataChangeFile`, `TestResetCombinedTimeoutKeepsTheSelectorFiles`, `TestResetCombinedRefusalRestoresEverything`, `TestResetSelectorFailureKeepsEachFile` (`testbed/control`) |
 
 The `testbed/*` modules run in the `test` job (`make test`, through `test-contrib`) on every pull request. `make testbed-contract-both` and `make testbed-suites` run in the `testbed` job, whenever a change touches Go code, a Dockerfile, `distributions/`, `builder/`, `flagd/`, the testbed or the build, and on every `FULL_CI` or manual run.
 
