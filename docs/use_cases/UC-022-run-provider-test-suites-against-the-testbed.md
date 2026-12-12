@@ -150,6 +150,12 @@ The control module knows no flagd type; a target supplies the behaviour (start, 
 
 `allFlags.json` is rendered from the in-memory state only after the store holds that state. It is byte-identical to what flagd-testbed v3.11.0 writes for the same state, it is written atomically with a temporary file and a rename in its directory, and the runtime never reads it. It is rendered at start, after every `/change` and after every start, and removed while a `/restart` keeps the gate closed.
 
+### BR-010: The Provider TCK Description Is the Contract
+
+The machine-readable contract of the control API is `specification/assets/provider-tck/openapi/control-api.yaml` of open-feature/spec ("OpenFeature Provider TCK — Backend Control API"), consumed at a pinned release of the Go module that embeds it (`test/testbed/go.mod`); the repository carries no description of its own. The control API serves every operation of it, the optional ones too: `POST /reset` restores the baseline flags in the running target without an outage, answers once the baseline is served, and starts no stopped target; `GET /healthz` answers `200 {"status":"ok"}` while the control port is open, during an outage as well. Like every path, both answer any method. The flagd-testbed launchpad serves neither (`404`, which the description allows).
+
+The contract test validates every request and response of the control port, for both images, against the description. An answer the description lacks (`500` of `/start`, `/stop`, `/change` and `/reset`, `400` of `/restart`) is a listed difference, and so is a promise the launchpad does not keep (the answer of `/start` and `/change` before the new flags are served, a `/start` that keeps the changes of `/change`, overlapping calls); the test fails on a difference that is not listed and on one that has gone. A completeness check compares the paths and statuses that the sources of the testbed and the launchpad route and answer with the description.
+
 ## Accepted Test Gaps
 
 This use case is `Implemented`: the main success scenario, every alternative flow and every business rule have an automated test, and both the flagd-testbed image and the relay testbed pass the RPC and in-process suites with the same scenarios in CI (`testbed` job). No test case under `docs/test_cases/` covers it yet. These parts are accepted gaps:

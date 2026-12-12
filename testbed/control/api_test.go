@@ -573,3 +573,100 @@ func TestUnknownConfigurationKeepsTheChange(t *testing.T) {
 	require.Equal(t, changed, document)
 	require.Len(t, target.log(), calls)
 }
+
+// /reset restores the baseline in the running target: the target is loaded, not restarted or stopped, and the render
+// is the baseline again when the answer comes.
+func TestResetRestoresTheBaselineWithoutAnOutage(t *testing.T) {
+	target := &fakeTarget{}
+	ts := newTestServer(t, target, nil)
+	baseline, _ := ts.Document()
+	ts.get(t, "/change")
+	changed, _ := ts.Document()
+	require.NotEqual(t, baseline, changed)
+	before := target.log()
+
+	code, contentType, body := ts.call(t, http.MethodPost, "/reset")
+
+	require.Equal(t, 200, code)
+	require.Equal(t, "application/json", contentType)
+	require.Equal(t, `{"status":"success","message":"flagd reset successfully"}`+"\n", body)
+	document, _ := ts.Document()
+	require.Equal(t, baseline, document)
+	require.Equal(t, baseline, ts.rendered(t))
+	require.Equal(t, append(before, "load"), target.log(), "one load, no stop and no start")
+
+	// the next change toggles from the baseline again
+	_, body = ts.get(t, "/change")
+	require.Contains(t, body, "changed to 'bar'")
+}
+
+func TestResetOfTheBaselineLoadsNothing(t *testing.T) {
+	target := &fakeTarget{}
+	ts := newTestServer(t, target, nil)
+	before := target.log()
+
+	code, _ := ts.get(t, "/reset")
+
+	require.Equal(t, 200, code)
+	require.Equal(t, before, target.log())
+}
+
+// A stopped target stays stopped: /reset resets flags, and /start is what starts.
+func TestResetDoesNotStartAStoppedTarget(t *testing.T) {
+	target := &fakeTarget{}
+	ts := newTestServer(t, target, nil)
+	ts.get(t, "/change")
+	ts.get(t, "/stop")
+	starts := target.count("start-begin")
+
+	code, _ := ts.get(t, "/reset")
+
+	require.Equal(t, 200, code)
+	require.Equal(t, starts, target.count("start-begin"))
+	require.Equal(t, 1, target.count("open"), "the target was opened once, at the start of the server")
+	baseline, _ := ts.Document()
+	require.Equal(t, baseline, ts.rendered(t))
+}
+
+func TestResetFailureKeepsTheChange(t *testing.T) {
+	target := &fakeTarget{}
+	ts := newTestServer(t, target, nil)
+	ts.get(t, "/change")
+	changed, _ := ts.Document()
+	target.setLoad(func(context.Context, []byte, string) error { return errors.New("refused") })
+
+	code, contentType, body := ts.call(t, http.MethodPost, "/reset")
+
+	require.Equal(t, 500, code)
+	require.Equal(t, "application/json", contentType)
+	require.Equal(t, `{"status":"error","message":"Failed to reset flagd: refused"}`+"\n", body)
+	document, _ := ts.Document()
+	require.Equal(t, changed, document)
+}
+
+// With no runtime to load into, the baseline is what the next start serves.
+func TestResetWithNoRuntimeSucceeds(t *testing.T) {
+	target := &fakeTarget{}
+	ts := newTestServer(t, target, nil)
+	ts.get(t, "/change")
+	target.setLoad(func(context.Context, []byte, string) error { return ErrNoRuntime })
+
+	code, _ := ts.get(t, "/reset")
+
+	require.Equal(t, 200, code)
+	baseline, _ := ts.Document()
+	require.Equal(t, baseline, ts.rendered(t))
+}
+
+// /healthz reports the control API, which is reachable during an outage.
+func TestHealthzAnswersDuringAnOutage(t *testing.T) {
+	ts := newTestServer(t, &fakeTarget{}, nil)
+	ts.get(t, "/stop")
+
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		code, contentType, body := ts.call(t, method, "/healthz")
+		require.Equal(t, 200, code, method)
+		require.Equal(t, "application/json", contentType, method)
+		require.Equal(t, `{"status":"ok"}`+"\n", body, method)
+	}
+}

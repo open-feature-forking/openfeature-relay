@@ -85,6 +85,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/stop", s.handleStop)
 	mux.HandleFunc("/restart", s.handleRestart)
 	mux.HandleFunc("/change", s.handleChange)
+	mux.HandleFunc("/reset", s.handleReset)
+	mux.HandleFunc("/healthz", s.handleHealthz)
 	return mux
 }
 
@@ -395,6 +397,38 @@ func (s *Server) handleChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, http.StatusOK, "success", fmt.Sprintf("Default variant successfully changed to '%s'\n", variant))
+}
+
+// handleReset restores the baseline flags without an outage: the target is not stopped, started or gated, and it holds
+// the baseline when the answer is sent. It resets flags only; a stopped target stays stopped, and takes the baseline
+// when it starts. The OpenFeature provider TCK's control API describes it (OPTIONAL).
+func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	previous, previousBytes, previousVersion := s.snapshot()
+	if s.restoreBaseline() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), s.cfg.ChangeTimeout)
+		defer cancel()
+		document, version := s.Document()
+		// with no runtime to load into, the baseline is what the next start serves
+		if err := s.target.Load(ctx, document, version); err != nil && !errors.Is(err, ErrNoRuntime) {
+			s.setDocument(previous, previousBytes, previousVersion)
+			respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to reset flagd: %v", err))
+			return
+		}
+		if err := s.render(document); err != nil {
+			s.log.Error("failed to render the combined flags", "error", err)
+		}
+	}
+	respond(w, http.StatusOK, "success", "flagd reset successfully")
+}
+
+// handleHealthz answers once the control port is open, which is after the default configuration got ready. It reports
+// the control API, not the target, which is closed during an outage.
+func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
 }
 
 func (s *Server) change(parent context.Context) (string, error) {
