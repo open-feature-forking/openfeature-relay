@@ -302,7 +302,7 @@ func (s *Server) resume(parent context.Context, config string) error {
 	}
 	for _, name := range selectors {
 		if err := s.loadSelector(parent, name); err != nil {
-			s.restore(previous)
+			s.setSelectors(previous.selectors) // the target holds the baseline flags already
 			return err
 		}
 	}
@@ -476,32 +476,49 @@ func (s *Server) handleChange(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK, "success", fmt.Sprintf("Default variant successfully changed to '%s'\n", variant))
 }
 
-// handleReset restores the baseline flags without an outage: the target is not stopped, started or gated, and it holds
+// handleReset restores the baseline flags and selector files without an outage: the target is not stopped, started or gated, and it holds
 // the baseline when the answer is sent. It resets flags only; a stopped target stays stopped, and takes the baseline
 // when it starts. Like /change it renders the file during an outage. The OpenFeature provider TCK's control API describes it (OPTIONAL).
 func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	previous, previousBytes, previousVersion := s.snapshot()
-	if s.restoreBaseline() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), s.cfg.ChangeTimeout)
+	previous := s.snapshot()
+	changed, selectors := s.restoreBaseline()
+	// fail answers a load that failed; undo takes back what the target refused.
+	fail := func(err error, undo func()) {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			// As in /change, a timeout settles nothing: the target may still take the baseline in late, so the
+			// baseline stays the document and the next /change toggles from it. Nothing is rendered.
+			respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to reset flagd: Flags were not updated in time: %v", err))
+			return
+		}
+		undo() // a definite refusal
+		respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to reset flagd: %v", err))
+	}
+	parent := context.WithoutCancel(r.Context())
+	if changed {
+		ctx, cancel := context.WithTimeout(parent, s.cfg.ChangeTimeout)
 		defer cancel()
 		document, version := s.Document()
 		// with no runtime to load into, the baseline is what the next start serves
 		if err := s.target.Load(ctx, document, version); err != nil && !errors.Is(err, ErrNoRuntime) {
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-				// As in /change, a timeout settles nothing: the target may still take the baseline in late, so the
-				// baseline stays the document and the next /change toggles from it. Nothing is rendered.
-				respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to reset flagd: Flags were not updated in time: %v", err))
-				return
-			}
-			s.setDocument(previous, previousBytes, previousVersion) // a definite refusal
-			respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to reset flagd: %v", err))
+			fail(err, func() { s.restore(previous) })
 			return
 		}
 		if err := s.render(document); err != nil {
 			s.log.Error("failed to render the combined flags", "error", err)
+		}
+	}
+	for _, name := range selectors {
+		if err := s.loadSelector(parent, name); err != nil && !errors.Is(err, ErrNoRuntime) {
+			fail(err, func() { s.setSelectors(previous.selectors) }) // the target holds the baseline flags already
+			return
+		}
+	}
+	if len(selectors) > 0 {
+		if err := s.renderSelectors(); err != nil {
+			s.log.Error("failed to render the selector files", "error", err)
 		}
 	}
 	respond(w, http.StatusOK, "success", "flagd reset successfully")

@@ -207,3 +207,30 @@ func filter(calls []string, prefix string) []string {
 	}
 	return out
 }
+
+// TestResetRestoresTheMetadataChangeFile: /reset restores the selector files with the combined flags, without a start.
+func TestResetRestoresTheMetadataChangeFile(t *testing.T) {
+	ts, target := newSelectorServer(t)
+	baseline, _, _ := ts.Selector(metadataChangeFile)
+
+	code, _ := ts.get(t, "/change")
+	require.Equal(t, 200, code)
+	starts := target.count("start-begin:")
+	code, body := ts.get(t, "/reset")
+	require.Equal(t, 200, code, body)
+	require.Equal(t, starts, target.count("start-begin:"), "a reset starts nothing")
+	data, _, _ := ts.Selector(metadataChangeFile)
+	require.Equal(t, baseline, data)
+	require.Equal(t, baseline, target.held(metadataChangeFile))
+	require.Equal(t, baseline, ts.renderedSelector(t, metadataChangeFile))
+
+	code, _ = ts.get(t, "/change")
+	require.Equal(t, 200, code)
+	target.setLoadSelector(func(context.Context, string) error { return errors.New("refused") })
+	code, _ = ts.get(t, "/reset")
+	require.Equal(t, 500, code)
+	data, _, _ = ts.Selector(metadataChangeFile)
+	require.Equal(t, golden(t, "metadata-change1"), data, "a refusal keeps the changed file")
+	document, _ := ts.Document()
+	require.Equal(t, golden(t, "start"), document, "the combined flags the target took in stay the baseline")
+}
