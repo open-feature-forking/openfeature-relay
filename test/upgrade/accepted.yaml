@@ -1,4 +1,4 @@
-# The differences between today's flagd and the flagd-full that the Builder made that the project lead accepts
+# The differences between the pinned flagd release (test/upgrade/baseline) and the flagd-full that the Builder made that the project lead accepts
 # (UC-009 Q5). The differential in upgrade_test.go fails on any other difference. An entry of kind #78 names an item
 # of issue 78 (testdata/issue-78.txt; make refresh-issue-78); every item needs an entry, and every entry an item.
 # `observations` are the differences of the differential that the entry allows: the scenario, the key and the values
@@ -92,3 +92,15 @@ accepted:
         candidate: "grpc-status=2 error fetching all flags from sync store: error initializing the fetcher of /data/missing.json: error opening /data/missing.json: stat /data/missing.json: no such file or directory"
         scenario: flagd-proxy
         key: fetch-all/missing-file
+  # A change that upstream flagd merged after the pinned release and this repository carries. It is no relay decision: the
+  # entry names the upstream change, allows exactly the values below, and fails as unfired once the pin is a release that
+  # has the change, which is the signal to remove it.
+  - kind: upstream-unreleased
+    item: "The OFREP evaluation span carries the feature_flag attributes"
+    upstream: "026170b6 feat(ofrep): set feature flag attributes on the evaluation span (#2106), released after flagd v0.19.0"
+    guide: "The OFREP evaluation span carries the `feature_flag` attributes"
+    observations:
+      - scenario: spans
+        key: "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp | POST / | SPAN_KIND_SERVER | STATUS_CODE_UNSET | parent=<root>"
+        baseline: "client.address=<varies>,http.request.body.size=int_value:27,http.request.method=POST,http.response.body.size=int_value:116,http.response.status_code=int_value:200,http.route=/,network.peer.address=<varies>,network.peer.port=<varies>,network.protocol.version=1.1,server.address=<varies>,server.port=<varies>,url.path=/ofrep/v1/evaluate/flags/string-flag,url.scheme=http,user_agent.original=Go-http-client/1.1"
+        candidate: "client.address=<varies>,feature_flag.key=string-flag,feature_flag.provider.name=flagd,feature_flag.result.variant=b,http.request.body.size=int_value:27,http.request.method=POST,http.response.body.size=int_value:116,http.response.status_code=int_value:200,http.route=/,network.peer.address=<varies>,network.peer.port=<varies>,network.protocol.version=1.1,server.address=<varies>,server.port=<varies>,url.path=/ofrep/v1/evaluate/flags/string-flag,url.scheme=http,user_agent.original=Go-http-client/1.1"

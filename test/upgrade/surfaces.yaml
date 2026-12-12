@@ -1,5 +1,5 @@
-# The surfaces of today's flagd that UC-009 compares (0a, Q10) and where each is shown. A surface is either run by a
-# scenario of upgrade_test.go (`scenario`) or pinned by tests that run today's flagd's behaviour against the
+# The surfaces of the pinned flagd release that UC-009 compares (0a, Q10) and where each is shown. A surface is either run by a
+# scenario of upgrade_test.go (`scenario`) or pinned by tests that run the pinned flagd release's behaviour against the
 # components (`covered_by`) because the black-box differential cannot reach it. TestSurfaces keeps the list honest.
 surfaces:
   - surface: "file: source, default file watch"
