@@ -58,6 +58,7 @@ jobs:
       image: ${{ steps.affected.outputs.image }}
       reference: ${{ steps.affected.outputs.reference }}
       upgrade: ${{ steps.affected.outputs.upgrade }}
+      control: ${{ steps.affected.outputs.control }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
@@ -416,6 +417,30 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+
+  # The testbed's control API against the OpenFeature provider TCK's description of it (UC-022): the conformance on a
+  # fake target and the completeness check, then both images' contract, when the testbed changes (the `control` flag of
+  # the changes job), and nightly with the other flags.
+  testbed-control:
+    name: Testbed control API
+    needs: changes
+    if: needs.changes.outputs.control == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
+        with:
+          submodules: recursive
+      - name: Setup go
+        uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5
+        with:
+          go-version-file: 'flagd/go.mod'
+      - name: The description is valid, and the control API conforms to it on a fake target (no container)
+        run: cd test/testbed && go test -count=1 -run 'TestDescriptionIsCompleteForTheServers|TestRelayControlAPIConformsOnAFakeTarget|TestConformanceFlagsAnAnswerTheDescriptionLacks' -v ./...
+      - name: The contract and the description against both images
+        run: make testbed-contract-both
 
 
   # Step 17: does this run build the images, and does it publish them? The gate reads :main anonymously, so it needs no

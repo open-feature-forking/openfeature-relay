@@ -56,6 +56,8 @@ var Flags = []Flag{
 	// which holds flagd-full's main and its list of components; the differential's own test; this workflow. Go code
 	// elsewhere is not a term: a pull request that changes it gets the differential from the nightly run.
 	newFlag("upgrade", `(^|/)[^/]*Dockerfile$|^distributions/|^builder/|^flagd/|^test/upgrade/|^\.github/workflows/build\.yaml$`),
+	// the testbed and its contract: the control API is checked against the Provider TCK's description of it
+	newFlag("control", `^testbed/|^test/testbed/|^distributions/flagd-testbed/|^test-harness|^\.github/workflows/build\.yaml$`),
 }
 
 // counts reports whether a changed path sets the flag. Python's `$` also matches before a final newline, so one is

@@ -24,9 +24,10 @@ const (
 )
 
 var gated = map[string]string{
-	"docker-local": "needs.changes.outputs.image == 'true'",
-	"upgrade-test": "needs.changes.outputs.upgrade == 'true'",
-	"image-test":   "needs.changes.outputs.reference == 'true'",
+	"docker-local":    "needs.changes.outputs.image == 'true'",
+	"upgrade-test":    "needs.changes.outputs.upgrade == 'true'",
+	"image-test":      "needs.changes.outputs.reference == 'true'",
+	"testbed-control": "needs.changes.outputs.control == 'true'",
 }
 
 func TestParsesAsYAML(t *testing.T) { // test_parses_as_yaml
@@ -175,7 +176,7 @@ func TestMoveMainAnywayInput(t *testing.T) { // test_move_main_anyway_input
 
 func TestJobs(t *testing.T) { // test_jobs
 	assertEqualStrings(t, []string{"changes", "lint", "benchmark", "test", "docker-local", "integration-test", "upgrade-test",
-		"image-test", "publish-gate", "release-dry-run", "image-build", "testbed", "publish-images", "move-main",
+		"image-test", "testbed-control", "publish-gate", "release-dry-run", "image-build", "testbed", "publish-images", "move-main",
 		"testbed-rpc-outages", "testbed-grpc-sync", "load-smoke", "load-test"}, jobNames(t, build(t)))
 }
 

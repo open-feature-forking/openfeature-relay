@@ -60,6 +60,8 @@ type bed struct {
 	id    string
 	ip    string
 	flags string // the host directory mounted as /flags
+	// spec, when set, validates every exchange of call against testbed/openapi.yaml.
+	spec *conformance
 }
 
 func docker(t *testing.T, args ...string) string {
@@ -82,7 +84,7 @@ func startBed(t *testing.T) *bed {
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", id).Run() })
 	ip := docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
 	require.NotEmpty(t, ip, "the container has no address")
-	b := &bed{t: t, id: id, ip: ip, flags: flags}
+	b := &bed{t: t, id: id, ip: ip, flags: flags, spec: newConformance(t)}
 	b.waitReady(60 * time.Second)
 	// the launchpad serves its control port only after flagd is ready
 	require.Eventually(t, func() bool { return !b.refused(portControl) }, 30*time.Second, 100*time.Millisecond, "the control port opens")
@@ -97,18 +99,35 @@ type reply struct {
 	body  string
 }
 
-// call sends one request to the control port. The launchpad answers any HTTP method.
-func (b *bed) call(method, path string) reply {
-	b.t.Helper()
+// do sends one request to the control port and returns the answer, without validating it. It may run on any goroutine.
+func (b *bed) do(method, path string) (reply, error) {
 	client := &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 	req, err := http.NewRequest(method, "http://"+b.addr(portControl)+path, nil)
-	require.NoError(b.t, err)
+	if err != nil {
+		return reply{}, err
+	}
 	resp, err := client.Do(req)
-	require.NoError(b.t, err, "%s %s", method, path)
+	if err != nil {
+		return reply{}, fmt.Errorf("%s %s: %w", method, path, err)
+	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return reply{}, err
+	}
+	return reply{code: resp.StatusCode, ctype: resp.Header.Get("Content-Type"), body: string(body)}, nil
+}
+
+// call sends one request to the control port. The launchpad answers any HTTP method. Every exchange is checked
+// against testbed/openapi.yaml: a request it describes must get an answer it describes.
+func (b *bed) call(method, path string) reply {
+	b.t.Helper()
+	r, err := b.do(method, path)
 	require.NoError(b.t, err)
-	return reply{code: resp.StatusCode, ctype: resp.Header.Get("Content-Type"), body: string(body)}
+	if b.spec != nil {
+		b.spec.check(b.t, method, path, r)
+	}
+	return r
 }
 
 func ok(message string) string { return `{"status":"success","message":"` + message + "\"}\n" }
