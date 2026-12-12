@@ -7,7 +7,8 @@
 #
 #   docker build -f distributions/flagd-testbed/Dockerfile --build-arg VERSION=v1.2.3 -t flagd-testbed:local .
 #
-# podman builds it with the same arguments (make testbed-relay-image CONTAINER_ENGINE=podman).
+# podman builds it with the same arguments (make testbed-relay-image CONTAINER_ENGINE=podman). DIST names another
+# testbed distribution under distributions/ built the same way, such as the experimental flagd-testbed-wasm.
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:4c9fe60190a2a3350ddc51de80d0224b8a6698d12bdfc999fee45ea9d6c46dbc AS builder
 ENV GOTOOLCHAIN=local
 # The distribution source is a module of its own; a go.work of the context must not capture it.
@@ -20,6 +21,7 @@ ARG TARGETARCH
 ARG VERSION=dev
 ARG COMMIT=HEAD
 ARG DATE=unknown
+ARG DIST=flagd-testbed
 
 # The Builder generates the main package and the components of the testbed from its manifest, then the result compiles.
 # The bind mount is writable so that the generated source can sit next to the manifest, where its replaces resolve; the
@@ -28,8 +30,8 @@ RUN --mount=type=cache,target=/go/pkg/mod/ \
     --mount=type=cache,target=/root/.cache/go-build,id=testbed-${TARGETOS}-${TARGETARCH} \
     --mount=type=bind,target=/src,rw \
     (cd builder && go build -o /bin/relay-builder ./cmd/relay-builder) && \
-    /bin/relay-builder --manifest distributions/flagd-testbed/manifest.yaml --skip-compile && \
-    cd distributions/flagd-testbed/build && \
+    /bin/relay-builder --manifest distributions/${DIST}/manifest.yaml --skip-compile && \
+    cd distributions/${DIST}/build && \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -a -ldflags "-X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /bin/flagd .
 
 # The server certificate is signed at build time with the test-harness CA, as upstream's image does.

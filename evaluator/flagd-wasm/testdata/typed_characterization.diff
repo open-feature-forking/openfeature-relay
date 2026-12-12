@@ -1,0 +1,15 @@
+## context holding NaN line 1260
+- flagd: targeting-match bool    value=false variant="" reason=ERROR err=GENERAL metadata=map[]
++ wasm:  targeting-match bool    value=false variant="" reason=ERROR err=INVALID_CONTEXT metadata=map[]
+## context holding NaN line 1261
+- flagd: fractional string  value="" variant="" reason=ERROR err=GENERAL metadata=map[]
++ wasm:  fractional string  value="red" variant="red" reason=TARGETING_MATCH err=<nil> metadata=map[]
+## context holding NaN line 1262
+- flagd: targeting-match int     value=0 variant="" reason=ERROR err=GENERAL metadata=map[]
++ wasm:  targeting-match int     value=0 variant="" reason=ERROR err=INVALID_CONTEXT metadata=map[]
+## context holding NaN line 1263
+- flagd: targeting-match float   value=0 variant="" reason=ERROR err=GENERAL metadata=map[]
++ wasm:  targeting-match float   value=0 variant="" reason=ERROR err=INVALID_CONTEXT metadata=map[]
+## context holding NaN line 1264
+- flagd: targeting-match object  value=map[string]interface {}(nil) variant="" reason=ERROR err=GENERAL metadata=map[]
++ wasm:  targeting-match object  value=map[string]interface {}(nil) variant="" reason=ERROR err=INVALID_CONTEXT metadata=map[]

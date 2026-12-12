@@ -15,7 +15,7 @@ flagd built from this repository is a drop-in replacement for today's flagd: int
 - [ ] Flag sync's `Last-Modified` moves only on a configuration change (UC-004 Q10, #71).
 - [ ] Flag sync reads the `Flagd-Configuration-Format` header: a value that names a configuration format the distribution lacks is answered `InvalidArgument` (HTTP 400), where the header used to be ignored; no header, or `flagd`, keeps today's behaviour (FR-044, UC-017 Q10, #117).
 - [ ] OFREP `flagConfigEtag` values change (still opaque), and vendor-format changes send refetch events (Q8, #75).
-- [ ] Shutdown: event streams get `provider_shutdown` and end at once; flag sync streams end cleanly in under 2 s (#71, #76). With step 6's hooks, shutdown takes up to 10 s.
+- [ ] Shutdown: event streams get `provider_shutdown` and end at once; flag sync streams end cleanly in under 2 s (#71, #76). With step 6's hooks, and the 6 s bound on a member that does not stop (#360), shutdown takes up to about 11 s.
 - [ ] The operator source delivers `spec.flagSpec` as written (UC-003 Q5, #54).
 - [ ] `flagd components` lists the components instead of failing as an unknown command; the command is hidden from `--help` (UC-011 Q6).
 
@@ -29,12 +29,17 @@ flagd built from this repository is a drop-in replacement for today's flagd: int
 - [ ] A failed start stops at once: when an endpoint cannot open its port or another startup step fails, flag sync no longer holds the exit for up to 5 s and no longer logs its initial-sync timeout first (#175).
 - [ ] A SyncFlags stream sends no empty configuration at its end: when the stream's server-side deadline or the client ends it, flag sync no longer sends `{"flags":{}}` first, and the stream's duration metric records `normal_close` for a stream the client ends, where it was sometimes `client_disconnect`; when the store cannot read the flags, the stream ends with `DataLoss` instead of sending empty configurations in a loop (#226, #233).
 - [ ] Nested `$ref`s (an evaluator that refers to another) always resolve and the document version stays the same for identical deliveries; flagd resolves them only when its map order allows it. An evaluator name that JSON escapes (such as `<`) now resolves too (UC-018 BR-012, #361).
+- [ ] A shutdown that does not finish ends with an error: once flagd stops, a service endpoint, sync provider or the management port that has not returned within 6 s is logged by name and left behind, the shutdown hooks still run, and flagd exits non-zero, where it used to hang until the container was killed (UC-004 BR-010, #360).
 
 **Unchanged and pinned by tests:** CLI flags, ports, endpoints, management paths and status codes, payloads, metric and span names. Tick an item once the migration guide covers it.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 Provider migration is a follow-up (#156); this list stays the input for its migration guide.
+
+
+
+
 
 
 

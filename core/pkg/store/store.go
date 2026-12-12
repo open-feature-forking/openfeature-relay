@@ -401,11 +401,14 @@ func (s *Store) Watch(ctx context.Context, selector *Selector, watcher chan<- Fl
 
 			flags := s.collect(it)
 
-			watcher <- FlagQueryResult{
-				Flags: flags,
+			// a reader that left while a result waits for it ends the watch, which would otherwise keep the snapshot
+			select {
+			case watcher <- FlagQueryResult{Flags: flags}:
+				err = ws.WatchCtx(ctx)
+			case <-ctx.Done():
+				err = ctx.Err()
 			}
-
-			if err = ws.WatchCtx(ctx); err != nil {
+			if err != nil {
 				if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 					s.logger.WithFields(zap.String("selector", selector.ToLogString()), zap.Error(err)).Debug("context cancellation while watching flags")
 				} else {

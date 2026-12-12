@@ -140,11 +140,24 @@ func (s *ConnectService) serveEndpoint(ctx context.Context, svcConf service.Conf
 		}
 		return nil
 	case <-ctx.Done():
-		s.Notify(service.Notification{Type: service.Shutdown, Data: map[string]interface{}{}})
-		endStreams()
 		shutdown, cancel := context.WithTimeout(context.Background(), shutdownBudget)
 		defer cancel()
+		// a stream whose client stopped reading takes no notification; the budget bounds the wait for it
+		notified := make(chan struct{})
+		go func() {
+			defer close(notified)
+			s.Notify(service.Notification{Type: service.Shutdown, Data: map[string]interface{}{}})
+		}()
+		select {
+		case <-notified:
+		case <-shutdown.Done():
+		}
+		endStreams()
 		if err := s.server.Shutdown(shutdown); err != nil {
+			// a handler blocked in a write returns only once its connection is closed; an h2c connection is hijacked
+			// and stays with its client
+			_ = s.server.Close()
+			<-errs
 			return fmt.Errorf("error shutting down server: %w", err)
 		}
 		<-errs
