@@ -38,5 +38,38 @@ class StatusSentence(unittest.TestCase):
             self.assertEqual(check.main(["x", tmp]), 0)
 
 
+REQUIREMENTS = "| FR-027 | Serve Vendor Flags | As an Operator, I want it. | Low | Implemented |\n| NFR-001 | Performance | No rise. | Performance | High | Verified |\n"
+
+
+class StaysSentence(unittest.TestCase):
+    def test_statuses_are_read_from_the_last_cell(self):
+        self.assertEqual(check.requirement_statuses(REQUIREMENTS), {"FR-027": "Implemented", "NFR-001": "Verified"})
+
+    def test_matching_stays_passes(self):
+        statuses = check.requirement_statuses(REQUIREMENTS)
+        self.assertEqual(check.stays_problems("p.md", "FR-027 stays `Implemented`.\n", statuses), [])
+
+    def test_stale_stays_fails(self):
+        statuses = check.requirement_statuses(REQUIREMENTS)
+        found = check.stays_problems("p.md", "x\nNFR-001 stays `In Progress` until then.\n", statuses)
+        self.assertEqual(len(found), 1)
+        self.assertIn("p.md:2", found[0])
+
+    def test_unknown_id_and_other_subjects_are_ignored(self):
+        statuses = check.requirement_statuses(REQUIREMENTS)
+        self.assertEqual(check.stays_problems("p.md", "FR-999 stays `X`. A test case stays `Draft`.\n", statuses), [])
+
+    def test_main_checks_every_page_against_requirements(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "use_cases").mkdir()
+            (root / "requirements.md").write_text(REQUIREMENTS, encoding="utf-8")
+            page = root / "status.md"
+            page.write_text("NFR-001 stays `In Progress`.\n", encoding="utf-8")
+            self.assertEqual(check.main(["x", tmp]), 1)
+            page.write_text("NFR-001 stays `Verified`.\n", encoding="utf-8")
+            self.assertEqual(check.main(["x", tmp]), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

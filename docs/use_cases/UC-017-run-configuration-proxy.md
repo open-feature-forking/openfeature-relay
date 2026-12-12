@@ -8,7 +8,7 @@
 **Secondary Actors:** In-Process Provider  
 **Goal:** Give in-process providers one place to receive validated flag configurations from, by running a configuration proxy that reads the sources and serves the flag sync endpoint without evaluating any flag.  
 **Trigger:** Operator decides that in-process providers receive their flag configurations from a configuration proxy instead of reading the sources themselves  
-**Status:** Implemented  
+**Status:** Tested  
 
 **Requirements:** [FR-025, FR-026, FR-022, FR-029, FR-044, FR-048, NFR-011, C-005](../requirements.md)
 
@@ -164,7 +164,7 @@ A vendor's own sync protocol for its in-process providers, such as Flagsmith's e
 
 ## Delivered by Later Use Cases
 
-This use case is `Implemented` for the configuration proxy: flagd-sync as a built binary and a vendor configuration proxy (the `sync-vendor` test distribution) run the main scenario and every alternative flow against the sources, the flag sync endpoint and the management port; the flag sync endpoint reads the configuration format a request names; and the set of flag configurations flagd-full accepts and rejects is checked against flagd-sync (UC-013 BR-008). These parts are delivered by the use cases named here, and are accepted gaps of this one:
+This use case is `Tested` for the configuration proxy, by [TC-006](../test_cases/TC-006-in-process-providers-behind-a-configuration-proxy.md) (steps 1, 4 and 6; its steps 4 to 6 against a running flagd-sync are the gap below): flagd-sync as a built binary and a vendor configuration proxy (the `sync-vendor` test distribution) run the main scenario and every alternative flow against the sources, the flag sync endpoint and the management port; the flag sync endpoint reads the configuration format a request names; and the set of flag configurations flagd-full accepts and rejects is checked against flagd-sync (UC-013 BR-008). These parts are delivered by the use cases named here, and are accepted gaps of this one:
 
 | Gap | Delivered by |
 |-----|--------------|

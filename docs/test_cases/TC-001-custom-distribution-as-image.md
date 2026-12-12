@@ -16,7 +16,7 @@
 
 - The manifest `test/distributions/example/manifest.yaml` exists; it selects the example service endpoint `github.com/open-feature/flagd/test/service-example` next to official components.
 - The reference Dockerfile `builder/reference/Dockerfile` exists.
-- Docker with Buildx and QEMU is available for the image steps (`upgrade-test` job).
+- Docker with Buildx and QEMU is available for the image steps (`image-test` job). `CONTAINER_ENGINE=podman` works too: the `test/image` tests then build with the engine's own build and manifest commands, and the CI job uses docker.
 
 ## Flow
 
@@ -24,7 +24,7 @@
 |------|------|-------------|-----------|----------|------------|
 | 1 | Write manifest | The Distribution Builder writes a manifest with the distribution's name, version, output location and its components grouped by component type | `test/distributions/example/manifest.yaml` | [UC-001](../use_cases/UC-001-build-custom-distribution.md) | `TestValidManifest`, `TestCmdEntry` (`builder/internal/manifest`) |
 | 2 | Run Builder | The Distribution Builder runs the Builder on the manifest, which validates it and reports every faulty entry with its position | `relay-builder --manifest test/distributions/example/manifest.yaml` | [UC-001](../use_cases/UC-001-build-custom-distribution.md) | `TestCLIValidateOnly`, `TestReleaseFlagsReachTheBuild` (`builder/cmd/relay-builder`); `TestManifestValidation`, `TestEveryProblemIsReportedWithItsPosition` (`builder/internal/manifest`) |
-| 3 | Generate source | The Builder generates the entry point and the module definition, the same on every run | output location `./build` | [UC-001](../use_cases/UC-001-build-custom-distribution.md) | `TestGoldenFiles`, `TestReproducibleSource`, `TestPinnedRuntimeAndEveryModuleRequiredOnce` (`builder/internal/generate`); `check-flagd-full-generated` (`builder-e2e` and `integration-test` jobs) |
+| 3 | Generate source | The Builder generates the entry point and the module definition, the same on every run | output location `./build` | [UC-001](../use_cases/UC-001-build-custom-distribution.md) | `TestGoldenFiles`, `TestReproducibleSource`, `TestPinnedRuntimeAndEveryModuleRequiredOnce` (`builder/internal/generate`); `check-flagd-full-generated` (`lint` job, through `make lint`) |
 | 4 | Resolve modules | The Go Toolchain resolves the component modules, and the Builder checks each resolved at its declared version | - | [UC-001](../use_cases/UC-001-build-custom-distribution.md) | `TestUnresolvableModule`, `TestResolvedVersionDiffers`, `TestReplaceSkipsVersionCheck` (`builder/internal/gotool`); `TestManifestMissingAReplaceIsReported` (`test/distributions`) |
 | 5 | Check needs and schemes | The Builder checks that every need of a selected component is met and that every scheme has one sync provider | - | [UC-001](../use_cases/UC-001-build-custom-distribution.md) | `TestUnmetNeeds`, `TestSchemeClaimedTwice` (`builder/internal/needs`); `TestUnmetNeedStopsBeforeCompiling` (`builder/internal/build`) |
 | 6 | Compile distribution | The Builder compiles one binary stamped with name, version, source revision and build date, and reports where the binary and the source are | `--dist-version v9.9.9 --commit abc1234 --date 2026-01-02T03:04:05Z` | [UC-001](../use_cases/UC-001-build-custom-distribution.md) | `TestFullBuildStampsTheBinary`, `TestSkipCompileLeavesTheSource` (`builder/internal/build`); `TestBuildExampleDistribution`, `TestOnlySelectedComponents` (`test/distributions`) |
@@ -35,7 +35,7 @@
 | 11 | Publish image | The Distribution Builder publishes the image to the Container Registry, which confirms it under its tag | `relay-image-test/example:standard` | [UC-002](../use_cases/UC-002-package-distribution-as-image.md) | gap |
 | 12 | Run image | The image starts the distribution as user `65532:65532` with no shell, with the same components as the binary | - | [UC-002](../use_cases/UC-002-package-distribution-as-image.md) | `TestReferenceImageRuns`, `TestImageSameComponentsAsBinary` (`test/image`) |
 
-The `builder/...` and `test/distributions` tests run in the `test` job on every pull request. The `test/image` tests run in the `upgrade-test` job (`make image-test`) when a change touches a Dockerfile, `distributions/`, `builder/` or the build, and on every `FULL_CI` or manual run.
+The `builder/...` and `test/distributions` tests run in the `test` job on every pull request. The `test/image` tests run in the `image-test` job (`make image-test`) when a change touches the reference Dockerfile `builder/reference/`, `test/image/`, a Dockerfile or the build (the `reference` flag of the `changes` job), and on every `FULL_CI`, scheduled or manual run.
 
 ## Validation
 
