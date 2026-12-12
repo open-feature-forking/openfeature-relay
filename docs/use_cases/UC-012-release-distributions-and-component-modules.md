@@ -173,9 +173,9 @@ This use case is `Implemented` as a dry run, and not `Tested`: [TC-007](../test_
 
 | Gap | Owner |
 |-----|-------|
-| flagd-minimal-otel, flagd-cloud, flagd-kubernetes and flagd-sync: the rest of the archive matrix and the images (steps 7-9) | after the incubator |
-| flagd-full: the provenance and SBOM attestations and its rendered published manifest (steps 8-9, BR-004, BR-009) | after the incubator |
-| Wiring the standard distributions into the release workflow, creating tags and pushing images (steps 5, 8, 9, 10, A3, A5, A6, BR-008 in the workflow) | after the incubator |
-| Registering component modules with release-please, and the release pull request: proposed versions, changelogs, wrong-version corrections (steps 1-4, A1, BR-002, BR-010, BR-011) | after the incubator |
-| Building against real released component versions (steps 6-7, BR-004, BR-005, A2); the dry run renders manifests at the placeholder `v0.0.0-dryrun` and builds from the tree. `test/release` builds a manifest with no replaces against a `file://` proxy of the tree at `v0.0.1-test`, which leaves only real tags | after the incubator |
-| Signing images with cosign (BR-009); provenance and software bill of materials attestations are checked | after the incubator |
+| flagd-minimal-otel, flagd-cloud, flagd-kubernetes and flagd-sync: the rest of the archive matrix and the images (steps 7-9) | after the incubator ([#352](https://github.com/open-feature-forking/openfeature-relay/issues/352)) |
+| flagd-full: the provenance and SBOM attestations and its rendered published manifest (steps 8-9, BR-004, BR-009) | after the incubator ([#352](https://github.com/open-feature-forking/openfeature-relay/issues/352)) |
+| Wiring the standard distributions into the release workflow, creating tags and pushing images (steps 5, 8, 9, 10, A3, A5, A6, BR-008 in the workflow) | after the incubator ([#352](https://github.com/open-feature-forking/openfeature-relay/issues/352)) |
+| Registering component modules with release-please, and the release pull request: proposed versions, changelogs, wrong-version corrections (steps 1-4, A1, BR-002, BR-010, BR-011) | after the incubator ([#352](https://github.com/open-feature-forking/openfeature-relay/issues/352)) |
+| Building against real released component versions (steps 6-7, BR-004, BR-005, A2); the dry run renders manifests at the placeholder `v0.0.0-dryrun` and builds from the tree. `test/release` builds a manifest with no replaces against a `file://` proxy of the tree at `v0.0.1-test`, which leaves only real tags | after the incubator ([#352](https://github.com/open-feature-forking/openfeature-relay/issues/352)) |
+| Signing images with cosign (BR-009); provenance and software bill of materials attestations are checked | after the incubator ([#352](https://github.com/open-feature-forking/openfeature-relay/issues/352)) |

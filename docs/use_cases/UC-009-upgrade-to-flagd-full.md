@@ -141,5 +141,5 @@ This use case is `Tested`: flagd-full is the committed output of the Builder, it
 |-----|--------------|
 | Publishing the release: tagging, pushing the images and archives, signing and the SBOM attestations (the release build steps and their dry run exist) | UC-012 |
 | `go install github.com/open-feature/flagd/flagd@<version>`, which needs published component modules without `replace` directives (a known break since UC-014, listed in the migration notes) | UC-012 |
-| flagd-proxy words the error for a source file that does not exist differently, because it syncs through this repository's file sync provider (a known break since UC-017, listed in the migration notes) | UC-017 |
+| flagd-proxy words the error for a source file that does not exist differently, because it syncs through this repository's file sync provider (a known break since UC-017, listed in the migration notes) | accepted; owner UC-017 |
 | Readiness that fails past a configured staleness limit on a built flagd-full: BR-008 holds, because no limit applies unless the Operator sets one, and the limit is tested on the runtime (`TestReadinessLostWhenStale`, `TestReadinessWithoutStaleAfterIgnoresContact`). FR-052 stays `In Progress` while UC-016 (Deferred) lists it | UC-019 |

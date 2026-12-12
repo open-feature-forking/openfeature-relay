@@ -3,7 +3,8 @@
 
 - a use case says "This use case is `X`" with an X that is not the first word of its **Status:** line;
 - a page under the docs directory says "FR-027 stays `X`" (also NFR and C ids, "remains") and X is not the Status of
-  that requirement in requirements.md.
+  that requirement in requirements.md. Only these two forms are checked, with the status in backticks; other
+  phrasings ("is `X`", an unquoted status) are not.
 
 Usage: check-status-sentence.py [docs-dir]   (default: docs)
 spec_lint.py is vendored unmodified, so this check lives beside it.
@@ -14,7 +15,7 @@ import sys
 
 STATUS = re.compile(r"^\*\*Status:\*\*\s*(\S+)", re.MULTILINE)
 SENTENCE = re.compile(r"This use case is `([^`]+)`")
-STAYS = re.compile(r"\b((?:N?FR|C)-\d+) (?:stays|remains) `([^`]+)`")
+STAYS = re.compile(r"\b((?:N?FR|C)-\d+) (stays|remains) `([^`]+)`")
 ROW = re.compile(r"^\|\s*((?:N?FR|C)-\d+)\s*\|.*\|\s*([^|]+?)\s*\|\s*$")
 
 
@@ -31,9 +32,9 @@ def requirement_statuses(text):
 def stays_problems(path, text, statuses):
     out = []
     for number, line in enumerate(text.splitlines(), 1):
-        for ident, said in STAYS.findall(line):
+        for ident, verb, said in STAYS.findall(line):
             if ident in statuses and said != statuses[ident]:
-                out.append(f"{path}:{number}: says {ident} stays `{said}`, but its Status in requirements.md is {statuses[ident]}")
+                out.append(f"{path}:{number}: says {ident} {verb} `{said}`, but its Status in requirements.md is {statuses[ident]}")
     return out
 
 

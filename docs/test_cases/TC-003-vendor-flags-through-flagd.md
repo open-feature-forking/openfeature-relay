@@ -52,7 +52,7 @@ All tests above run in the `test` job (`make test`) on every pull request.
 
 | Step | Gap |
 |------|-----|
-| 5 | The simulation in `test/release` covers the evaluator and configuration format modules, not the engine module, and pushes no real tag. |
+| 5 | The simulation in `test/release` covers the evaluator and configuration format modules, not the engine module, and pushes no real tag ([#352](https://github.com/open-feature-forking/openfeature-relay/issues/352)). |
 | 7 | The distribution test runs one environment with its key from an environment variable; several environments and a key from a file are tested at component level only (#94). |
 | 9 | `distributions/flagsmith/manifest.yaml` lists no middleware, so the credential-to-environment binding is not exercised in the vendor distribution (#94). |
 | 11 | No test changes a Flagsmith environment document on a running vendor distribution; the event stream announcement is tested with a stub configuration format (#94). |

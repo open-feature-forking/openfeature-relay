@@ -12,6 +12,7 @@ What runs by default is flagd-full, which is flagd built from this repository by
 
 Steps 1 to 16 of the proof of concept are done; step 12's release runs as a dry run.
 A use case counts as done when its **Status** line reads `Implemented`, or `Tested` once a test case under `docs/test_cases/` covers it.
+A use case is `Tested` when a test case covers its main success scenario: every step the relay owns names an automated test there, and every remaining gap is a step that belongs to someone else (the Container Registry, a provider) or to a later use case, and says so with its owner. A use case with a main-scenario step of the relay's own that no test covers, or with a gap that names no owner, stays `Implemented`, and its gap section says which.
 A test case is `Draft` while it is written, and `Implemented` once every step of its flow names an automated test that exists and runs in CI, with the steps that are not covered listed under Gaps. A test case whose covering job is red stays `Draft`.
 
 - **Evaluator without telemetry, with a boundary**: the evaluator no longer imports OpenTelemetry, and `depguard` rules and a CI check keep OpenTelemetry, gRPC, ConnectRPC, Kubernetes and cloud SDKs out of its dependencies (FR-040, NFR-005).
@@ -57,8 +58,8 @@ A newer push to a pull request cancels its running build.
 | allocs/op of the tested commit against the newest commit at least 24 hours older, over three runs; ns/op is not compared | `benchmark`, nightly on `main` or a manual run, not on pull requests | NFR-001 |
 | the pinned flagd release and flagd-full side by side | `upgrade-test`, on a pull request that changes a Dockerfile, `distributions/`, `builder/`, `flagd/`, `test/upgrade/` or the build; nightly, with `FULL_CI` and on a manual run | FR-009, NFR-007 |
 | the reference Dockerfile's images, as OCI layouts and loaded locally | `image-test`, on a pull request that changes `builder/reference/`, `test/image/`, a Dockerfile or the build; nightly, with `FULL_CI` and on a manual run | NFR-009 |
-| the release's build steps without publishing | `release-dry-run` on a push to `main`, with `FULL_CI` or a manual run; a reduced set on a pull request labelled `release-check` (`release-check.yaml`) | FR-030, FR-031 |
-| the local Docker build and its Trivy vulnerability scan | `docker-local` on a push to `main` and on a pull request that changes `go.mod`, `go.sum` or a Dockerfile | NFR-009 |
+| the release's build steps without publishing | `release-dry-run`, nightly, with `FULL_CI` or on a manual run, not on a push; a reduced set on a pull request labelled `release-check` (`release-check.yaml`) | FR-030, FR-031 |
+| the local Docker build and its Trivy vulnerability scan | `docker-local` on a pull request or push that changes `go.mod`, `go.sum`, a Dockerfile or `build.yaml`; nightly, with `FULL_CI` and on a manual run | NFR-009 |
 | 60 s of concurrent OFREP, RPC and flag sync clients against a race build of flagd-minimal while its flags change | `load-smoke`, every build | NFR-017 |
 | the same for 10 min with more clients | `load-test`, with `FULL_CI` or a manual run | NFR-017 |
 

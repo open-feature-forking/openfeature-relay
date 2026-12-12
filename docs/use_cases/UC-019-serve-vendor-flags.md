@@ -8,7 +8,7 @@
 **Secondary Actors:** Vendor Flag Service  
 **Goal:** Replace a vendor's edge proxy, such as the Flagsmith Edge Proxy or the GO Feature Flag relay proxy, for the deployment's OpenFeature clients with a vendor distribution that reads the vendor's flag configurations for one or several environments and evaluates them with the vendor's evaluator behind OFREP, so that these clients get the same results from flagd.  
 **Trigger:** Operator decides to replace the vendor's edge proxy of a deployment with flagd  
-**Status:** Tested  
+**Status:** Implemented  
 
 **Requirements:** [FR-027, FR-014, FR-019, FR-017, FR-018, FR-022, FR-028, FR-029, FR-035, FR-046, FR-047, FR-048, FR-052](../requirements.md)
 
@@ -178,7 +178,7 @@ A vendor distribution replaces the edge proxy for OpenFeature clients that evalu
 
 ## Delivered by Later Use Cases
 
-This use case is `Tested`, by [TC-003](../test_cases/TC-003-vendor-flags-through-flagd.md) (steps 7, 9, 10 and 11; its other gaps are listed there), as a small validation that the relay serves a vendor's flags: the Flagsmith distribution (`distributions/flagsmith`) fetches the environment document of an environment with its key from an environment variable, keeps it as the Flagsmith configuration format's document, resolves it with Flagsmith's own Go engine and serves it through OFREP, as an end-to-end test shows for an environment and for an identity against Flagsmith's engine. It is not a feature-complete replacement of the Flagsmith Edge Proxy. These parts are accepted gaps of this use case:
+This use case is `Implemented`, not `Tested`: [TC-003](../test_cases/TC-003-vendor-flags-through-flagd.md) covers the evaluation (step 10) and the start (step 7, for one environment), but the relay-owned steps 9, 11 and 12 (the credential binding, a changed document on a running distribution, the comparison with the edge proxy) are its gaps (#94), as a small validation that the relay serves a vendor's flags: the Flagsmith distribution (`distributions/flagsmith`) fetches the environment document of an environment with its key from an environment variable, keeps it as the Flagsmith configuration format's document, resolves it with Flagsmith's own Go engine and serves it through OFREP, as an end-to-end test shows for an environment and for an identity against Flagsmith's engine. It is not a feature-complete replacement of the Flagsmith Edge Proxy. These parts are accepted gaps of this use case:
 
 - The credential middleware in the vendor distribution (main steps 7 and 9, BR-003, BR-004 for client keys, A6, and the part of A7 that hides a flag from the kind of credential): FR-047 is implemented by the middleware module (`contrib/flagsmith/middleware`, UC-005), but this distribution does not list it. The operator settings for middleware have landed (UC-021, BR-008: the `middleware` key of the configuration file activates a middleware that a distribution lists), so what is missing is the distribution's manifest listing the middleware, its configuration, and an end-to-end test of it in the built distribution: #94. Until then the distribution lists none and a request picks its environment with the `Flagd-Selector` header, so run it only behind something that authenticates its clients.
 - The comparison with the Flagsmith Edge Proxy (main step 13, A8, BR-005's Edge Proxy half): a recorded oracle and a live differential against the Edge Proxy image: #94.
@@ -189,7 +189,7 @@ This use case is `Tested`, by [TC-003](../test_cases/TC-003-vendor-flags-through
     - A1 (a scheme not in the distribution), A2 (a refused key, by `TestRefusedBeforeFirstDeliveryEndsProvider`, `TestRefusedAfterDeliveryKeepsServing` and `TestRuntimeExitsOnRefusedSource`), A4 (a rejected flag configuration, by the configuration format contract), A7 (a flag that is missing, disabled or of another type, by the evaluator's tests) and A9 (a configuration format not in the distribution).
 - TC-003 chains UC-018, UC-007, UC-008 and this use case; the steps through UC-001, UC-003 and UC-005 in the built distribution are TC-003's gaps: #94.
 - Flagsmith's own service endpoint for SDKs in local evaluation, and the Edge Proxy's configuration and health endpoints (A5, BR-010): #94.
-- GO Feature Flag (the second vendor named in the goal and in the preconditions): a later slice; FR-027 is `Verified` with Flagsmith, and the gap is tracked here.
+- GO Feature Flag (the second vendor named in the goal and in the preconditions): a later slice; FR-027 is `Implemented` with Flagsmith, and the gap is tracked here.
 - The command line of the Edge Proxy (`environment_key_pairs`, `api_poll_frequency_seconds`): a `cmd:` module that reads it (the distribution has flagd's command line): #94.
 - BR-009 (the Flagsmith components are owned by the vendor): `contrib/flagsmith/*` lives in this repository and stands in for modules the vendor owns during the proof of concept; moving them is the repository layout of #111.
 - Hiding the features that only a server-side key may see (BR-004): the environment document has no marker for them.

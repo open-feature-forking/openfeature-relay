@@ -16,7 +16,7 @@
 
 - The images `testbed-relay:grpc-sync` (`distributions/flagd-testbed/Dockerfile`) and `flagd-full:grpc-sync` (`flagd/build.Dockerfile`) are built by `make testbed-grpc-sync`.
 - The Envoy image and the configuration `envoyPermissionDenied` of `test/testbed/grpcsync_test.go` provide the refusing upstream on port 9212.
-- Docker is available (`testbed-grpc-sync` job). Podman works too (`CONTAINER_ENGINE=podman`): where the engine's default network gives containers no address (rootless podman with pasta), each test creates a network of its own so that flagd-full reaches the testbed by its address. `TESTBED_REQUIRE_DIRECT=1`, set in the job, makes a container the host cannot reach a failure instead of a fallback to published ports.
+- Docker is available (`testbed-grpc-sync` job). Podman works too (`CONTAINER_ENGINE=podman`): with any engine but docker, each test creates a network of its own, so that flagd-full reaches the testbed by its address. `TESTBED_REQUIRE_DIRECT=1`, set in the job, makes a container the host cannot reach a failure instead of a fallback to published ports.
 
 ## Flow
 

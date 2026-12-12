@@ -190,10 +190,10 @@ Every pull request that changes more than documentation runs the 60-second concu
 
 ## Delivered by Later Use Cases
 
-This use case is `Tested` (TC-007): the build of every standard distribution from its manifest; the dependency boundaries of NFR-004 and NFR-005; the Test Harness suites against the flagd-full image with a pinned tag selection; the verdict of flagd-sync against flagd-full for the set of flag configurations; and the allocs/op comparison with the pull request's base commit, with time deviations beyond 5% reported. The checks are listed in [Status and roadmap](../relay/status.md). These parts are accepted gaps of this use case:
+This use case is `Tested` (TC-007): the build of every standard distribution from its manifest; the dependency boundaries of NFR-004 and NFR-005; the Test Harness suites against the flagd-full image with a pinned tag selection; the verdict of flagd-sync against flagd-full for the set of flag configurations; and the nightly allocs/op comparison with the newest commit at least 24 hours older (NFR-001). The checks are listed in [Status and roadmap](../relay/status.md). These parts are accepted gaps of this use case:
 
 | Gap | Delivered by |
 |-----|--------------|
 | Precondition, "required for merging": branch protection is a repository setting the project lead makes; no workflow enforces it | the project lead, after the proof of concept |
-| BR-005, NFR-001: the allocs/op of the evaluator benchmarks against the upstream commit the work branched from. Every benchmark's package path moved, so `compare-allocs.py` finds no common benchmark without a mapping of old paths to new ones | after the incubator |
+| BR-005, NFR-001: the allocs/op of the evaluator benchmarks against the upstream commit the work branched from. Every benchmark's package path moved, so `compare-allocs.py` finds no common benchmark without a mapping of old paths to new ones | after the incubator ([#352](https://github.com/open-feature-forking/openfeature-relay/issues/352)) |
 | A6: a setup failure of the Test Harness or the flagd-full image fails the integration test with `failed to build flagd image` before any scenario; no test pins it | the project lead, after the proof of concept |

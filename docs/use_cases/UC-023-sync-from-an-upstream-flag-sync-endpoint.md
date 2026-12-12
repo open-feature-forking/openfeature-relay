@@ -53,7 +53,7 @@
 **Trigger:** The upstream refuses connections or ends the stream (step 3)
 **Flow:**
 
-1. System retries on the schedule BR-003 sets when the source has a `retryBackoff` key, and on the schedule it always had otherwise ([the settings](../relay/grpc-source.md)), and the source keeps its last accepted flags meanwhile.
+1. System retries on the schedule BR-003 sets when the source sets `retryBackoffMs` or `retryBackoffMaxMs`, and on the schedule it always had otherwise ([the settings](../relay/grpc-source.md)), and the source keeps its last accepted flags meanwhile.
 2. The upstream returns, and the use case continues at step 3.
 
 ### A4: Source Without a `grpc` Object

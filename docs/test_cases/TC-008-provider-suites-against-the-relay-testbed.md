@@ -18,6 +18,7 @@
 - The relay testbed image is `flagd-testbed:local`, built from `distributions/flagd-testbed/Dockerfile` by `make testbed-relay-image`; run 48970972151 used `flagd-testbed:layout` instead, which `.github/scripts/image-testbed.sh` loads from the registry's `flagd-testbed:main` and CI passes as `TESTBED_RELAY_IMAGE`.
 - Docker (or podman, with `CONTAINER_ENGINE=podman`) is available (`testbed` job).
 - The contract dials each container by its address. Where the host cannot reach one (rootless podman with pasta), the test falls back to the ports the container publishes on `127.0.0.1`; `TESTBED_REQUIRE_DIRECT=1` turns that fallback into a failure, and the `testbed`, `testbed-grpc-sync` and `testbed-v4-contract` jobs set it so that CI keeps testing the direct path.
+  `testbed-control`, the one job of these that runs on pull requests, does not set it, so a pull request run can fall back to the published ports without failing.
 
 ## Flow
 
@@ -39,7 +40,7 @@
 The `testbed/*` modules run in the `test` job (`make test`, through `test-contrib`) on every pull request. On a pull request that touches the testbed's own inputs (`testbed/`, `test/testbed/`, `distributions/flagd-testbed/`, `test-harness`, the `Makefile` or `build.yaml`), the `testbed-control` job runs `make testbed-contract-both`. `make testbed-contract-both` and `make testbed-suites` run in the `testbed` job, which runs only with `FULL_CI`, on the nightly schedule or from a manual run.
 
 `make testbed-contract-v4` runs in the non-required job `testbed-v4-contract`, with `FULL_CI`, on the nightly schedule or from a manual run: the contract against the flagd-testbed 4.x beta image.
-The 4.x launchpad keeps the change of a `/change` on a `/start` after `/stop`, of another configuration or during a pending `/restart`; the relay testbed serves the baseline.
+Where the 4.x launchpad differs from the relay testbed is listed in [UC-022 BR-001](../use_cases/UC-022-run-provider-test-suites-against-the-testbed.md).
 
 ## Validation
 
@@ -57,4 +58,4 @@ The 4.x launchpad keeps the change of a `/change` on a `/start` after `/stop`, o
 | Step | Gap |
 |------|-----|
 | 8 | The RPC provider's reconnect, event and grace scenarios run only in the `testbed-rpc-outages` job, with `FULL_CI`, on the nightly schedule or from a manual run; the `testbed` job excludes them from `TestRPC`. |
-| 9 | Only the Go provider's suites compare the two images in CI. The Java provider's TCK and legacy e2e suites compare them by hand with `test/testbed/java-dropin.sh` (#307). |
+| 9 | Only the Go provider's suites compare the two images in CI. The Java provider's TCK and legacy e2e suites compare them by hand with `test/testbed/java-dropin.sh` ([#353](https://github.com/open-feature-forking/openfeature-relay/issues/353); #307 is closed). |
