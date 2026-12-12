@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,6 +43,16 @@ func rewriteCombined(s coresync.SourceConfig) coresync.SourceConfig {
 	return s
 }
 
+// selectorName is the selector file a file source reads, such as "selector-flags.json" for
+// "rawflags/selector-flags.json", or "" for any other source.
+func selectorName(s coresync.SourceConfig) string {
+	name := filepath.Base(s.URI)
+	if s.Provider != "file" || !strings.HasPrefix(name, "selector-") || filepath.Ext(name) != ".json" {
+		return ""
+	}
+	return name
+}
+
 // target drives a flagd runtime for the control server. The server calls it from one goroutine at a time.
 type target struct {
 	configs string
@@ -57,17 +68,26 @@ type target struct {
 	log        *logger.Logger
 	// document returns the combined flag document and its version.
 	document func() ([]byte, string)
+	// selector returns the selector file with the name and its version, if the server holds it.
+	selector func(name string) ([]byte, string, bool)
 
 	loads atomic.Uint64
 
 	mu      sync.Mutex
 	rt      *runtime.Runtime
 	current string
-	cancel  context.CancelFunc
-	done    chan error
+	// combined tells whether the runtime in use reads the combined flags (combinedSource); selectors are the URIs of
+	// its sources that read a selector file the server holds, by file name. The testbed source serves both.
+	combined  bool
+	selectors map[string][]string
+	cancel    context.CancelFunc
+	done      chan error
 }
 
-var _ control.Target = (*target)(nil)
+var (
+	_ control.Target         = (*target)(nil)
+	_ control.SelectorLoader = (*target)(nil)
+)
 
 func newTarget(configs, version string, src *source.Source, components distribution.Components, log *logger.Logger) *target {
 	components.Telemetry = telemetry.NoopFactory()
@@ -112,10 +132,13 @@ func (t *target) Start(ctx context.Context, config string) error {
 			return err
 		}
 	} else {
-		// The source still holds the last document it was given, which a /change may have replaced, so the document
-		// the server asks to start with goes in first, under a version of its own.
+		// The source still holds the last documents it was given, which a /change may have replaced, so the documents
+		// the server asks to start with go in first, under versions of their own.
 		document, version := t.document()
 		if err := t.source.Load(document, fmt.Sprintf("%s-%d", version, t.loads.Add(1))); err != nil {
+			return err
+		}
+		if err := t.loadSelectors(); err != nil {
 			return err
 		}
 		if err := rt.Reset(ctx); err != nil {
@@ -142,7 +165,22 @@ func (t *target) rebuild(ctx context.Context, config, path string) error {
 		}
 		return g.Listen(network, address)
 	}
-	cfg, components, err := runtimecmd.LoadConfig(path, listening, []runtimecmd.SourceRewrite{rewriteCombined})
+	combined, selectors := false, map[string][]string{}
+	rewrite := func(s coresync.SourceConfig) coresync.SourceConfig {
+		if name := selectorName(s); name != "" && t.selector != nil {
+			if _, _, ok := t.selector(name); ok {
+				selectors[name] = append(selectors[name], s.URI)
+				s.Provider = source.Provider
+				return s
+			}
+		}
+		s = rewriteCombined(s)
+		if s.Provider == source.Provider && s.URI == combinedFile {
+			combined = true
+		}
+		return s
+	}
+	cfg, components, err := runtimecmd.LoadConfig(path, listening, []runtimecmd.SourceRewrite{rewrite})
 	if err != nil {
 		return err
 	}
@@ -152,6 +190,12 @@ func (t *target) rebuild(ctx context.Context, config, path string) error {
 	}
 	document, version := t.document()
 	if err := t.source.Load(document, version); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	t.combined, t.selectors = combined, selectors
+	t.mu.Unlock()
+	if err := t.loadSelectors(); err != nil {
 		return err
 	}
 
@@ -196,6 +240,7 @@ func (t *target) stopRuntime(ctx context.Context) error {
 	t.mu.Lock()
 	cancel, done := t.cancel, t.done
 	t.rt, t.cancel, t.done, t.current = nil, nil, nil, ""
+	t.combined, t.selectors = false, nil
 	t.mu.Unlock()
 	if cancel == nil {
 		return nil
@@ -217,6 +262,7 @@ func (t *target) forget() {
 		t.cancel()
 	}
 	t.rt, t.cancel, t.done, t.current = nil, nil, nil, ""
+	t.combined, t.selectors = false, nil
 }
 
 // Stop closes the gate. The runtime keeps running behind it.
@@ -228,7 +274,7 @@ func (t *target) Stop(context.Context) error {
 // Load hands the runtime the combined document through the testbed source and waits until its store holds that version.
 func (t *target) Load(ctx context.Context, document []byte, version string) error {
 	t.mu.Lock()
-	rt := t.rt
+	rt, combined := t.rt, t.combined
 	t.mu.Unlock()
 	if rt == nil {
 		return control.ErrNoRuntime
@@ -239,7 +285,54 @@ func (t *target) Load(ctx context.Context, document []byte, version string) erro
 	if err := t.source.Load(document, version); err != nil {
 		return err
 	}
+	if !combined {
+		return nil // no source of the configuration reads the combined flags
+	}
 	return rt.WaitAccepted(ctx, combinedSource, version)
+}
+
+// LoadSelector hands the runtime a selector file through the testbed source and waits until its store holds that
+// version for every source that reads the file. A configuration that reads it from none returns at once.
+func (t *target) LoadSelector(ctx context.Context, name string, data []byte, version string) error {
+	t.mu.Lock()
+	rt, uris := t.rt, t.selectors[name]
+	t.mu.Unlock()
+	if rt == nil {
+		return control.ErrNoRuntime
+	}
+	version = fmt.Sprintf("%s-%d", version, t.loads.Add(1))
+	for _, uri := range uris {
+		if err := t.source.LoadURI(uri, data, version); err != nil {
+			return err
+		}
+	}
+	for _, uri := range uris {
+		if err := rt.WaitAccepted(ctx, uri, version); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// loadSelectors hands the testbed source the selector files the server holds, for the sources of the runtime in use
+// that read them, without waiting.
+func (t *target) loadSelectors() error {
+	t.mu.Lock()
+	selectors := t.selectors
+	t.mu.Unlock()
+	for name, uris := range selectors {
+		data, version, ok := t.selector(name)
+		if !ok {
+			continue
+		}
+		version = fmt.Sprintf("%s-%d", version, t.loads.Add(1))
+		for _, uri := range uris {
+			if err := t.source.LoadURI(uri, data, version); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Ready reports whether a runtime is running and ready.

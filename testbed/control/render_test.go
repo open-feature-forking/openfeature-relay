@@ -20,8 +20,8 @@ func golden(t *testing.T, name string) []byte {
 	return data
 }
 
-// TestRenderMatchesLaunchpad pins Q25 and BR-009: the rendered file is byte-identical to what the launchpad of
-// flagd-testbed v3.11.0 writes for the same flag files, at start and after one and two /change calls. The goldens were
+// TestRenderMatchesLaunchpad pins Q25 and BR-009: the rendered file is byte-identical to what the pinned launchpad
+// writes for the same flag files, at start and after one and two /change calls. The goldens were
 // recorded by running the launchpad's own CombineJSONFiles and ToggleChangingFlag on testdata/rawflags, which holds the
 // flag files of the testbed.
 func TestRenderMatchesLaunchpad(t *testing.T) {

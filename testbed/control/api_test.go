@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The texts and status codes of the launchpad of flagd-testbed v3.11.0, with the trailing newline of json.Encoder.
+// The texts and status codes of the pinned launchpad, with the trailing newline of json.Encoder.
 func TestAPITexts(t *testing.T) {
 	ts := newTestServer(t, &fakeTarget{}, nil)
 

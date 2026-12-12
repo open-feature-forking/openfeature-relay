@@ -47,6 +47,14 @@ type Target interface {
 	Ready() bool
 }
 
+// SelectorLoader is a Target that also serves the selector files the server holds (Server.Selector) to its sources.
+// The server calls LoadSelector when it changes one: after a /change, and when /start restores the baseline in place.
+// It has Load's contract, for the one file: it returns once the target holds that version, or at once when no source
+// of the configuration in use reads the file. A target without it reads the selector files itself.
+type SelectorLoader interface {
+	LoadSelector(ctx context.Context, name string, data []byte, version string) error
+}
+
 var (
 	// ErrUnknownConfiguration is what Start returns, wrapped, for a configuration the target does not have. The server
 	// answers it at once, naming the configuration, and leaves the last good configuration remembered.
