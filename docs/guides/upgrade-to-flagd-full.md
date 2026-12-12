@@ -140,6 +140,12 @@ Before, flagd exited.
 A `file:` source delivers a configuration only when its content changed.
 The file metrics count an empty file's `{}` and skip unchanged content.
 
+#### An empty blob object is skipped with a warning
+
+An empty `gs://`, `azblob://` or `s3://` object, or one that holds only whitespace or a byte order mark, delivers nothing and keeps the flags, as an empty `http` body does.
+Released flagd delivered the empty text, which the evaluator rejected with an error, and kept the flags.
+Now flagd logs a warning once for the object and records no received-configuration metric and no `flagSync` error span for it.
+
 #### Every fetch has a default deadline
 
 Every fetch of a `file:`, `http://`, `https://` or blob source has a deadline of the larger of the polling interval and 30 seconds.

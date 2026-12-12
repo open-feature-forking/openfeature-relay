@@ -334,7 +334,7 @@ func TestEmptyObjectKeepsTheFlags(t *testing.T) {
 		return f.(*Fetcher), logs
 	}
 
-	for name, empty := range map[string]string{"zero bytes": "", "whitespace only": " \n\t\r\n"} {
+	for name, empty := range map[string]string{"zero bytes": "", "whitespace only": " \n\t\r\n", "a byte order mark only": "\uFEFF\n"} {
 		t.Run(name+" after a configuration is unchanged and warns once", func(t *testing.T) {
 			store := &fakeStore{}
 			store.set("etag-1", flagsA)

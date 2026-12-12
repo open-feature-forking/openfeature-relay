@@ -144,7 +144,7 @@ An extension is referenced in a manifest by Go module path and version in the sa
 
 ### BR-012: Sources That Disappear
 
-A deleted file is an empty flag configuration: the sync provider delivers `{}`, which removes the flags of its source. A deleted FeatureFlag resource delivers nothing, and the flags last accepted from it stay in force. A file that exists but cannot be read, and content that cannot be decoded, deliver nothing and keep the last accepted flags.
+A deleted file is an empty flag configuration: the sync provider delivers `{}`. flagd's configuration format rejects `{}` and keeps the flags of the source (only `{"flags":{}}` removes them), so the flags last accepted stay in force and the runtime logs an error; a format that reads `{}` as a document without flags removes them. A deleted FeatureFlag resource delivers nothing, and the flags last accepted from it stay in force. A file that exists but cannot be read, and content that cannot be decoded, deliver nothing and keep the last accepted flags.
 
 ## Delivered by Later Use Cases
 
