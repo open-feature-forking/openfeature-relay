@@ -79,6 +79,12 @@ var undescribed = []difference{
 	{path: "/reset", status: 500, launchpad: false, relay: true, why: "the description has no failure of /reset"},
 }
 
+// launchpadGET lists the paths on which the relay testbed also answers GET, which the description does not have: the
+// released Go test harness (go-sdk-contrib tests/flagd testframework, still at GET on its main) calls them that way.
+// Interim, pending the maintainer's decision (#337); acceptLaunchpadGET in testbed/control/server.go is the one switch.
+// A GET on these paths is answered as a POST and not validated against the description; every other method is 405.
+var launchpadGET = map[string]bool{"/start": true, "/stop": true, "/restart": true, "/change": true}
+
 func (d difference) key() string { return d.path + " " + http.StatusText(d.status) }
 
 // conformance validates exchanges against the description.
@@ -154,6 +160,9 @@ func (c *conformance) verdict(method, rawPath string, got reply) (problem, note 
 	if err != nil {
 		if c.doc.Paths.Find(u.Path) == nil {
 			return fmt.Sprintf("%s %s: the description does not have this path", method, rawPath), ""
+		}
+		if c.methods && method == http.MethodGet && launchpadGET[u.Path] {
+			return "", "the listed exception: GET " + u.Path + " is answered as a POST"
 		}
 		if c.methods && got.code != http.StatusMethodNotAllowed {
 			return fmt.Sprintf("%s %s: the description does not have this method, and the answer is %d, not 405", method, rawPath, got.code), ""
@@ -245,7 +254,7 @@ func TestDescriptionIsCompleteForTheServers(t *testing.T) {
 		isRelay   bool
 		optionals bool // the server serves every OPTIONAL operation
 	}{
-		{"relay testbed", sourceStatuses(t, `mux\.HandleFunc\("(?:[A-Z]+ )?([^"]+)", s\.(\w+)\)`, relaySource), true, true},
+		{"relay testbed", sourceStatuses(t, `mux\.Handle(?:Func)?\("(?:[A-Z]+ )?([^"]+)", (?:launchpadMethods\(http\.HandlerFunc\()?s\.(\w+)`, relaySource), true, true},
 		{"launchpad", sourceStatuses(t, `http\.HandleFunc\("([^"]+)", handlers\.(\w+)\)`, launchpadMain, launchpadHandlers), false, false},
 	} {
 		t.Run(server.name, func(t *testing.T) {
@@ -391,8 +400,8 @@ func TestRelayControlAPIConformsOnAFakeTarget(t *testing.T) {
 	calls = target.starts()
 
 	// a method the description does not have is 405 with an Allow header, and does nothing
-	for path, allow := range map[string]string{"/start": "POST", "/stop": "POST", "/restart": "POST", "/change": "POST", "/reset": "POST", "/healthz": "GET, HEAD"} {
-		for _, other := range []string{http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodPost} {
+	for path, allow := range map[string]string{"/start": "GET, POST", "/stop": "GET, POST", "/restart": "GET, POST", "/change": "GET, POST", "/reset": "POST", "/healthz": "GET, HEAD"} {
+		for _, other := range []string{http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodPost, http.MethodHead, http.MethodOptions} {
 			if strings.Contains(allow, other) {
 				continue
 			}
@@ -407,11 +416,19 @@ func TestRelayControlAPIConformsOnAFakeTarget(t *testing.T) {
 		}
 	}
 	require.Equal(t, calls, target.starts(), "a refused method starts nothing")
+
+	// the one exception: the released Go test harness calls the four launchpad paths with GET
+	for _, path := range []string{"/start?config=default", "/stop", "/start", "/restart?seconds=0", "/change"} {
+		require.Equal(t, 200, call(http.MethodGet, path).code, "GET "+path)
+	}
+	require.Equal(t, 405, call(http.MethodGet, "/reset").code, "/reset follows the description strictly")
+	require.Equal(t, 400, call(http.MethodGet, "/start?config=nope").code)
 	health := call(http.MethodGet, "/healthz")
 	require.Equal(t, `{"status":"ok"}`+"\n", health.body)
 
 	// the failures
-	require.Equal(t, 200, call(http.MethodPost, "/change").code) // a change to reset
+	require.Equal(t, 200, call(http.MethodPost, "/reset").code) // the baseline, so that one change is a change to reset
+	require.Equal(t, 200, call(http.MethodPost, "/change").code)
 	target.set(func() { target.loadErr = io.ErrUnexpectedEOF })
 	require.Equal(t, 500, call(http.MethodPost, "/reset").code)
 	require.Equal(t, 500, call(http.MethodPost, "/change").code)
@@ -449,6 +466,8 @@ func TestConformanceFlagsAnAnswerTheDescriptionLacks(t *testing.T) {
 		{"a listed difference with the wrong shape", http.MethodPost, "/stop", reply{500, "application/json", `{"oops":1}`}, false},
 		{"a text difference as json", http.MethodPost, "/change", reply{500, "application/json", `{"status":"error","message":"x"}`}, false},
 		{"a text difference", http.MethodPost, "/change", reply{500, "text/plain; charset=utf-8", "Failed to toggle changing flag: x\n"}, true},
+		{"GET on a launchpad path is the listed exception", http.MethodGet, "/stop", reply{200, "application/json", `{}`}, true},
+		{"GET on /reset is not", http.MethodGet, "/reset", reply{200, "application/json", `{}`}, false},
 		{"a method of its own answered 405", http.MethodPut, "/stop", reply{405, "text/plain; charset=utf-8", "Method Not Allowed\n"}, true},
 		{"an unknown configuration answered 400", http.MethodPost, "/start?config=nope", reply{400, "application/json", `{"status":"error","message":"x"}`}, true},
 		{"an invalid request answered 200", http.MethodPost, "/restart?seconds=x", reply{200, "application/json", `{}`}, false},

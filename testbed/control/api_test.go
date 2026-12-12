@@ -40,30 +40,67 @@ func TestAPITexts(t *testing.T) {
 	}
 }
 
-// The description has POST, and GET for /healthz. Any other method is 405 with an Allow header, and does nothing.
+// The description has POST, and GET for /healthz. Any other method is 405 with an Allow header, and does nothing. The one
+// exception, acceptLaunchpadGET, lets /start, /stop, /restart and /change answer GET too; HEAD is not GET.
 func TestAPIAnswersTheMethodsOfTheDescription(t *testing.T) {
-	target := &fakeTarget{}
-	ts := newTestServer(t, target, nil)
-	started := target.count("start-end:default")
-	for path, allow := range map[string]string{"/start": "POST", "/stop": "POST", "/restart": "POST", "/change": "POST", "/reset": "POST", "/healthz": "GET, HEAD"} {
-		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
-			if strings.Contains(allow, method) {
-				continue
+	for _, launchpadGET := range []bool{true, false} {
+		t.Run(fmt.Sprintf("acceptLaunchpadGET=%v", launchpadGET), func(t *testing.T) {
+			saved := acceptLaunchpadGET
+			acceptLaunchpadGET = launchpadGET
+			t.Cleanup(func() { acceptLaunchpadGET = saved })
+			target := &fakeTarget{}
+			ts := newTestServer(t, target, nil)
+			started := target.count("start-end:default")
+			post := "POST"
+			if launchpadGET {
+				post = "GET, POST"
 			}
-			req, err := http.NewRequest(method, ts.http.URL+path, nil)
-			require.NoError(t, err)
-			resp, err := http.DefaultClient.Do(req)
-			require.NoError(t, err)
-			resp.Body.Close()
-			require.Equal(t, 405, resp.StatusCode, "%s %s", method, path)
-			require.Equal(t, allow, resp.Header.Get("Allow"), "%s %s", method, path)
-		}
+			for path, allow := range map[string]string{"/start": post, "/stop": post, "/restart": post, "/change": post, "/reset": "POST", "/healthz": "GET, HEAD"} {
+				for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodHead, http.MethodOptions} {
+					if strings.Contains(allow, method) {
+						continue
+					}
+					req, err := http.NewRequest(method, ts.http.URL+path, nil)
+					require.NoError(t, err)
+					resp, err := http.DefaultClient.Do(req)
+					require.NoError(t, err)
+					resp.Body.Close()
+					require.Equal(t, 405, resp.StatusCode, "%s %s", method, path)
+					require.Equal(t, allow, resp.Header.Get("Allow"), "%s %s", method, path)
+				}
+			}
+			require.Equal(t, started, target.count("start-end:default"), "a refused method starts nothing")
+			require.True(t, target.Ready(), "a refused method stops nothing")
+			code, _, body := ts.call(t, http.MethodPost, "/stop")
+			require.Equal(t, 200, code)
+			require.Contains(t, body, "flagd stopped successfully")
+			code, _, _ = ts.call(t, http.MethodGet, "/start")
+			if launchpadGET {
+				require.Equal(t, 200, code, "GET /start is the launchpad exception")
+			} else {
+				require.Equal(t, 405, code)
+			}
+		})
 	}
-	require.Equal(t, started, target.count("start-end:default"), "a refused method starts nothing")
-	require.True(t, target.Ready(), "a refused method stops nothing")
-	code, _, body := ts.call(t, http.MethodPost, "/stop")
-	require.Equal(t, 200, code)
-	require.Contains(t, body, "flagd stopped successfully")
+}
+
+// An unknown configuration is answered at once even while another call holds the lock.
+func TestUnknownConfigurationDoesNotWaitForTheLock(t *testing.T) {
+	ts := newTestServer(t, &fakeTarget{}, nil)
+	ts.mu.Lock() // a start or a delayed restart in progress
+	defer ts.mu.Unlock()
+
+	done := make(chan int, 1)
+	go func() {
+		code, _ := ts.send(t, "/start?config=nope")
+		done <- code
+	}()
+	select {
+	case code := <-done:
+		require.Equal(t, 400, code)
+	case <-time.After(time.Second):
+		t.Fatal("the answer waited for the lock")
+	}
 }
 
 func TestStopFailureIsReported(t *testing.T) {

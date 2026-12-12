@@ -77,10 +77,10 @@ func testUnknownPaths(t *testing.T) {
 	}
 	// the relay testbed answers a method the description does not have with 405 and an Allow header, and does nothing
 	for path, allow := range map[string]string{
-		"/start": "POST", "/stop": "POST", "/restart": "POST", "/change": "POST", "/reset": "POST", "/healthz": "GET, HEAD",
+		"/start": "GET, POST", "/stop": "GET, POST", "/restart": "GET, POST", "/change": "GET, POST", "/reset": "POST", "/healthz": "GET, HEAD",
 	} {
-		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodPost, http.MethodHead} {
-			if allow == "POST" && method == http.MethodPost || strings.Contains(allow, method) {
+		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodPost, http.MethodHead, http.MethodOptions} {
+			if strings.Contains(allow, method) {
 				continue
 			}
 			req, err := http.NewRequest(method, "http://"+b.addr(portControl)+path, nil)
@@ -92,6 +92,9 @@ func testUnknownPaths(t *testing.T) {
 			require.Equal(t, allow, resp.Header.Get("Allow"), "%s %s", method, path)
 		}
 	}
+	// the one exception, listed in openapi_test.go (launchpadGET): the released Go test harness uses GET
+	require.Equal(t, 200, b.call(http.MethodGet, "/stop").code)
+	require.Equal(t, 200, b.call(http.MethodGet, "/start").code)
 	b.waitReady(5 * time.Second)
 	b.requireNeverRefused(portEvaluation, time.Second) // a refused method stops nothing
 }
