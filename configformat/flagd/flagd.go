@@ -98,7 +98,7 @@ func (v *Validator) Validate(in configformat.Input) (Definition, error) {
 	}
 
 	// Transpose evaluators and unmarshal directly into the definition
-	transposedConfig, err := transposeEvaluators(in.Data)
+	transposedConfig, err := v.transposeEvaluators(in.Data)
 	if err != nil {
 		return definition, reject(in.Source, "$evaluators", fmt.Errorf("transposing evaluators: %w", err))
 	}
@@ -187,39 +187,155 @@ func defaultVariantFlag(definition Definition) string {
 	return ""
 }
 
-func transposeEvaluators(state string) (string, error) {
+// maxExpandedBytes bounds the size of a document after its `$ref`s are resolved. A reference expands to a
+// copy of its evaluator, so a chain of evaluators that each refer to the previous one twice doubles the
+// document at every level.
+const maxExpandedBytes = 64 << 20
+
+// transposeEvaluators replaces every `{"$ref":"<name>"}` object of the document with the evaluator of that
+// name, which may itself contain references. The result does not depend on the order of the evaluators. A
+// reference to an evaluator that does not exist stays in place, as in flagd, and is logged. A circular
+// reference, or an expansion above maxExpandedBytes, is an error.
+func (v *Validator) transposeEvaluators(state string) (string, error) {
 	var ev evaluators
 	if err := json.Unmarshal([]byte(state), &ev); err != nil {
 		return "", fmt.Errorf("unmarshal: %w", err)
 	}
 
-	// round-trip to normalize whitespace so we can use plain string matching
-	var raw interface{}
+	// round-trip to normalize whitespace
+	var raw map[string]any
 	if err := json.Unmarshal([]byte(state), &raw); err != nil {
 		return "", fmt.Errorf("normalize: %w", err)
 	}
-	normalizedBytes, err := json.Marshal(raw)
+
+	for _, name := range sortedKeys(ev.Evaluators) {
+		if len(ev.Evaluators[name]) < 3 {
+			return "", errors.New("evaluator object is empty")
+		}
+	}
+
+	r := &refResolver{raw: ev.Evaluators, done: map[string]resolved{}, missing: map[string]bool{}}
+	out := make(map[string]any, len(raw))
+	for k, val := range raw {
+		if k == "$evaluators" {
+			out[k] = val
+			continue
+		}
+		res, err := r.walk(val)
+		if err != nil {
+			return "", err
+		}
+		out[k] = res.value
+	}
+	for _, name := range sortedKeys(r.missing) {
+		v.logger.Warn(fmt.Sprintf("$ref '%s' names no evaluator in $evaluators and is left unresolved", name))
+	}
+
+	normalized, err := json.Marshal(out)
 	if err != nil {
 		return "", fmt.Errorf("normalize marshal: %w", err)
 	}
-	result := string(normalizedBytes)
+	return string(normalized), nil
+}
 
-	for evalName, evalRaw := range ev.Evaluators {
-		marshalledEval, err := evalRaw.MarshalJSON()
-		if err != nil {
-			return "", fmt.Errorf("marshal evaluator: %w", err)
-		}
+type resolved struct {
+	value any
+	size  int64 // bytes of value once marshalled, estimated
+	refs  bool  // whether value holds a resolved reference
+}
 
-		evalValue := string(marshalledEval)
-		if len(evalValue) < 3 {
-			return "", errors.New("evaluator object is empty")
-		}
+type refResolver struct {
+	raw      map[string]json.RawMessage
+	done     map[string]resolved
+	visiting []string
+	missing  map[string]bool
+	total    int64
+}
 
-		refPattern := `{"$ref":"` + evalName + `"}`
-		result = strings.ReplaceAll(result, refPattern, evalValue)
+// evaluator resolves the evaluator name once. An evaluator without references keeps its text as written.
+func (r *refResolver) evaluator(name string) (resolved, error) {
+	if res, ok := r.done[name]; ok {
+		return res, nil
 	}
+	if i := slices.Index(r.visiting, name); i >= 0 {
+		return resolved{}, fmt.Errorf("circular $ref: %s", strings.Join(append(slices.Clone(r.visiting[i:]), name), " -> "))
+	}
+	r.visiting = append(r.visiting, name)
+	defer func() { r.visiting = r.visiting[:len(r.visiting)-1] }()
 
-	return result, nil
+	dec := json.NewDecoder(strings.NewReader(string(r.raw[name])))
+	dec.UseNumber()
+	var tree any
+	if err := dec.Decode(&tree); err != nil {
+		return resolved{}, fmt.Errorf("evaluator '%s': %w", name, err)
+	}
+	res, err := r.walk(tree)
+	if err != nil {
+		return resolved{}, err
+	}
+	if !res.refs {
+		res = resolved{value: r.raw[name], size: int64(len(r.raw[name]))}
+	}
+	r.done[name] = res
+	return res, nil
+}
+
+func (r *refResolver) walk(node any) (resolved, error) {
+	switch n := node.(type) {
+	case map[string]any:
+		if ref, ok := n["$ref"].(string); ok && len(n) == 1 {
+			if _, exists := r.raw[ref]; !exists {
+				r.missing[ref] = true
+				return resolved{value: n, size: int64(len(ref)) + 10}, nil
+			}
+			res, err := r.evaluator(ref)
+			if err != nil {
+				return resolved{}, err
+			}
+			if r.total += res.size; r.total > maxExpandedBytes {
+				return resolved{}, fmt.Errorf("$evaluators expand to a document that is too large (limit %d bytes)", maxExpandedBytes)
+			}
+			res.refs = true
+			return res, nil
+		}
+		out := resolved{size: 2}
+		values := make(map[string]any, len(n))
+		for k, c := range n {
+			res, err := r.walk(c)
+			if err != nil {
+				return resolved{}, err
+			}
+			values[k] = res.value
+			out.size += int64(len(k)) + 4 + res.size
+			out.refs = out.refs || res.refs
+		}
+		out.value = values
+		if !out.refs {
+			out.value = n
+		}
+		return out, nil
+	case []any:
+		out := resolved{size: 2}
+		values := make([]any, len(n))
+		for i, c := range n {
+			res, err := r.walk(c)
+			if err != nil {
+				return resolved{}, err
+			}
+			values[i] = res.value
+			out.size += res.size + 1
+			out.refs = out.refs || res.refs
+		}
+		out.value = values
+		if !out.refs {
+			out.value = n
+		}
+		return out, nil
+	case string:
+		return resolved{value: n, size: int64(len(n)) + 2}, nil
+	default:
+		return resolved{value: n, size: 8}, nil
+	}
 }
 
 // Format is flagd's configuration format on a store.
