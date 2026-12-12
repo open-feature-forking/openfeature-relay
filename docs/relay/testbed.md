@@ -98,6 +98,8 @@ Four launchpad quirks are fixed (UC-022 BR-001): a failed start keeps the last g
 | `make testbed-suites` | the RPC and in-process suites against both images, with the passing scenarios compared |
 | `make testbed-rpc-outages` | the RPC outage scenarios (`@reconnect`, `@events`, `@grace`); in CI with `FULL_CI` or a manual run |
 
+The image targets, the scripts they run and the `test/testbed` tests call the container engine in `CONTAINER_ENGINE`, which is `docker` by default: `make testbed-relay-image CONTAINER_ENGINE=podman`. `TESTBED_RELAY_BUILD_TAG` (default `flagd-testbed:local`) is the tag `make testbed-relay-image` builds; a `TESTBED_RELAY_IMAGE` given on the command line names an image that is already there, which is not built. The contract addresses each container by its IP, so rootless podman needs the bridge network, which the host reaches only from the rootless network namespace: set `netns="bridge"` under `[containers]` in `containers.conf` and run `podman unshare --rootless-netns make testbed-contract CONTAINER_ENGINE=podman IMAGE=<image> KIND=relay`. The `test/image`, `test/upgrade`, `test/integration` and `test/concurrency` tests still call `docker`.
+
 ## Not in the testbed yet
 
 - Fault injection and `/faults`: [#194](https://github.com/open-feature-forking/openfeature-relay/issues/194).

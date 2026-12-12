@@ -1,4 +1,6 @@
 PHONY: .docker-build .build .run .mockgen
+# The container engine of the image targets and of the scripts and tests they run (docker or podman).
+export CONTAINER_ENGINE ?= docker
 PREFIX=/usr/local
 PUBLIC_JSON_SCHEMA_DIR=docs/schema/v0/
 ALL_GO_MOD_DIRS := $(shell find . \( -path ./test/integration -o -path ./.claude -o -path ./test-harness -o -path ./spec -o -path ./schemas -o -path ./playground-app -o -path "./distributions/*/build" -o -path "./test/distributions/*/build" -o -path ./.flagd-generated -o -path ./.flagd-full-build \) -prune -o -type f -name 'go.mod' -exec dirname {} \; | sort)
@@ -56,9 +58,9 @@ docker-build: # default to flagd
 docker-push: # default to flagd
 	make docker-push-flagd
 docker-build-flagd:
-	docker buildx build --build-arg=VERSION="$$(git describe --tags --abbrev=0)" --build-arg=COMMIT="$$(git rev-parse --short HEAD)" --build-arg DATE="$$(date +%FT%TZ)" --platform="linux/arm64" -t ${IMG} -f flagd/build.Dockerfile .
+	$(CONTAINER_ENGINE) buildx build --build-arg=VERSION="$$(git describe --tags --abbrev=0)" --build-arg=COMMIT="$$(git rev-parse --short HEAD)" --build-arg DATE="$$(date +%FT%TZ)" --platform="linux/arm64" -t ${IMG} -f flagd/build.Dockerfile .
 docker-push-flagd:
-	docker buildx build --push --build-arg=VERSION="$$(git describe --tags --abbrev=0)" --build-arg=COMMIT="$$(git rev-parse --short HEAD)" --build-arg DATE="$$(date +%FT%TZ)" --platform="linux/ppc64le,linux/s390x,linux/amd64,linux/arm64" -t ${IMG} -f flagd/build.Dockerfile .
+	$(CONTAINER_ENGINE) buildx build --push --build-arg=VERSION="$$(git describe --tags --abbrev=0)" --build-arg=COMMIT="$$(git rev-parse --short HEAD)" --build-arg DATE="$$(date +%FT%TZ)" --platform="linux/ppc64le,linux/s390x,linux/amd64,linux/arm64" -t ${IMG} -f flagd/build.Dockerfile .
 build: workspace-init # default to flagd
 	make build-flagd
 build-flagd:
@@ -365,7 +367,7 @@ run-flagd-proxy-zd-test:
 # - .markdownlint.yaml contains the rules for markdownfiles
 MDL_DOCKER_VERSION := next
 ROOT_DIR := $(dir $(realpath $(lastword $(MAKEFILE_LIST))))
-MDL_CMD := docker run -v $(ROOT_DIR):/workdir --rm 
+MDL_CMD := $(CONTAINER_ENGINE) run -v $(ROOT_DIR):/workdir --rm 
 
 .PHONY: markdownlint markdownlint-fix
 markdownlint:
@@ -380,7 +382,7 @@ pull-schemas-submodule:
 
 .PHONY: generate-proto-docs
 generate-proto-docs: pull-schemas-submodule
-	docker run --rm -v ${PWD}/$(DOCS_DIR)/reference/specifications:/out -v ${PWD}/schemas/protobuf:/protos pseudomuto/protoc-gen-doc --doc_opt=markdown,protos-with-toc.md flagd/evaluation/v1/evaluation.proto flagd/sync/v1/sync.proto \
+	$(CONTAINER_ENGINE) run --rm -v ${PWD}/$(DOCS_DIR)/reference/specifications:/out -v ${PWD}/schemas/protobuf:/protos pseudomuto/protoc-gen-doc --doc_opt=markdown,protos-with-toc.md flagd/evaluation/v1/evaluation.proto flagd/sync/v1/sync.proto \
 	&& echo '<!-- WARNING: THIS DOC IS AUTO-GENERATED. DO NOT EDIT! -->' > ${PWD}/$(DOCS_DIR)/reference/specifications/protos.md \
 	&& sed '/^## Table of Contents/,/#top/d' ${PWD}/$(DOCS_DIR)/reference/specifications/protos-with-toc.md >> ${PWD}/$(DOCS_DIR)/reference/specifications/protos.md \
 	&& rm -f ${PWD}/$(DOCS_DIR)/reference/specifications/protos-with-toc.md
@@ -394,8 +396,8 @@ update-public-schema: pull-schemas-submodule
 
 .PHONY: run-web-docs
 run-web-docs: generate-docs generate-proto-docs
-	docker build -t flag-docs:latest .  --load \
-	&& docker run --rm -it -p 8000:8000 -v ${PWD}:/docs flag-docs:latest
+	$(CONTAINER_ENGINE) build -t flag-docs:latest .  --load \
+	&& $(CONTAINER_ENGINE) run --rm -it -p 8000:8000 -v ${PWD}:/docs flag-docs:latest
 
 # Run the playground app in dev mode
 # See the readme in the playground-app folder for more details
@@ -496,18 +498,20 @@ refresh-issue-78:
 # test-harness submodule (git submodule update --init test-harness); KIND is launchpad or relay.
 .PHONY: testbed-launchpad-image testbed-contract
 testbed-launchpad-image:
-	docker build -f test-harness/flagd/Dockerfile -t testbed-launchpad:local test-harness
+	$(CONTAINER_ENGINE) build -f test-harness/flagd/Dockerfile -t testbed-launchpad:local test-harness
 testbed-contract:
 	@test -n "$(IMAGE)" || { echo "usage: make testbed-contract IMAGE=<image> [KIND=launchpad|relay]"; exit 1; }
 	cd test/testbed && TESTBED_IMAGE=$(IMAGE) TESTBED_KIND=$(or $(KIND),launchpad) go test -count=1 -timeout 30m -v ./...
 
 # The relay testbed image: the testbed distribution, which the Builder generates from its manifest (UC-022). With
 # TESTBED_RELAY_IMAGE set, the image is already there (CI loads it from the layout it publishes) and is not built.
-TESTBED_RELAY_IMAGE ?= flagd-testbed:local
+# TESTBED_RELAY_BUILD_TAG is the tag a build gives it.
+TESTBED_RELAY_BUILD_TAG ?= flagd-testbed:local
+TESTBED_RELAY_IMAGE ?= $(TESTBED_RELAY_BUILD_TAG)
 .PHONY: testbed-relay-image testbed-contract-both testbed-suites testbed-rpc-outages
 testbed-relay-image:
 ifeq ($(origin TESTBED_RELAY_IMAGE),file)
-	docker build -f distributions/flagd-testbed/Dockerfile -t $(TESTBED_RELAY_IMAGE) .
+	$(CONTAINER_ENGINE) build -f distributions/flagd-testbed/Dockerfile -t $(TESTBED_RELAY_IMAGE) .
 else
 	@echo "using $(TESTBED_RELAY_IMAGE), not building the relay testbed image"
 endif
@@ -526,7 +530,7 @@ testbed-rpc-outages: testbed-launchpad-image testbed-relay-image
 # stays out of `make test`; the test skips without TESTBED_FLAGD_IMAGE.
 .PHONY: testbed-grpc-sync
 testbed-grpc-sync:
-	docker build -f distributions/flagd-testbed/Dockerfile -t testbed-relay:grpc-sync .
-	docker build -f flagd/build.Dockerfile -t flagd-full:grpc-sync .
+	$(CONTAINER_ENGINE) build -f distributions/flagd-testbed/Dockerfile -t testbed-relay:grpc-sync .
+	$(CONTAINER_ENGINE) build -f flagd/build.Dockerfile -t flagd-full:grpc-sync .
 	cd test/testbed && TESTBED_IMAGE=testbed-relay:grpc-sync TESTBED_KIND=relay TESTBED_FLAGD_IMAGE=flagd-full:grpc-sync \
 		go test -count=1 -timeout 30m -v -run 'TestGRPCSource' ./...

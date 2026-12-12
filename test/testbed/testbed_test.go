@@ -62,10 +62,18 @@ type bed struct {
 	flags string // the host directory mounted as /flags
 }
 
+// engine is the container engine binary: CONTAINER_ENGINE, docker by default.
+var engine = func() string {
+	if e := os.Getenv("CONTAINER_ENGINE"); e != "" {
+		return e
+	}
+	return "docker"
+}()
+
 func docker(t *testing.T, args ...string) string {
 	t.Helper()
-	out, err := exec.Command("docker", args...).CombinedOutput()
-	require.NoError(t, err, "docker %s: %s", strings.Join(args, " "), out)
+	out, err := exec.Command(engine, args...).CombinedOutput()
+	require.NoError(t, err, "%s %s: %s", engine, strings.Join(args, " "), out)
 	return strings.TrimSpace(string(out))
 }
 
@@ -79,7 +87,7 @@ func startBed(t *testing.T) *bed {
 	}
 	flags := t.TempDir()
 	id := docker(t, "run", "-d", "-v", flags+":/flags", image)
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", id).Run() })
+	t.Cleanup(func() { _ = exec.Command(engine, "rm", "-f", id).Run() })
 	ip := docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
 	require.NotEmpty(t, ip, "the container has no address")
 	b := &bed{t: t, id: id, ip: ip, flags: flags}
@@ -604,7 +612,7 @@ func testControlPortOpensReady(t *testing.T) {
 		t.Skip("the testbed contract needs a testbed image; make testbed-contract IMAGE=<image> sets TESTBED_IMAGE")
 	}
 	id := docker(t, "run", "-d", "-v", t.TempDir()+":/flags", image)
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", id).Run() })
+	t.Cleanup(func() { _ = exec.Command(engine, "rm", "-f", id).Run() })
 	ip := docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
 	require.NotEmpty(t, ip, "the container has no address")
 	b := &bed{t: t, id: id, ip: ip}

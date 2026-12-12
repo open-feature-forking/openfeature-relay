@@ -79,7 +79,7 @@ func startFlagd(t *testing.T, image, uri, settings string, extra ...string) *nod
 	t.Helper()
 	source := fmt.Sprintf(`[{"uri":%q,"provider":"grpc","grpc":{%s}}]`, uri, settings)
 	id := dockerRun(t, append([]string{"run", "-d", image, "start", "--sources", source}, extra...)...)
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", id).Run() })
+	t.Cleanup(func() { _ = exec.Command(engine, "rm", "-f", id).Run() })
 	ip := docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
 	require.NotEmpty(t, ip, "the container has no address")
 	return &node{t: t, id: id, ip: ip}
@@ -88,11 +88,11 @@ func startFlagd(t *testing.T, image, uri, settings string, extra ...string) *nod
 // dockerRun runs `docker run -d` and returns the container id from stdout alone, whatever else docker prints.
 func dockerRun(t *testing.T, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("docker", args...)
+	cmd := exec.Command(engine, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	require.NoError(t, err, "docker %s: %s", strings.Join(args, " "), stderr.String())
+	require.NoError(t, err, "%s %s: %s", engine, strings.Join(args, " "), stderr.String())
 	return strings.TrimSpace(string(out))
 }
 
@@ -111,7 +111,7 @@ type logLine struct {
 
 func (n *node) logs() []logLine {
 	n.t.Helper()
-	out, _ := exec.Command("docker", "logs", "--timestamps", n.id).CombinedOutput()
+	out, _ := exec.Command(engine, "logs", "--timestamps", n.id).CombinedOutput()
 	var lines []logLine
 	for _, l := range strings.Split(string(out), "\n") {
 		stamp, text, found := strings.Cut(l, " ")
@@ -177,7 +177,7 @@ func (n *node) exited(within time.Duration) (int, bool) {
 	n.t.Helper()
 	done := make(chan string, 1)
 	go func() {
-		out, _ := exec.Command("docker", "wait", n.id).Output()
+		out, _ := exec.Command(engine, "wait", n.id).Output()
 		done <- strings.TrimSpace(string(out))
 	}()
 	select {
@@ -233,7 +233,7 @@ func TestGRPCSourceFatalCode(t *testing.T) {
 	// the pull is separate: `docker run` on a missing image prints its progress next to the id
 	docker(t, "pull", "--quiet", envoyImage)
 	envoy := dockerRun(t, "run", "-d", "-v", dir+":/etc/envoy-test:ro", envoyImage, "-c", "/etc/envoy-test/envoy.yaml")
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", envoy).Run() })
+	t.Cleanup(func() { _ = exec.Command(engine, "rm", "-f", envoy).Run() })
 	upstream := net.JoinHostPort(containerIP(t, envoy), fmt.Sprint(portPermissionDenied))
 	require.Eventually(t, func() bool {
 		conn, err := net.DialTimeout("tcp", upstream, time.Second)
