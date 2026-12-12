@@ -2,6 +2,7 @@ package flagd
 
 import (
 	"context"
+	"math"
 	"testing"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator"
@@ -29,6 +30,21 @@ func TestHotPathLoggingIsDebugOnly(t *testing.T) {
 		"targeting result is no variant of the flag": {
 			targeting: `{"var": "color"}`,
 			context:   map[string]any{"color": "xyz"},
+			wantErr:   true,
+		},
+		"targeting rule with an unknown operator": {
+			targeting: `{"nosuchop": [1]}`,
+			context:   map[string]any{},
+			wantErr:   true,
+		},
+		"context holds a value that cannot be encoded": {
+			targeting: `{"if": [{"==": [{"var": "email"}, "abc"]}, "on", "off"]}`,
+			context:   map[string]any{"n": math.Inf(1)},
+			wantErr:   true,
+		},
+		"rule result cannot be encoded": {
+			targeting: `{"*": [{"var": "n"}, 10]}`,
+			context:   map[string]any{"n": 1e308},
 			wantErr:   true,
 		},
 		"resolve names no variant of the flag": {
