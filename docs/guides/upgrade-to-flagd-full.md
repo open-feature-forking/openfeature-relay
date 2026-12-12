@@ -110,8 +110,8 @@ If a client sends this header with another value, remove it.
 #### Shutdown: event streams get `provider_shutdown`
 
 On `SIGTERM`, event streams receive `provider_shutdown` and end at once, and flag sync streams end cleanly in under 2 seconds.
-Shutdown can take up to 10 seconds in total, because telemetry is flushed.
-If you set a termination grace period, keep it above 10 seconds.
+Shutdown can take up to about 11 seconds in total, because telemetry is flushed: see [A shutdown that does not finish ends with an error](#a-shutdown-that-does-not-finish-ends-with-an-error).
+If you set a termination grace period, keep it above 11 seconds.
 
 #### The operator source delivers `spec.flagSpec` as written
 
@@ -166,6 +166,12 @@ When a SyncFlags stream ends, by its server-side deadline or because the client 
 A client still connected at the deadline could receive it and drop its flags until the next stream delivered them again.
 The `reason` of `feature_flag_flagd_sync_server_stream_duration_seconds` is now always `normal_close` for a stream the client ends, where it was sometimes `client_disconnect`.
 When the store cannot read the flags, the stream ends with `DataLoss` instead of sending empty configurations in a loop.
+
+#### A shutdown that does not finish ends with an error
+
+Once flagd stops, each service endpoint has 5 seconds to end its streams and requests, even when a client has stopped reading its event stream.
+A service endpoint, sync provider or the management port that has not returned within 6 seconds is logged by name (`shutdown: not stopped within 6s: service endpoint "…"`) and left behind; the event bus closes and the shutdown hooks still run, within 5 more seconds.
+flagd then exits with a non-zero code. Before, such a shutdown hung until the container was killed, with nothing flushed.
 
 ## Known breaks
 
