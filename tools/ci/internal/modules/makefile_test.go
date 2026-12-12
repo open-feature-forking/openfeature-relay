@@ -250,7 +250,8 @@ func TestLoopingTargets(t *testing.T) {
 		"sync/s3", "sync/sse", "sync/builder", "telemetry/otel", "eventsink/webhook", "evaluator/flagd", "configformat/flagd"}
 	flagd := []string{"flagd", "runtime", "service/transport", "service/flag-evaluation", "service/flag-evaluation-legacy", "service/ofrep", "service/flag-sync",
 		"service/event-collector"}
-	contrib := []string{"contrib/flagsmith/engine", "contrib/flagsmith/middleware", "contrib/flagsmith/sync", "testbed/control",
+	contrib := []string{"contrib/flagsmith/engine", "contrib/flagsmith/middleware", "contrib/flagsmith/sync", "evaluator/flagd-wasm",
+		"testbed/control",
 		"testbed/source", "testbed/cmd"}
 	for target, modules := range map[string][]string{"test-modules": lib, "test-flagd": flagd, "test-contrib": contrib} {
 		t.Run(target, func(t *testing.T) {

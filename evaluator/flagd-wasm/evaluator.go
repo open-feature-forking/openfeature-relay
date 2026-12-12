@@ -1,0 +1,333 @@
+package flagdwasm
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"sync"
+
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/model"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/store"
+	fe "github.com/open-feature/flagd-evaluator/go"
+)
+
+// disabled is the state of a disabled flag in flagd's configuration format.
+const disabled = "DISABLED"
+
+// Evaluator resolves the flags of flagd's configuration format with flagd-evaluator. It is safe for concurrent use.
+type Evaluator struct {
+	log    *logger.Logger
+	store  *store.Store
+	engine *fe.FlagEvaluator
+	memo   *memo
+
+	cancel    context.CancelFunc
+	swept     chan struct{} // closed when the sweep loop has stopped
+	closeOnce sync.Once
+	closeErr  error
+}
+
+var _ evaluator.Evaluator = (*Evaluator)(nil)
+
+// New builds the evaluator over the store. Validation is the configuration format's, so flagd-evaluator runs in
+// its permissive mode: it evaluates what the format accepted.
+func New(log *logger.Logger, st *store.Store) (*Evaluator, error) {
+	return newEvaluator(log, st, nil)
+}
+
+// newEvaluator is New with a hook that sees every prepared flag the evaluator forgets.
+func newEvaluator(log *logger.Logger, st *store.Store, onForget func(...fe.PreparedFlag)) (*Evaluator, error) {
+	engine, err := fe.NewFlagEvaluator(fe.WithPermissiveValidation())
+	if err != nil {
+		return nil, fmt.Errorf("the flagd-wasm evaluator could not start flagd-evaluator: %w", err)
+	}
+	forget := engine.Forget
+	if onForget != nil {
+		forget = func(flags ...fe.PreparedFlag) {
+			onForget(flags...)
+			engine.Forget(flags...)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	e := &Evaluator{
+		log: log, store: st, engine: engine, memo: newMemo(forget),
+		cancel: cancel, swept: make(chan struct{}),
+	}
+	changes := make(chan store.FlagQueryResult, 1)
+	st.Watch(ctx, nil, changes)
+	go e.sweepLoop(ctx, changes)
+	return e, nil
+}
+
+// Close stops the store watch and closes flagd-evaluator. Evaluations after Close are GENERAL errors.
+func (e *Evaluator) Close() error {
+	e.closeOnce.Do(func() {
+		e.cancel()
+		<-e.swept
+		e.closeErr = e.engine.Close()
+	})
+	return e.closeErr
+}
+
+// sweepLoop forgets the prepared flags whose fingerprint the store no longer holds, after every change of the
+// flags. It drains the watch until the store closes it, so the watch's goroutine never blocks on a send.
+func (e *Evaluator) sweepLoop(ctx context.Context, changes <-chan store.FlagQueryResult) {
+	defer close(e.swept)
+	for range changes {
+		if ctx.Err() == nil {
+			e.sweep()
+		}
+	}
+}
+
+// sweep keeps the prepared flags whose fingerprint a flagd document of the store still lists.
+func (e *Evaluator) sweep() {
+	view := e.store.View()
+	live := map[string]struct{}{}
+	for _, source := range e.store.Sources() {
+		for _, d := range view.Documents(formatType, source) {
+			if fingerprints, ok := d.Value.(map[string]string); ok {
+				for _, fp := range fingerprints {
+					live[fp] = struct{}{}
+				}
+			}
+		}
+	}
+	e.memo.retain(live)
+}
+
+// Evaluate implements evaluator.Evaluator with the request handling of evaluator/flagd: a bulk request resolves
+// every flag the selector names under the bulk rules (a variant must have the type of the flag's default variant,
+// a flag that resolves to none keeps the zero value of that type, and under evaluator.ProtoVersionKey flags whose
+// default variant is absent or not a bool, string, number or object are left out).
+func (e *Evaluator) Evaluate(
+	ctx context.Context, req evaluator.Request, dst []evaluator.Result,
+) ([]evaluator.Result, model.Metadata, error) {
+	view := e.store.View()
+	if req.Bulk {
+		return e.evaluateBulk(ctx, view, req, dst)
+	}
+	if req.FlagKeys != nil {
+		for _, key := range req.FlagKeys {
+			dst = e.evaluateSingle(view, req, key, dst)
+		}
+		return dst, nil, nil
+	}
+	return e.evaluateSingle(view, req, req.FlagKey, dst), nil, nil
+}
+
+func (e *Evaluator) evaluateSingle(
+	view store.View, req evaluator.Request, key string, dst []evaluator.Result,
+) []evaluator.Result {
+	flag, metadata, err := view.Get(key, &req.Selector)
+	if err != nil {
+		return append(dst, notFound(key, metadata))
+	}
+	return append(dst, e.resolveFlag(view, flag, flag, metadata, req.Context, false))
+}
+
+func (e *Evaluator) evaluateBulk(
+	ctx context.Context, view store.View, req evaluator.Request, dst []evaluator.Result,
+) ([]evaluator.Result, model.Metadata, error) {
+	allFlags, flagSetMetadata, err := view.GetAll(&req.Selector)
+	if err != nil {
+		return dst, flagSetMetadata, fmt.Errorf("error retrieving flags from the store: %w", err)
+	}
+	wanted := req.WantedKeys()
+	for _, flag := range allFlags {
+		if wanted != nil {
+			if _, ok := wanted[flag.Key]; !ok {
+				continue
+			}
+		}
+		if _, standard := zeroOfDefault(flag); !standard && ctx.Value(evaluator.ProtoVersionKey) != nil {
+			continue
+		}
+		// the flag evaluated is the one a single request for the key reads; the listed entry decides the type
+		current, metadata, err := view.Get(flag.Key, &req.Selector)
+		if err != nil {
+			dst = append(dst, notFound(flag.Key, metadata))
+			continue
+		}
+		result := e.resolveFlag(view, current, flag, metadata, req.Context, true)
+		if result.ErrorCode != "" {
+			e.log.Error(fmt.Sprintf("bulk evaluation: key: %s returned error: %s", flag.Key, result.ErrorCode))
+		}
+		dst = append(dst, result)
+	}
+	return dst, flagSetMetadata, nil
+}
+
+func notFound(key string, metadata model.Metadata) evaluator.Result {
+	return evaluator.Result{
+		FlagKey: key, Reason: model.ErrorReason, ErrorCode: model.FlagNotFoundErrorCode,
+		ErrorMessage: model.GetErrorMessage(model.FlagNotFoundErrorCode), Metadata: metadata,
+	}
+}
+
+// resolveFlag evaluates one flag. In bulk mode the type of typed's default variant decides the type of the result,
+// and results that carry no value keep its zero value. The relay answers disabled flags; flagd-evaluator picks the
+// variant, reason and flag metadata of every other flag, and the value is the record's value of that variant.
+func (e *Evaluator) resolveFlag(
+	view store.View, flag, typed model.Flag, metadata model.Metadata, evalCtx map[string]any, bulk bool,
+) evaluator.Result {
+	result := evaluator.Result{FlagKey: flag.Key, FlagSet: store.FlagSetID(typed, nil)}
+	if bulk {
+		result.Value, _ = zeroOfDefault(typed)
+	}
+	md := make(model.Metadata, len(metadata)+len(flag.Metadata))
+	maps.Copy(md, metadata)
+	result.Metadata = md
+
+	if flag.State == disabled {
+		for key, value := range flag.Metadata {
+			if value != nil {
+				md[key] = value
+			}
+		}
+		result.Reason = model.DisabledReason
+		return result
+	}
+
+	prepared, err := e.prepared(view, flag)
+	if err != nil {
+		e.log.Error(fmt.Sprintf("flag %s could not be prepared: %v", flag.Key, err))
+		return withError(result, model.ParseErrorCode)
+	}
+	res := e.engine.EvaluatePrepared(prepared, evalCtx)
+	maps.Copy(md, res.FlagMetadata)
+	result.Reason = res.Reason
+	result.RuleReason = res.Reason == model.DisabledReason
+
+	switch {
+	case res.ErrorCode != "":
+		e.log.Debug(fmt.Sprintf("flag %s: %s: %s", flag.Key, res.ErrorCode, res.ErrorMessage))
+		return withError(result, res.ErrorCode)
+	// no variant means no value (code default)
+	case res.Variant == "":
+		return result
+	}
+	result.Variant = res.Variant
+	value := flag.Variants[res.Variant]
+	if value == nil || (bulk && !matchesDefaultType(typed, value)) {
+		return withError(result, model.TypeMismatchErrorCode)
+	}
+	result.Value, result.HasValue = value, true
+	return result
+}
+
+func withError(result evaluator.Result, code string) evaluator.Result {
+	result.ErrorCode = code
+	result.ErrorMessage = model.GetErrorMessage(code)
+	result.Reason = model.ErrorReason
+	result.RuleReason = false
+	return result
+}
+
+// prepared returns the prepared form of the flag: the memo's under the flag's fingerprint, or a new one.
+func (e *Evaluator) prepared(view store.View, flag model.Flag) (fe.PreparedFlag, error) {
+	fp := fingerprintOf(view, flag)
+	if p, ok := e.memo.get(fp); ok {
+		return p, nil
+	}
+	config, err := flagConfig(flag)
+	if err != nil {
+		return fe.PreparedFlag{}, err
+	}
+	flags, err := e.engine.PrepareFlags(string(config))
+	if err != nil {
+		return fe.PreparedFlag{}, err
+	}
+	p, ok := flags[flag.Key]
+	if !ok {
+		return fe.PreparedFlag{}, fmt.Errorf("flagd-evaluator returned no prepared flag for %q", flag.Key)
+	}
+	return e.memo.put(fp, p), nil
+}
+
+// fingerprintOf returns the fingerprint flagd's configuration format stored for the flag, or, for a flag without a
+// flagd document, one computed here (the sweep drops those, and they are prepared again on their next use).
+func fingerprintOf(view store.View, flag model.Flag) string {
+	set := store.FlagSetID(flag, nil)
+	for _, d := range view.Documents(formatType, flag.Source) {
+		if d.FlagSet != set {
+			continue
+		}
+		if fingerprints, ok := d.Value.(map[string]string); ok {
+			if fp, ok := fingerprints[flag.Key]; ok {
+				return fp
+			}
+		}
+		break
+	}
+	b, _ := json.Marshal(flag)
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00%s\x00", set, flag.Source)
+	h.Write(b)
+	return "local:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// flagDefinition is one flag of flagd's configuration format as flagd-evaluator reads it.
+type flagDefinition struct {
+	State          string          `json:"state"`
+	DefaultVariant *string         `json:"defaultVariant"`
+	Variants       map[string]any  `json:"variants"`
+	Targeting      json.RawMessage `json:"targeting,omitempty"`
+	Metadata       model.Metadata  `json:"metadata,omitempty"`
+}
+
+// flagConfig is a configuration of the one flag, under its key. The flag-set metadata stays out: the relay adds it
+// to every result.
+func flagConfig(flag model.Flag) ([]byte, error) {
+	def := flagDefinition{
+		State: flag.State, Variants: flag.Variants, Targeting: flag.Targeting, Metadata: flag.Metadata,
+	}
+	if flag.DefaultVariant != "" {
+		def.DefaultVariant = &flag.DefaultVariant
+	}
+	if def.Variants == nil {
+		def.Variants = map[string]any{}
+	}
+	return json.Marshal(map[string]map[string]flagDefinition{"flags": {flag.Key: def}})
+}
+
+// zeroOfDefault returns the zero value of the type of the flag's default variant, and whether that type is a
+// bool, string, number or object.
+func zeroOfDefault(flag model.Flag) (any, bool) {
+	switch flag.Variants[flag.DefaultVariant].(type) {
+	case bool:
+		return false, true
+	case string:
+		return "", true
+	case float64:
+		return float64(0), true
+	case map[string]any:
+		return map[string]any(nil), true
+	}
+	return nil, false
+}
+
+// matchesDefaultType reports whether value has the type of the flag's default variant, the rule for bulk
+// resolutions. Flags of any other type accept every non-null value.
+func matchesDefaultType(flag model.Flag, value any) bool {
+	switch flag.Variants[flag.DefaultVariant].(type) {
+	case bool:
+		_, ok := value.(bool)
+		return ok
+	case string:
+		_, ok := value.(string)
+		return ok
+	case float64:
+		_, ok := value.(float64)
+		return ok
+	case map[string]any:
+		_, ok := value.(map[string]any)
+		return ok
+	}
+	return value != nil
+}

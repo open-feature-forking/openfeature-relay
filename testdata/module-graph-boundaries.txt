@@ -3,6 +3,7 @@
 core:robfig|opentelemetry|prometheus|otelconnect|google.golang.org/grpc|connectrpc.com|k8s.io|gocloud.dev|cloud.google.com|github.com/Azure|github.com/aws|jsonlogic|jsonschema|openfeature-relay/((sync|telemetry|evaluator|configformat|service)/|runtime)
 # NFR-005: the embeddable modules are free of telemetry, transport and platform clients down to their module graphs.
 evaluator/flagd:opentelemetry|google.golang.org/grpc|connectrpc.com|k8s.io|gocloud.dev|cloud.google.com|github.com/Azure|github.com/aws|openfeature-relay/(sync|telemetry)/
+evaluator/flagd-wasm:opentelemetry|google.golang.org/grpc|connectrpc.com|k8s.io|gocloud.dev|cloud.google.com|github.com/Azure|github.com/aws|openfeature-relay/(sync|telemetry)/
 configformat/flagd:opentelemetry|google.golang.org/grpc|connectrpc.com|k8s.io|gocloud.dev|cloud.google.com|github.com/Azure|github.com/aws|jsonlogic|openfeature-relay/(sync|telemetry|evaluator)/
 # The file sync provider carries none of the other sync providers, telemetry, transport or platform clients.
 sync/file:opentelemetry|google.golang.org/grpc|connectrpc.com|k8s.io|gocloud.dev|openfeature-relay/(telemetry|sync/(flagd-grpc|http|openfeature-operator|gcs|azblob|s3|builder))
@@ -64,6 +65,7 @@ sync/builder:openfeature-relay/testbed
 telemetry/otel:openfeature-relay/testbed
 eventsink/webhook:openfeature-relay/testbed
 evaluator/flagd:openfeature-relay/testbed
+evaluator/flagd-wasm:openfeature-relay/testbed
 configformat/flagd:openfeature-relay/testbed
 contrib/flagsmith/engine:openfeature-relay/testbed
 contrib/flagsmith/sync:openfeature-relay/testbed
