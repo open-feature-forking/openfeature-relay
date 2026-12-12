@@ -74,8 +74,61 @@ func TestSettingsValidation(t *testing.T) {
 		_, err := OptionsFrom(source(&sync.GRPCSourceSettings{RetryBackoffMs: 2000}))
 		require.NoError(t, err)
 		_, err = OptionsFrom(source(&sync.GRPCSourceSettings{RetryBackoffMaxMs: 500}))
-		require.ErrorContains(t, err, "retryBackoffMs", "the default initial delay of 1000 ms is above 500 ms")
+		require.ErrorContains(t, err, "retryBackoffMaxMs", "the largest delay of 500 ms is below the default initial delay")
 	})
+}
+
+// TestRetryBackoffErrorNamesTheSetSetting: the refusal names the key the operator set, never the one that took its default.
+func TestRetryBackoffErrorNamesTheSetSetting(t *testing.T) {
+	for name, tc := range map[string]struct {
+		settings sync.GRPCSourceSettings
+		// named is the key the error names; the other key must not appear in it
+		named, other string
+		// message is a part of the error that states the rule, empty when the settings are accepted
+		message string
+	}{
+		"neither set": {
+			settings: sync.GRPCSourceSettings{},
+		},
+		"only retryBackoffMs, above the default largest": {
+			settings: sync.GRPCSourceSettings{RetryBackoffMs: 6000},
+			named:    "retryBackoffMs", other: "retryBackoffMaxMs",
+			message: "above the default retryBackoffMaxMs of 5000 ms, which applies because retryBackoffMaxMs is not set",
+		},
+		"only retryBackoffMs, within the default largest": {
+			settings: sync.GRPCSourceSettings{RetryBackoffMs: 5000},
+		},
+		"only retryBackoffMaxMs, below the default initial": {
+			settings: sync.GRPCSourceSettings{RetryBackoffMaxMs: 500},
+			named:    "retryBackoffMaxMs", other: "retryBackoffMs",
+			message: "below the default retryBackoffMs of 1000 ms, which applies because retryBackoffMs is not set",
+		},
+		"only retryBackoffMaxMs, equal to the default initial": {
+			settings: sync.GRPCSourceSettings{RetryBackoffMaxMs: 1000},
+		},
+		"both set, initial above largest": {
+			settings: sync.GRPCSourceSettings{RetryBackoffMs: 6000, RetryBackoffMaxMs: 5000},
+			named:    "retryBackoffMs", other: "",
+			message: "above retryBackoffMaxMs (5000 ms)",
+		},
+		"both set, initial not above largest": {
+			settings: sync.GRPCSourceSettings{RetryBackoffMs: 500, RetryBackoffMaxMs: 500},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := OptionsFrom(source(&tc.settings))
+			if tc.message == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "grpc."+tc.named+" ", "the error names the setting the operator set")
+			require.Contains(t, err.Error(), tc.message)
+			if tc.other != "" {
+				require.NotContains(t, err.Error(), "grpc."+tc.other, "the error does not name the key that took its default")
+			}
+		})
+	}
 }
 
 // TestEmptyGRPCObjectChangesNothing: with `grpc: {}` the source is built and behaves as without the object.

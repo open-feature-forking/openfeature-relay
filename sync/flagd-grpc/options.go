@@ -73,18 +73,20 @@ func OptionsFrom(source sync.SourceConfig) (Options, error) {
 		ReadyOnFirstPayload: settings.ReadyOnFirstPayload,
 	}
 
-	// the one that is not set is filled with the provider's default, so the pair is checked as it will be used
+	// the one that is not set is filled with the provider's default, so the pair is checked as it will be used;
+	// the refusal names the setting the operator set, which is the one that is wrong against the other's default
 	initial, largest := opts.RetryBackoff, opts.RetryBackoffMax
 	if initial != 0 || largest != 0 {
-		if initial == 0 {
-			initial = defaultRetryBackoff
-		}
-		if largest == 0 {
-			largest = defaultRetryBackoffMax
-		}
-		if initial > largest {
-			return fail("retryBackoffMs", "is %d ms, above retryBackoffMaxMs (%d ms, which is %d ms when it is not set)",
-				initial.Milliseconds(), largest.Milliseconds(), defaultRetryBackoffMax.Milliseconds())
+		switch {
+		case largest == 0 && initial > defaultRetryBackoffMax:
+			return fail("retryBackoffMs", "is %d ms, above the default retryBackoffMaxMs of %d ms, which applies because retryBackoffMaxMs is not set",
+				initial.Milliseconds(), defaultRetryBackoffMax.Milliseconds())
+		case initial == 0 && largest < defaultRetryBackoff:
+			return fail("retryBackoffMaxMs", "is %d ms, below the default retryBackoffMs of %d ms, which applies because retryBackoffMs is not set",
+				largest.Milliseconds(), defaultRetryBackoff.Milliseconds())
+		case initial != 0 && largest != 0 && initial > largest:
+			return fail("retryBackoffMs", "is %d ms, above retryBackoffMaxMs (%d ms)",
+				initial.Milliseconds(), largest.Milliseconds())
 		}
 	}
 
