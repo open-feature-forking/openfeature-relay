@@ -40,9 +40,6 @@ A test case is `Draft` while it is written, and `Implemented` once every step of
     flagd-full and flagd-testbed list it and stay drop-in replacements.
     The standard distributions without it, the slim `:main` images included, serve only `flagd.evaluation.v2` and OFREP: the paths of the deprecated services answer HTTP 404, which gRPC and ConnectRPC clients report as `Unimplemented`.
     A client of the deprecated flagd-web provider needs flagd-full, a custom manifest that lists the component, or OFREP.
-- **An experimental WASM evaluator**: `evaluator/flagd-wasm` evaluates flagd flags with flagd-evaluator, flagd's evaluation core compiled to WebAssembly, in place of the JsonLogic evaluator; flagd's configuration format, the store, selectors and flag sync stay as they are ([UC-024](../use_cases/UC-024-evaluate-flagd-flags-with-webassembly.md), [FR-064](../requirements.md), [the WASM evaluator](flagd-wasm.md)).
-    The experimental manifests `flagd-minimal-wasm` and `flagd-testbed-wasm` differ from flagd-minimal and flagd-testbed only in the evaluator; no standard distribution lists it and nothing is released for them.
-    Where its answers differ from the JsonLogic evaluator's is listed on [its page](flagd-wasm.md).
 
 ## How a change is verified
 
@@ -96,6 +93,8 @@ The table shows the order; the sections above say which rows are done.
 
 [UC-016 Recover from Snapshot](../use_cases/UC-016-recover-from-snapshot.md) is deferred to a later release.
 Provider migration (formerly UC-015) is a follow-up after the proof of concept, [#156](https://github.com/open-feature-forking/openfeature-relay/issues/156).
+
+An experimental WASM evaluator is in review ([UC-024](../use_cases/UC-024-evaluate-flagd-flags-with-webassembly.md), [FR-064](../requirements.md)): `evaluator/flagd-wasm` evaluates flagd flags with flagd-evaluator, flagd's evaluation core compiled to WebAssembly, in place of the JsonLogic evaluator, in the experimental manifests `flagd-minimal-wasm` and `flagd-testbed-wasm`; [its page](flagd-wasm.md) lists where its answers differ.
 
 Three ideas are written down and not scheduled: [on-demand selectors for sources, with flagd-sync replacing flagd-proxy](https://github.com/open-feature-forking/openfeature-relay/issues/149), [the repository layout after the proof of concept](https://github.com/open-feature-forking/openfeature-relay/issues/111) and [linking evaluations to the sync trace that delivered their configuration](https://github.com/open-feature-forking/openfeature-relay/issues/59).
 

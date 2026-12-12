@@ -8,9 +8,9 @@
 **Secondary Actors:** none  
 **Goal:** Build and run a distribution that evaluates flagd flags with the WASM evaluator in place of the JsonLogic evaluator, so that clients get the answers of flagd-evaluator with everything else of flagd unchanged.  
 **Trigger:** Distribution Builder wants to serve flagd flags with flagd-evaluator ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338))  
-**Status:** Implemented  
+**Status:** Draft  
 
-**Requirements:** [FR-064, FR-014](../requirements.md)
+**Requirements:** [FR-064](../requirements.md)
 
 ## Preconditions
 
@@ -106,8 +106,10 @@ The WASM evaluator implements `io.Closer`; the runtime closes it when the distri
 
 ## Accepted Test Gaps
 
-This use case is `Implemented`, not `Tested`: [TC-010](../test_cases/TC-010-flagd-flags-through-the-wasm-evaluator.md) covers the evaluator's steps (6 to 9), A1, A3 and A4 on every pull request, but no automated test builds and starts `flagd-minimal-wasm` or `flagd-testbed-wasm` (steps 2 and 3). These parts are accepted gaps of this use case:
+This use case is `Draft` until the pull request that adds it is merged; it then moves to `Implemented`, or to `Tested` if the gaps below are accepted with their owners ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338)).
+[TC-010](../test_cases/TC-010-flagd-flags-through-the-wasm-evaluator.md) covers the main success scenario and A1 to A4 with automated tests that run on every pull request.
+These parts stay open, each with its owner:
 
-- Building and starting `flagd-minimal-wasm` and `flagd-testbed-wasm` in CI, and the provider test suites (RPC and in-process) against `flagd-testbed-wasm`: run manually in [#338](https://github.com/open-feature-forking/openfeature-relay/issues/338), not yet in CI.
-- A2 (a flag flagd's configuration format accepts and flagd-evaluator cannot prepare) has no test: no such flag is known yet ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338)).
-- Performance (endpoint benchmarks, load, reload, memory, binary size) is not measured; this use case states nothing about it ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338)).
+- The provider test suites (RPC and in-process) against `flagd-testbed-wasm` run manually ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338)); no CI job runs them, and adding one is the project lead's decision once the measurements below are done.
+- A2 is tested with a store record flagd's configuration format cannot produce, because flagd-evaluator's permissive mode prepares every flag the format accepts that the tests tried.
+- Performance (endpoint benchmarks, load, reload, memory, binary size) is not measured; this use case states nothing about it. The measurement is the next step of [#338](https://github.com/open-feature-forking/openfeature-relay/issues/338), on a quiet machine.
