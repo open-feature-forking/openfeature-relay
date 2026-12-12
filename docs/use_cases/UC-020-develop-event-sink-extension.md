@@ -44,7 +44,7 @@
 **Flow:**
 
 1. Extension Author distinguishes in the reported failure whether the batch may be delivered again.
-2. Extension Author leaves the repetition to the core module's retry with backoff, which drops and counts the batch once its retries are exhausted.
+2. Extension Author leaves the repetition to the core module's retry with backoff, which drops and counts the batch once its retries are exhausted, and logs the cause: one WARN line per cause, at most once per minute, with the event sink's name, the error and the number of events dropped since the previous line.
 3. Use case continues at step 4.
 
 ### A3: Contract Case Fails

@@ -164,6 +164,12 @@ func WithBackoff(f func(attempt int) time.Duration) Option {
 	return func(p *Pipeline) { p.backoff = f }
 }
 
+// WithDropLog replaces the least time between two lines that report drops of one cause, and the clock that measures
+// it. The default is DropLogInterval and time.Now.
+func WithDropLog(interval time.Duration, now func() time.Time) Option {
+	return func(p *Pipeline) { p.logEvery, p.now = interval, now }
+}
+
 func defaultBackoff(attempt int) time.Duration {
 	d := initialBackoff << min(attempt-1, 5)
 	d = min(d, maxBackoff)

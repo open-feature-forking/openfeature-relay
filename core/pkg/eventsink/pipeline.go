@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/events"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/telemetry"
+	"go.uber.org/zap"
 )
 
 // DroppedMetric counts the events a sink did not get, with the attributes sink, kind and reason.
@@ -23,6 +25,16 @@ const (
 	ReasonShutdown         = "shutdown"
 )
 
+// DropLogInterval is the least time between two lines that report the drops of one cause. A line is written for the
+// first drop of a cause and then at most once per interval, with the drops since the previous line.
+const DropLogInterval = time.Minute
+
+// dropLog is the state of the drop lines of one cause.
+type dropLog struct {
+	last    time.Time // when the last line of the cause was written; zero before the first
+	pending int       // events dropped for the cause since that line
+}
+
 // Pipeline feeds one sink from the event bus: it subscribes for the sink's kinds with a bounded buffer, batches
 // the events, delivers the batches one at a time and retries failed ones. The subscription's channel is the only
 // queue. Every event the sink does not get is counted once through the telemetry provider.
@@ -33,6 +45,11 @@ type Pipeline struct {
 	sub      *events.Subscription
 	dropped  telemetry.Int64Counter
 	backoff  func(attempt int) time.Duration
+	logger   *logger.Logger
+	logEvery time.Duration
+	now      func() time.Time
+	// drops holds the drop lines per cause; only flush writes it, under mu.
+	drops map[string]*dropLog
 
 	// deliverCtx ends the delivery in progress; Close cancels it when its context expires.
 	deliverCtx context.Context
@@ -72,6 +89,9 @@ func NewPipeline(bus *events.Bus, f Factory, settings Settings, opts ...Option) 
 	if settings.Telemetry == nil {
 		settings.Telemetry = telemetry.Noop()
 	}
+	if settings.Logger == nil {
+		settings.Logger = logger.NewLogger(nil, false)
+	}
 	sink, err := f.Create(settings)
 	if err != nil {
 		return nil, fmt.Errorf("event sink %q: %w", f.Type(), err)
@@ -82,6 +102,7 @@ func NewPipeline(bus *events.Bus, f Factory, settings Settings, opts ...Option) 
 
 	p := &Pipeline{
 		sinkType: f.Type(), sink: sink, opts: o, backoff: defaultBackoff, done: make(chan struct{}),
+		logger: settings.Logger, logEvery: DropLogInterval, now: time.Now, drops: map[string]*dropLog{},
 		dropped: settings.Telemetry.Meter("flagd.eventsink").Int64Counter(DroppedMetric,
 			telemetry.WithDescription("Events an event sink did not get"), telemetry.WithUnit("{event}")),
 	}
@@ -209,7 +230,7 @@ func (p *Pipeline) flush() {
 	p.batch, p.inflight = nil, batch
 	p.mu.Unlock()
 
-	reason := p.deliver(batch)
+	reason, err := p.deliver(batch)
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -220,30 +241,50 @@ func (p *Pipeline) flush() {
 	p.inflight = nil
 	if reason != "" {
 		p.dropAll(batch, reason)
+		p.logDrop(reason, err, len(batch))
 	}
 }
 
-// deliver returns "" where the batch was delivered or the pipeline is being abandoned, else the reason it is dropped.
-func (p *Pipeline) deliver(batch []events.Event) string {
+// logDrop writes the drop line of the cause, unless one was written less than the interval ago. The line counts
+// the events dropped for the cause since the previous line, this batch included.
+func (p *Pipeline) logDrop(reason string, err error, n int) {
+	d := p.drops[reason]
+	if d == nil {
+		d = &dropLog{}
+		p.drops[reason] = d
+	}
+	d.pending += n
+	now := p.now()
+	if !d.last.IsZero() && now.Sub(d.last) < p.logEvery {
+		return
+	}
+	p.logger.Warn("event sink dropped events",
+		zap.String("sink", p.sinkType), zap.String("reason", reason), zap.Error(err), zap.Int("dropped", d.pending))
+	d.last, d.pending = now, 0
+}
+
+// deliver returns the reason the batch is dropped with the error of its last attempt, or "" and nil where the batch
+// was delivered or the pipeline is being abandoned.
+func (p *Pipeline) deliver(batch []events.Event) (string, error) {
 	for attempt := 1; ; attempt++ {
 		err := p.sink.Deliver(p.deliverCtx, batch)
 		switch {
 		case err == nil:
-			return ""
+			return "", nil
 		case p.deliverCtx.Err() != nil:
 			// Close cancelled the delivery; it counts what is left
-			return ""
+			return "", nil
 		case IsPermanent(err):
-			return ReasonPermanent
+			return ReasonPermanent, err
 		case attempt >= p.opts.MaxAttempts:
-			return ReasonRetriesExhausted
+			return ReasonRetriesExhausted, err
 		}
 		wait := time.NewTimer(p.backoff(attempt))
 		select {
 		case <-wait.C:
 		case <-p.deliverCtx.Done():
 			wait.Stop()
-			return ""
+			return "", nil
 		}
 	}
 }

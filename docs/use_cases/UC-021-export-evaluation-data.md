@@ -82,7 +82,7 @@
 **Trigger:** An external system refuses or does not answer a delivery (step 11)  
 **Flow:**
 
-1. The core module keeps the undelivered batch and retries it with backoff; once its retries are exhausted, it drops and counts the batch (UC-020 BR-002, A2).
+1. The core module keeps the undelivered batch and retries it with backoff; once its retries are exhausted, it drops and counts the batch and logs the cause at most once per minute (UC-020 BR-002, A2).
 2. System keeps answering evaluations and keeps reporting readiness unchanged.
 3. Use case continues at step 11; once the buffer is full, A5 applies.
 
