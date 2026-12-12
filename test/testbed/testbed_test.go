@@ -92,6 +92,15 @@ func reachableOn(ip string, port int) bool {
 	return errors.Is(err, syscall.ECONNREFUSED)
 }
 
+// requireDirectOr fails when TESTBED_REQUIRE_DIRECT=1 and the host has no address for a container (ip is empty): CI must
+// keep testing the path it tested before, not fall back to the published ports unnoticed.
+func requireDirectOr(t *testing.T, ip, message string) {
+	t.Helper()
+	if ip == "" {
+		require.NotEqual(t, "1", os.Getenv("TESTBED_REQUIRE_DIRECT"), "TESTBED_REQUIRE_DIRECT=1: %s", message)
+	}
+}
+
 // runTestbed starts the image with its ports published and /flags mounted from dir, and returns the bed. :z relabels
 // the directory where SELinux enforces labels and does nothing elsewhere.
 func runTestbed(t *testing.T, image, dir string, flags ...string) *bed {

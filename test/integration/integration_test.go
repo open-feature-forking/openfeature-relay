@@ -113,12 +113,18 @@ func useEngineSocket() (stop func(), err error) {
 			return stop, fmt.Errorf("starting the %s API service: %w", engine, err)
 		}
 		stop = func() { _ = svc.Process.Kill(); _ = svc.Wait(); _ = os.RemoveAll(dir) }
-		for i := 0; i < 100; i++ {
+		up := false
+		for i := 0; i < 100 && !up; i++ {
 			if c, derr := net.Dial("unix", socket); derr == nil {
 				c.Close()
-				break
+				up = true
+			} else {
+				time.Sleep(100 * time.Millisecond)
 			}
-			time.Sleep(100 * time.Millisecond)
+		}
+		if !up {
+			stop()
+			return func() {}, fmt.Errorf("the %s API service did not listen on %s within 10 s", engine, socket)
 		}
 	}
 	os.Setenv("DOCKER_HOST", "unix://"+socket)

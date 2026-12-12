@@ -635,6 +635,14 @@ func TestOutageJobComparesBothImages(t *testing.T) { // test_outage_job_compares
 	assertIn(t, job(t, build(t), "testbed-rpc-outages"), "make testbed-rpc-outages")
 }
 
+func TestTestbedJobsRequireDirectAddresses(t *testing.T) { // test_testbed_jobs_require_direct_addresses
+	// The contract and the grpc source suite dial the containers by address on docker; without the switch they would
+	// fall back to published ports unnoticed (the fallback is for podman).
+	for _, name := range []string{"testbed", "testbed-grpc-sync"} {
+		assertIn(t, job(t, build(t), name), "TESTBED_REQUIRE_DIRECT: \"1\"")
+	}
+}
+
 func TestReleaseDryRunParts(t *testing.T) { // test_release_dry_run_parts
 	// Slice R: the dry run is a matrix of parts, the full set nightly, with FULL_CI and manually.
 	j := job(t, build(t), "release-dry-run")

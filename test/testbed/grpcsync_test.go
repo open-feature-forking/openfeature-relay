@@ -68,6 +68,7 @@ func relayBed(t *testing.T) (*bed, string) {
 	b := startBed(t, network...)
 	b.net = network
 	require.NotEmpty(t, b.peer, "flagd-full reaches the relay testbed by its address, and %s gives its containers none", engine)
+	requireDirectOr(t, b.ip, "the relay testbed has no address the host can reach")
 	return b, image
 }
 
@@ -102,16 +103,17 @@ func (n *node) addr(port int) string {
 	}
 	// read when asked: a container that has already exited publishes nothing
 	if _, ok := n.ports[port]; !ok {
-		out, _ := exec.Command(engine, "port", n.id, fmt.Sprintf("%d/tcp", port)).Output()
+		out, err := exec.Command(engine, "port", n.id, fmt.Sprintf("%d/tcp", port)).Output()
 		line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-		if _, hostPort, err := net.SplitHostPort(line); err == nil {
-			n.ports[port] = net.JoinHostPort("127.0.0.1", hostPort)
-		}
+		_, hostPort, splitErr := net.SplitHostPort(line)
+		require.NoError(n.t, err, "%s port %s %d/tcp", engine, n.id, port)
+		require.NoError(n.t, splitErr, "published address of port %d: %q", port, line)
+		n.ports[port] = net.JoinHostPort("127.0.0.1", hostPort)
 	}
 	return n.ports[port]
 }
 
-// publish returns the flags that publish the ports on random loopback ports, and publishedAddrs reads them back.
+// publish returns the flags that publish the ports on random loopback ports.
 func publish(ports ...int) []string {
 	var flags []string
 	for _, p := range ports {
@@ -131,6 +133,7 @@ func startFlagd(t *testing.T, image, uri, settings string, network []string, ext
 	if ip != "" && !reachableOn(ip, portManagement) {
 		ip = ""
 	}
+	requireDirectOr(t, ip, "flagd-full has no address the host can reach")
 	return &node{t: t, id: id, ip: ip, ports: map[int]string{}}
 }
 
@@ -287,7 +290,9 @@ func TestGRPCSourceFatalCode(t *testing.T) {
 	t.Cleanup(func() { _ = exec.Command(engine, "rm", "-f", envoy).Run() })
 	envoyIP := containerIP(t, envoy)
 	upstream := net.JoinHostPort(envoyIP, fmt.Sprint(portPermissionDenied))
-	if !reachableOn(envoyIP, portPermissionDenied) {
+	direct := reachableOn(envoyIP, portPermissionDenied)
+	if !direct {
+		requireDirectOr(t, "", "envoy has no address the host can reach")
 		// The host reaches no container address here; envoy's own log says when it listens, since a published port
 		// accepts before it does.
 		require.Eventually(t, func() bool {

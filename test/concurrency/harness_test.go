@@ -89,10 +89,15 @@ func requireLoad(t *testing.T) {
 	if os.Getenv("RELAY_LOAD") == "" {
 		t.Skip("RELAY_LOAD is not set")
 	}
-	// Only Docker Desktop is known to run containers in a VM; podman is taken to run them on this host.
+	// Docker Desktop and a remote podman run containers in a VM.
 	out, err := exec.Command(engine, "info", "--format", "{{.OperatingSystem}}").Output()
 	if engine != "docker" {
-		out, err = nil, exec.Command(engine, "info").Run()
+		// podman on a machine of its own (podman machine) runs containers in a VM, like Docker Desktop
+		out, err = exec.Command(engine, "info", "--format", "{{.Host.ServiceIsRemote}}").Output()
+		if err == nil && strings.TrimSpace(string(out)) == "true" {
+			skipUnlessCI(t, "%s runs containers in a VM: --network host does not reach this machine and the clock is the VM's", engine)
+		}
+		out = nil
 	}
 	if err != nil {
 		skipUnlessCI(t, "%s is not available: %v", engine, err)
