@@ -196,7 +196,7 @@ This use case is `Implemented`: the main success scenario, every alternative flo
 TC-008 is `Implemented`: its full run 48970972151 of `build` on `ce94fc52`, which contains #326, is green, and every step names a test that exists and whose package or job passed in it.
 These parts are accepted gaps:
 
-- The OFREP service on port 8016 of the upstream flagd-testbed compose file: NFR-014 and BR-005 disagree, and the spec's position is pending in #314; no use case delivers it yet.
+- The OFREP service on port 8016 of the upstream flagd-testbed compose file: NFR-014 and BR-005 disagree. Which use case delivers it is the open decision of #314; until it is made, no use case is named, and this one stays `Implemented`, not `Tested`, because TC-008 covers it while NFR-014 ("the same scenarios") would otherwise read `Verified` against a scenario set that leaves OFREP out.
 - Fault injection and `/faults`: #194.
 - A public `/fetch` call: #195.
 - An event sink that records evaluation events for tests to query: #196.
