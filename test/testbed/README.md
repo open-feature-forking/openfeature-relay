@@ -1,8 +1,8 @@
 # test/testbed
 
 The launchpad contract (UC-022): what a flagd testbed image does on its control port, as the provider test suites rely
-on it. The test is parameterized by image, so the same cases run against the upstream testbed image today and against
-the relay testbed later.
+on it. The test is parameterized by image, so the same cases run against the upstream testbed images (the 3.x launchpad and the
+4.x beta) and against the relay testbed.
 
 ```bash
 make testbed-launchpad-image                       # builds testbed-launchpad:local from the test-harness submodule
@@ -13,13 +13,13 @@ make testbed-contract IMAGE=<relay testbed image> KIND=relay
 `make testbed-contract-both` builds both images (`testbed-launchpad:local` and the relay testbed, `flagd-testbed:local`)
 and runs the contract against each, the launchpad as `KIND=launchpad` and the relay testbed as `KIND=relay`.
 
-`KIND` is `launchpad` (the default) or `relay`. Four cases pin quirks of the upstream launchpad that the relay testbed
+`KIND` is `launchpad` (the default), `launchpad-v4` (see "The 4.x launchpad") or `relay`. Four cases pin quirks of the upstream launchpad that the relay testbed
 fixes on purpose, and each has a branch per kind:
 
 | Quirk | `KIND=launchpad` | `KIND=relay` |
 |---|---|---|
 | 1. A failed `/start?config=nope` is remembered | a restart and a bare `/start` fail too | `/restart?seconds=0` reaches ready and a bare `/start` answers `200` |
-| 2. An unknown configuration answers late | `500` after at least 10 s, "health check timed out" | `500` within 100 ms, `Failed to start flagd: unknown configuration "nope"` |
+| 2. An unknown configuration answers late | `500` after at least 10 s, "health check timed out" | `400` within 100 ms, `Failed to start flagd: unknown configuration "nope"` |
 | 3. `/change` rewrites `rawflags/changing-flag.json` | the layout is a golden | the file is unchanged |
 | 4. A failed start leaves nothing listening | 8013, 8014 and 8015 refuse connections | 8013 still serves |
 
@@ -39,7 +39,7 @@ The test runs the image with the engine in `CONTAINER_ENGINE` (`docker` by defau
 
 `make testbed-contract-v4` runs the contract against the published flagd-testbed 4.x beta image (no submodule, no local build) as
 `KIND=launchpad-v4`, and against the relay testbed as `KIND=relay`. The image, tag and digest, is the `FROM` line of
-`launchpad-v4/Dockerfile`, which Dependabot bumps. `launchpad-v4` takes the launchpad branches of every case.
+`launchpad-v4/Dockerfile`, which Dependabot bumps. `launchpad-v4` takes every branch that is not the relay's (`kind(t) != kindRelay`).
 
 The goldens are shared: `golden()` reads `testdata/v4/<name>` for `launchpad-v4` when it exists and `testdata/<name>` otherwise
 (at `v4.0.0-beta.3` there is no `testdata/v4`: the v3.12.0 test-harness flags are the 4.x flags). `TESTBED_UPDATE_GOLDEN=1` with

@@ -103,7 +103,7 @@ A scheme is the prefix of a source that selects its sync provider and need not b
 
 ### BR-004: Verified Compatibility
 
-A flagd-full release is published only when it passes the flagd test-harness RPC and in-process suites with the previous flagd's tag selection, except that the in-process suite also excludes `@resolve` until the Go provider ships the operator (accepted in #303); a scenario that fails, a step without a definition outside the listed set the testframework cannot match, or a selection below its scenario floor fails the run (NFR-007). That set leaves 45 scenarios asserting nothing, an accepted deviation next to `@resolve`.
+A flagd-full release is published only when it passes the flagd test-harness RPC and in-process suites with the previous flagd's tag selection, except that the in-process suite also excludes `@resolve` until the Go provider ships the operator (accepted in #303); a scenario that fails, a step without a definition outside the listed set the testframework cannot match, or a selection below its scenario floor fails the run (NFR-007). A tag in a suite's tag expression that the pinned test-harness does not carry fails the `test` job, so a renamed or removed tag fails at the bump (#346). That set leaves 45 scenarios asserting nothing, an accepted deviation next to `@resolve`.
 
 ### BR-005: Startup Time
 
