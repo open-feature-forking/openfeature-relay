@@ -131,6 +131,38 @@ func TestManagementPort(t *testing.T) {
 	require.Equal(t, http.StatusPreconditionFailed, resp.StatusCode, "not ready while a source has not delivered")
 	require.Equal(t, grpc_health_v1.HealthCheckResponse_NOT_SERVING, grpcHealth(t, managementPort), "gRPC health follows /readyz")
 
+	// a Watch open across the whole life of the runtime: its statuses are asserted once the runtime stops
+	watchConn, err := grpc.NewClient(fmt.Sprintf("127.0.0.1:%d", managementPort), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = watchConn.Close() })
+	watch, err := grpc_health_v1.NewHealthClient(watchConn).Watch(context.Background(), &grpc_health_v1.HealthCheckRequest{})
+	require.NoError(t, err)
+	watched := make(chan []grpc_health_v1.HealthCheckResponse_ServingStatus, 1)
+	go func() {
+		var seen []grpc_health_v1.HealthCheckResponse_ServingStatus
+		for {
+			resp, err := watch.Recv()
+			if err != nil {
+				watched <- seen
+				return
+			}
+			seen = append(seen, resp.GetStatus())
+		}
+	}()
+	// t.Cleanup runs after the deferred stop of the runtime above
+	t.Cleanup(func() {
+		select {
+		case seen := <-watched:
+			require.Equal(t, []grpc_health_v1.HealthCheckResponse_ServingStatus{
+				grpc_health_v1.HealthCheckResponse_NOT_SERVING,
+				grpc_health_v1.HealthCheckResponse_SERVING,
+				grpc_health_v1.HealthCheckResponse_NOT_SERVING,
+			}, seen, "before the first load, ready, and the shutdown; then the stream ends")
+		case <-time.After(20 * time.Second):
+			t.Fatal("the Watch stream did not end with the runtime")
+		}
+	})
+
 	close(release)
 	require.Eventually(t, func() bool {
 		resp, err := http.Get(management + "/readyz") //nolint:gosec,noctx // local test endpoint

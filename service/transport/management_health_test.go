@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"sync/atomic"
@@ -95,4 +96,42 @@ func TestGRPCHealthUnknownService(t *testing.T) {
 	resp, err := watch.Recv()
 	require.NoError(t, err)
 	require.Equal(t, grpc_health_v1.HealthCheckResponse_SERVICE_UNKNOWN, resp.GetStatus())
+
+	// the stream stays open: the next Recv blocks until the client's deadline
+	short, stop := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer stop()
+	open, err := c.Watch(short, &grpc_health_v1.HealthCheckRequest{Service: "x"})
+	require.NoError(t, err)
+	_, err = open.Recv()
+	require.NoError(t, err)
+	_, err = open.Recv()
+	require.Equal(t, codes.DeadlineExceeded, status.Code(err))
+}
+
+// TestGRPCHealthDrain: draining sends open watchers NOT_SERVING at once, ends their streams, and Shutdown alone also ends them.
+func TestGRPCHealthDrain(t *testing.T) {
+	srv, drain := service.NewDrainableManagementServer(0, func() bool { return true }, nil)
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	c := grpc_health_v1.NewHealthClient(conn)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	watch, err := c.Watch(ctx, &grpc_health_v1.HealthCheckRequest{})
+	require.NoError(t, err)
+	resp, err := watch.Recv()
+	require.NoError(t, err)
+	require.Equal(t, grpc_health_v1.HealthCheckResponse_SERVING, resp.GetStatus())
+
+	require.NoError(t, drain(ctx))
+	resp, err = watch.Recv()
+	require.NoError(t, err)
+	require.Equal(t, grpc_health_v1.HealthCheckResponse_NOT_SERVING, resp.GetStatus(), "the final word, though ready still says true")
+	_, err = watch.Recv()
+	require.Equal(t, io.EOF, err, "the stream ends")
 }
