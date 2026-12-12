@@ -85,6 +85,10 @@ var undescribed = []difference{
 // A GET on these paths is answered as a POST and not validated against the description; every other method is 405.
 var launchpadGET = map[string]bool{"/start": true, "/stop": true, "/restart": true, "/change": true}
 
+// isHeadHealthz is the other method the relay testbed serves beyond the description: HEAD on /healthz, answered as the GET
+// without a body (BR-001; the mux that serves GET serves HEAD, and lists it in Allow). The launchpad has no /healthz.
+func isHeadHealthz(method, path string) bool { return method == http.MethodHead && path == "/healthz" }
+
 func (d difference) key() string { return d.path + " " + http.StatusText(d.status) }
 
 // conformance validates exchanges against the description.
@@ -163,6 +167,12 @@ func (c *conformance) verdict(method, rawPath string, got reply) (problem, note 
 		}
 		if c.methods && method == http.MethodGet && launchpadGET[u.Path] {
 			return "", "the listed exception: GET " + u.Path + " is answered as a POST"
+		}
+		if c.methods && isHeadHealthz(method, u.Path) {
+			if got.code != http.StatusOK || got.body != "" {
+				return fmt.Sprintf("HEAD /healthz is answered %d with body %q, not 200 without a body", got.code, got.body), ""
+			}
+			return "", "the listed exception: HEAD /healthz is answered as the GET without a body"
 		}
 		if c.methods && got.code != http.StatusMethodNotAllowed {
 			return fmt.Sprintf("%s %s: the description does not have this method, and the answer is %d, not 405", method, rawPath, got.code), ""
@@ -416,6 +426,12 @@ func TestRelayControlAPIConformsOnAFakeTarget(t *testing.T) {
 		}
 	}
 	require.Equal(t, calls, target.starts(), "a refused method starts nothing")
+
+	// HEAD on /healthz is served (it is in Allow) and listed as an exception: 200 with the headers of the GET, no body
+	head := call(http.MethodHead, "/healthz")
+	require.Equal(t, 200, head.code)
+	require.Equal(t, "application/json", head.ctype)
+	require.Empty(t, head.body)
 
 	// the one exception: the released Go test harness calls the four launchpad paths with GET
 	for _, path := range []string{"/start?config=default", "/stop", "/start", "/restart?seconds=0", "/change"} {

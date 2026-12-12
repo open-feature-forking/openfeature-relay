@@ -723,6 +723,16 @@ func TestHealthzAnswersDuringAnOutage(t *testing.T) {
 	require.Equal(t, `{"status":"ok"}`+"\n", body)
 }
 
+// HEAD is in the Allow of /healthz: it is answered as the GET, with its headers and no body. The one method beyond the
+// description that the conformance test lists besides the launchpad GET.
+func TestHealthzAnswersHEAD(t *testing.T) {
+	ts := newTestServer(t, &fakeTarget{}, nil)
+	code, contentType, body := ts.call(t, http.MethodHead, "/healthz")
+	require.Equal(t, 200, code)
+	require.Equal(t, "application/json", contentType)
+	require.Empty(t, body)
+}
+
 // As in /change, a /reset that times out settles nothing: the baseline stays the document, so the next /change toggles
 // from it, and nothing is rendered.
 func TestResetTimeoutKeepsTheBaseline(t *testing.T) {
