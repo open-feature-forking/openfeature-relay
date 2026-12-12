@@ -18,6 +18,8 @@ core:./pkg/service/servicetest/...:prometheus|otelconnect|go.opentelemetry.io|gr
 # NFR-005, NFR-011: the embeddable modules import no telemetry, transport or platform clients, and flagd's
 # configuration format knows no evaluator, engine or sync provider.
 evaluator/flagd:./...:opentelemetry|grpc|connectrpc|k8s.io|gocloud|openfeature-relay/(sync|telemetry)/
+# FR-064: the WASM evaluator links neither evaluator/flagd nor the JsonLogic engine.
+evaluator/flagd-wasm:./...:opentelemetry|grpc|connectrpc|k8s.io|gocloud|jsonlogic|openfeature-relay/(sync|telemetry|service|runtime)/|openfeature-relay/evaluator/flagd$
 configformat/flagd:./...:opentelemetry|grpc|connectrpc|k8s.io|gocloud|jsonlogic|core/pkg/evaluator|openfeature-relay/(sync|telemetry|evaluator)/
 # Q2: the sync providers import no telemetry and no other sync module.
 sync/file:./...:go.opentelemetry.io|openfeature-relay/(telemetry|sync/(flagd-grpc|http|openfeature-operator|gcs|azblob|s3|builder))
@@ -103,6 +105,7 @@ sync/builder:./...:openfeature-relay/testbed
 telemetry/otel:./...:openfeature-relay/testbed
 eventsink/webhook:./...:openfeature-relay/testbed
 evaluator/flagd:./...:openfeature-relay/testbed
+evaluator/flagd-wasm:./...:openfeature-relay/testbed
 configformat/flagd:./...:openfeature-relay/testbed
 contrib/flagsmith/engine:./...:openfeature-relay/testbed
 contrib/flagsmith/middleware:./...:openfeature-relay/testbed
