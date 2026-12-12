@@ -1,6 +1,6 @@
 name: spec-lint
 
-# Runs the vendored aiup-core spec lint on the specification files. Fails on errors only.
+# Runs the vendored aiup-core spec lint on the specification files. Fails on errors only; the status sentence check runs beside it.
 # build.yaml ignores these paths, so this workflow is their only gate.
 
 on:
@@ -16,6 +16,8 @@ on:
       - "docs/test_cases/**"
       - "docs/.spec-lint-baseline.json"
       - ".github/scripts/aiup/**"
+      - ".github/scripts/check-status-sentence.py"
+      - ".github/scripts/test_check_status_sentence.py"
       - ".github/workflows/spec-lint.yaml"
   pull_request:
     branches:
@@ -29,6 +31,8 @@ on:
       - "docs/test_cases/**"
       - "docs/.spec-lint-baseline.json"
       - ".github/scripts/aiup/**"
+      - ".github/scripts/check-status-sentence.py"
+      - ".github/scripts/test_check_status_sentence.py"
       - ".github/workflows/spec-lint.yaml"
 
 permissions:
@@ -44,3 +48,7 @@ jobs:
         run: python3 -I .github/scripts/aiup/spec-review/scripts/spec_lint.py --self-test
       - name: Lint the specification
         run: python3 -I .github/scripts/aiup/spec-review/scripts/spec_lint.py --docs docs
+      - name: Test the status sentence check
+        run: python3 -I .github/scripts/test_check_status_sentence.py
+      - name: Check that "This use case is" matches the Status line
+        run: python3 -I .github/scripts/check-status-sentence.py docs
