@@ -17,7 +17,7 @@ import (
 )
 
 // ConfigFromEnv fills the control module's configuration from TESTBED_* environment variables. An unset variable
-// leaves the default, which reproduces flagd-testbed v3.11.0.
+// leaves the default, which reproduces the pinned launchpad.
 func ConfigFromEnv(lookup func(string) (string, bool)) control.Config {
 	var cfg control.Config
 	str := func(key string, into *string) {
@@ -58,6 +58,7 @@ func Execute(info distribution.Info, components distribution.Components, _ distr
 	t := newTarget(cfg.Configs, info.Version, source.Default, components, logger.NewLogger(zl, false))
 	server := control.New(cfg, t)
 	t.document = server.Document
+	t.selector = server.Selector
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

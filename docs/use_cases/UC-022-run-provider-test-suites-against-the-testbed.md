@@ -20,10 +20,10 @@
 ## Main Success Scenario
 
 1. GitHub Actions starts the compose stack with the testbed image.
-2. The control module combines the raw flags in memory and builds the runtime from the testbed configuration `default`, with `flags/allFlags.json` read from the testbed source. When the runtime is ready, the control module renders `allFlags.json` from the in-memory state and ports 8013 to 8015 open. Port 8080 of the control API opens only after the `default` configuration has started, as in flagd-testbed, and the suite waits for it.
+2. The control module combines the raw flags in memory and builds the runtime from the testbed configuration `default`, with `flags/allFlags.json` read from the testbed source. When the runtime is ready, the control module renders `allFlags.json` from the in-memory state, writes the selector files next to it, and ports 8013 to 8015 open. Port 8080 of the control API opens only after the `default` configuration has started, as in flagd-testbed, and the suite waits for it.
 3. The suite calls `/start` for the configuration `default` in every scenario. The testbed restores the baseline flags. When it is open already it loads them into the running runtime and answers once the store holds them; otherwise it closes the listener gate, resets and reloads the store, and opens the gate when the runtime is ready again.
 4. The suite evaluates flags over RPC, in-process sync or the rendered file.
-5. The suite calls `/change`. The testbed toggles `changing-flag` in the in-memory state, loads the new version into the store, renders `allFlags.json` atomically once the store holds it, and answers.
+5. The suite calls `/change`. The testbed toggles `changing-flag` in the in-memory state, loads the new version into the store, and renders `allFlags.json` atomically once the store holds it. Then it toggles the metadata change file (`selector-metadata-change-flags.json`: the flag set metadata `version` and `metadata-change-modified-flag`) the same way, renders its copy, and answers. It waits only for the sources the configuration in use reads: under the configuration `metadata`, which reads no `allFlags.json`, only for the metadata change file.
 6. The suite calls `/restart?seconds=N`. The testbed answers at once, closes the gate and removes the rendered `allFlags.json`; providers see refused connections, broken streams and a missing file. After N seconds it starts as in step 3, which renders the file again.
 7. The providers reconnect and fire their ready events; the suite passes the same scenarios as against the flagd-testbed image.
 
@@ -100,21 +100,23 @@
 
 ### Failure Postconditions
 
-- No source file the testbed was built with (raw flags, selector and metadata flags, configurations) has changed; the rendered `allFlags.json` is the only file the testbed writes.
+- No source file the testbed was built with (raw flags, selector and metadata flags, configurations) has changed; the rendered `allFlags.json` and the copies of the selector files next to it are the only files the testbed writes.
 - A failed start leaves the last good configuration remembered.
 
 ## Business Rules
 
 ### BR-001: Compatible API
 
-The control API keeps the Launchpad API of flagd-testbed v3.11.0: endpoints, paths, methods (any), payload shapes (JSON `{"status","message"}` with a trailing newline), messages and status codes, except four quirks that are fixed and one behaviour taken from later upstream:
+The control API keeps the Launchpad API of the pinned launchpad: endpoints, paths, methods (any), payload shapes (JSON `{"status","message"}` with a trailing newline), messages and status codes, except four quirks that are fixed and one behaviour taken from later upstream:
 
 - a failed start no longer replaces the remembered configuration;
 - an unknown configuration is answered at once (A9) and not after the readiness timeout;
 - `/change` rewrites no file; it alters the in-memory state;
 - an unknown configuration takes no port down and cancels no pending restart: flagd-testbed stops flagd before it starts the new configuration, so a `/start` with an unknown configuration takes 8013 to 8015 down, and the testbed leaves the gate, the runtime and a pending restart as they were (A9).
 
-The behaviour taken from later upstream: `/start` restores the baseline flags, so a `/change` does not survive it. It follows flagd-testbed#396 and the TCK control API, and is stricter than the v3 launchpad on a full start, which keeps the changed flags; `/restart` still keeps them.
+One more divergence is deliberate: raw flags without `selector-metadata-change-flags.json` make `/change` toggle `changing-flag` only and answer `200`, where the pinned launchpad answers `500` because it cannot read the file; a testbed for another vendor's flags need not carry it. The data of the pinned test harness always has the file.
+
+The behaviour taken from later upstream: `/start` restores the baseline flags, so a `/change` does not survive it. It follows flagd-testbed#396 and the TCK control API, and is stricter than the pinned launchpad on a full start, which keeps the changed flags; `/restart` still keeps them.
 
 `/restart` answers at once and a later call cancels a pending restart; `/stop` cancels a pending restart; the start timeout is 10 seconds and the change timeout 5 seconds.
 
@@ -128,7 +130,7 @@ Every start serves the baseline flags and opens the gate only when every source 
 
 ### BR-004: The Runtime Reads No File the Testbed Changes
 
-The combined flags reach the runtime through the testbed source; the selector and metadata flag files are read-only. The source files from `test-harness` never change.
+The combined flags and the selector files reach the runtime through the testbed source, each under the URI of its source; the files of the raw flags are read once, at start. The source files from `test-harness` never change.
 
 ### BR-005: Minimal Testbed
 
@@ -140,7 +142,7 @@ No standard distribution contains a testbed module (NFR-015).
 
 ### BR-007: Data Stays Upstream's
 
-Flags, configurations, certificates, the compose file and the Gherkin features are unmodified; the one rewrite, of the source `flags/allFlags.json` to the testbed source, happens when the configuration is loaded.
+Flags, configurations, certificates, the compose file and the Gherkin features are unmodified; the one rewrite, of the sources `flags/allFlags.json` and `rawflags/selector-*.json` to the testbed source with their URIs kept, happens when the configuration is loaded.
 
 ### BR-008: Reusable Control
 
@@ -148,11 +150,11 @@ The control module knows no flagd type; a target supplies the behaviour (start, 
 
 ### BR-009: Rendered Output
 
-`allFlags.json` is rendered from the in-memory state only after the store holds that state. It is byte-identical to what flagd-testbed v3.11.0 writes for the same state, it is written atomically with a temporary file and a rename in its directory, and the runtime never reads it. It is rendered at start, after every `/change`, after every `/reset` and after every start, and removed while a `/restart` keeps the gate closed. A `/change` or a `/reset` during that outage renders it again with the state it now holds, so the file is back before the restart ends, and a call that timed out renders nothing.
+`allFlags.json` is rendered from the in-memory state only after the store holds that state. It is byte-identical to what the pinned launchpad writes for the same state, it is written atomically with a temporary file and a rename in its directory, and the runtime never reads it. It is rendered at start, after every `/change`, after every `/reset` and after every start, and removed while a `/restart` keeps the gate closed. A `/change` or a `/reset` during that outage renders it again with the state it now holds, so the file is back before the restart ends, and a call that timed out renders nothing. The selector files are written next to it as the pinned launchpad copies them: with the bytes of the raw flags, and the metadata change file after a `/change` with the bytes the pinned launchpad writes for it. A `/restart` leaves them in place.
 
 ### BR-010: The Provider TCK Description Is the Contract
 
-The machine-readable contract of the control API is `specification/assets/provider-tck/openapi/control-api.yaml` of open-feature/spec ("OpenFeature Provider TCK — Backend Control API"), consumed at a pinned release of the Go module that embeds it (`test/testbed/go.mod`); the repository carries no description of its own. The control API serves every operation of it, the optional ones too: `POST /reset` restores the baseline flags in the running target without an outage, answers once the baseline is served, and starts no stopped target; `GET /healthz` answers `200 {"status":"ok"}` while the control port is open, during an outage as well. Like every path, both answer any method. The flagd-testbed launchpad serves neither (`404`, which the description allows).
+The machine-readable contract of the control API is `specification/assets/provider-tck/openapi/control-api.yaml` of open-feature/spec ("OpenFeature Provider TCK — Backend Control API"), consumed at a pinned release of the Go module that embeds it (`test/testbed/go.mod`); the repository carries no description of its own. The control API serves every operation of it, the optional ones too: `POST /reset` restores the baseline flags and selector files in the running target without an outage, answers once the baseline is served, and starts no stopped target; `GET /healthz` answers `200 {"status":"ok"}` while the control port is open, during an outage as well. Like every path, both answer any method. The flagd-testbed launchpad serves neither (`404`, which the description allows).
 
 The contract test validates every request and response of the control port, for both images, against the description. An answer the description lacks (`500` of `/start`, `/stop`, `/change` and `/reset`, `400` of `/restart`) is a listed difference, and so is a promise the launchpad does not keep (the answer of `/start` and `/change` before the new flags are served, a `/start` that keeps the changes of `/change`, overlapping calls); the test fails on a difference that is not listed and on one that has gone. A completeness check compares the paths and statuses that the sources of the testbed and the launchpad route and answer with the description.
 

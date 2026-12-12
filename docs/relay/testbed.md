@@ -84,7 +84,7 @@ func main() {
 }
 ```
 
-`control.Config` defaults reproduce the launchpad of flagd-testbed v3.11.0: port 8080, `/configs`, `/rawflags`, `/flags/allFlags.json`, a start timeout of 10 seconds and a change timeout of 5 seconds.
+`control.Config` defaults reproduce the pinned launchpad (glossary: Launchpad API): port 8080, `/configs`, `/rawflags`, `/flags/allFlags.json`, a start timeout of 10 seconds and a change timeout of 5 seconds.
 The flagd testbed reads overrides from `TESTBED_*` environment variables.
 
 Four launchpad quirks are fixed (UC-022 BR-001): a failed start keeps the last good configuration, an unknown configuration is answered at once, an unknown configuration takes no port down and cancels no pending restart, and `/change` rewrites no file.

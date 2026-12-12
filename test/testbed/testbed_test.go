@@ -437,6 +437,7 @@ func TestTestbedContract(t *testing.T) {
 	t.Run("configs", testConfigs)
 	t.Run("change-after-restart", testChangeAfterRestart)
 	t.Run("control-port-opens-ready", testControlPortOpensReady)
+	t.Run("metadata-change", testMetadataChange)
 }
 
 // testAPI (C1): the four calls, with GET and POST: status code, content type and exact body.

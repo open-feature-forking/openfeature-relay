@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 )
@@ -52,6 +53,34 @@ func (s *Server) render(document []byte) error {
 		return err
 	}
 	return atomicWriteFile(s.cfg.Render, document)
+}
+
+// renderSelectors writes every selector file next to the render file, as the launchpad copies them. A file that is
+// there with the same bytes is not written again. It does nothing when rendering is off.
+func (s *Server) renderSelectors() error {
+	if s.cfg.Render == "" {
+		return nil
+	}
+	s.docMu.RLock()
+	selectors := s.selectors
+	s.docMu.RUnlock()
+	if len(selectors) == 0 {
+		return nil
+	}
+	dir := filepath.Dir(s.cfg.Render)
+	if err := os.MkdirAll(dir, os.ModePerm); err != nil {
+		return err
+	}
+	for name, file := range selectors {
+		path := filepath.Join(dir, name)
+		if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, file.data) {
+			continue
+		}
+		if err := atomicWriteFile(path, file.data); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // unrender removes the render file. If it cannot be removed it did not exist in the first place, so the error is

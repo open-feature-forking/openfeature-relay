@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,6 +45,10 @@ type Server struct {
 	baseline         map[string]any
 	baselineDocument []byte
 	baselineVersion  string
+	// selectors are the selector files of the raw flags, by name; a /change replaces the map, never an entry of it.
+	// baselineSelectors are the files as read.
+	selectors         map[string]selectorFile
+	baselineSelectors map[string]selectorFile
 
 	addrMu sync.Mutex
 	addr   string
@@ -69,6 +75,22 @@ func (s *Server) setDocument(combined map[string]any, document []byte, version s
 	s.docMu.Lock()
 	defer s.docMu.Unlock()
 	s.combined, s.document, s.version = combined, document, version
+}
+
+// Selector returns the selector file of the raw flags with the name, such as "selector-flags.json", and its version:
+// the digest of its bytes. A /change may have changed it. It reports false for a name the raw flags do not hold, and
+// before Serve has read them. Like Document, it never blocks on a call of the server.
+func (s *Server) Selector(name string) (data []byte, version string, ok bool) {
+	s.docMu.RLock()
+	defer s.docMu.RUnlock()
+	file, ok := s.selectors[name]
+	return file.data, file.version, ok
+}
+
+func (s *Server) setSelectors(selectors map[string]selectorFile) {
+	s.docMu.Lock()
+	defer s.docMu.Unlock()
+	s.selectors = selectors
 }
 
 // Addr returns the address the API listens on, or "" before Serve is listening.
@@ -147,26 +169,66 @@ func (s *Server) load() error {
 	if err != nil {
 		return err
 	}
+	selectors, err := readSelectors(s.cfg.RawFlags)
+	if err != nil {
+		return err
+	}
 	s.setDocument(combined, document, version)
 	s.docMu.Lock()
 	s.baseline, s.baselineDocument, s.baselineVersion = combined, document, version
+	s.selectors, s.baselineSelectors = selectors, selectors
 	s.docMu.Unlock()
 	return nil
 }
 
-// restoreBaseline makes the baseline the combined flag document again and reports whether that changed it.
-func (s *Server) restoreBaseline() bool {
+// restoreBaseline makes the baseline the combined flag document and the selector files again. It reports whether
+// that changed the combined flag document, and the names of the selector files it changed.
+func (s *Server) restoreBaseline() (changed bool, selectors []string) {
 	s.docMu.Lock()
 	defer s.docMu.Unlock()
-	changed := s.version != s.baselineVersion
+	changed = s.version != s.baselineVersion
+	for name, file := range s.baselineSelectors {
+		if s.selectors[name].version != file.version {
+			selectors = append(selectors, name)
+		}
+	}
+	slices.Sort(selectors)
 	s.combined, s.document, s.version = s.baseline, s.baselineDocument, s.baselineVersion
-	return changed
+	s.selectors = s.baselineSelectors
+	return changed, selectors
 }
 
-func (s *Server) snapshot() (map[string]any, []byte, string) {
+// state is the combined flag document and the selector files at one moment, which a failed call puts back.
+type state struct {
+	combined  map[string]any
+	document  []byte
+	version   string
+	selectors map[string]selectorFile
+}
+
+func (s *Server) snapshot() state {
 	s.docMu.RLock()
 	defer s.docMu.RUnlock()
-	return s.combined, s.document, s.version
+	return state{s.combined, s.document, s.version, s.selectors}
+}
+
+func (s *Server) restore(st state) {
+	s.docMu.Lock()
+	defer s.docMu.Unlock()
+	s.combined, s.document, s.version, s.selectors = st.combined, st.document, st.version, st.selectors
+}
+
+// loadSelector hands the target a selector file under the change timeout. A target that is no SelectorLoader reads
+// the selector files itself, so there is nothing to wait for.
+func (s *Server) loadSelector(parent context.Context, name string) error {
+	loader, ok := s.target.(SelectorLoader)
+	if !ok {
+		return nil
+	}
+	data, version, _ := s.Selector(name)
+	ctx, cancel := context.WithTimeout(parent, s.cfg.ChangeTimeout)
+	defer cancel()
+	return loader.LoadSelector(ctx, name, data, version)
 }
 
 // response is the JSON body of every answer but the failures of /change.
@@ -195,11 +257,11 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithoutCancel(r.Context())
 	err := s.resume(ctx, config)
 	if err != nil {
-		previous, previousBytes, previousVersion := s.snapshot()
+		previous := s.snapshot()
 		s.restoreBaseline()
 		err = s.start(ctx, config)
 		if errors.Is(err, ErrUnknownConfiguration) {
-			s.setDocument(previous, previousBytes, previousVersion) // nothing was started, so nothing is restored
+			s.restore(previous) // nothing was started, so nothing is restored
 		}
 	}
 	// A start cancels a pending restart, as the launchpad's does, whether or not it gets ready. An unknown
@@ -224,21 +286,64 @@ func (s *Server) resume(parent context.Context, config string) error {
 	if !s.open || config != s.current || s.restart != nil || !s.known(config) || !s.target.Ready() {
 		return errNoResume
 	}
-	previous, previousBytes, previousVersion := s.snapshot()
-	if !s.restoreBaseline() {
-		return nil // the target holds the baseline already
+	previous := s.snapshot()
+	changed, selectors := s.restoreBaseline()
+	if changed {
+		ctx, cancel := context.WithTimeout(parent, s.cfg.ChangeTimeout)
+		defer cancel()
+		document, version := s.Document()
+		if err := s.target.Load(ctx, document, version); err != nil {
+			s.restore(previous)
+			return err
+		}
+		if err := s.render(document); err != nil {
+			s.log.Error("failed to render the combined flags", "error", err)
+		}
 	}
-	ctx, cancel := context.WithTimeout(parent, s.cfg.ChangeTimeout)
-	defer cancel()
-	document, version := s.Document()
-	if err := s.target.Load(ctx, document, version); err != nil {
-		s.setDocument(previous, previousBytes, previousVersion)
-		return err
+	if err := s.restoreSelectors(parent, selectors, previous.selectors, false); err != nil {
+		return err // the target holds the baseline flags already
 	}
-	if err := s.render(document); err != nil {
-		s.log.Error("failed to render the combined flags", "error", err)
+	if len(selectors) > 0 {
+		if err := s.renderSelectors(); err != nil {
+			s.log.Error("failed to render the selector files", "error", err)
+		}
 	}
 	return nil
+}
+
+// restoreSelectors hands the target the selector files restoreBaseline changed, one after the other. When a load
+// fails, the server keeps for each file what the target holds: the baseline for the files it took in, and the previous
+// file for the one it refused and the ones it was not handed. A timeout counts as taken in, as for the combined flags:
+// the target may still take it in late. With noRuntimeOK, a target without a runtime takes every file at its next
+// start, so ErrNoRuntime is no failure.
+func (s *Server) restoreSelectors(parent context.Context, names []string, previous map[string]selectorFile, noRuntimeOK bool) error {
+	for i, name := range names {
+		err := s.loadSelector(parent, name)
+		if err == nil || (noRuntimeOK && errors.Is(err, ErrNoRuntime)) {
+			continue
+		}
+		handed := i
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			handed = i + 1
+		}
+		s.keepSelectors(previous, names[handed:])
+		return err
+	}
+	return nil
+}
+
+// keepSelectors puts the previous version of the named selector files back.
+func (s *Server) keepSelectors(previous map[string]selectorFile, names []string) {
+	if len(names) == 0 {
+		return
+	}
+	s.docMu.Lock()
+	defer s.docMu.Unlock()
+	next := maps.Clone(s.selectors)
+	for _, name := range names {
+		next[name] = previous[name]
+	}
+	s.selectors = next
 }
 
 // errNotReady is a start that returned without the target being ready.
@@ -265,6 +370,9 @@ func (s *Server) start(ctx context.Context, config string) error {
 		document, _ := s.Document()
 		if renderErr := s.render(document); renderErr != nil {
 			s.log.Error("failed to render the combined flags", "error", renderErr)
+		}
+		if renderErr := s.renderSelectors(); renderErr != nil {
+			s.log.Error("failed to render the selector files", "error", renderErr)
 		}
 		err = s.target.Open(startCtx)
 	}
@@ -383,7 +491,8 @@ func (s *Server) cancelRestartLocked() {
 }
 
 // handleChange toggles the changing flag in the combined flags in memory, hands the new document to the target, and,
-// once the target holds it, renders it. It works during an outage, with the target closed behind its gate, as the
+// once the target holds it, renders it. Then it does the same for the metadata change file, when the raw flags hold
+// one. It works during an outage, with the target closed behind its gate, as the
 // launchpad's file watcher did; and with no runtime to load into it fails at once. If the target does not take the
 // document in, nothing is rendered; if the target refuses it, or has no runtime, the combined flags go back to what they
 // were. A timeout is neither: the target may still take the document in late, so the combined flags stay as they are.
@@ -399,32 +508,52 @@ func (s *Server) handleChange(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK, "success", fmt.Sprintf("Default variant successfully changed to '%s'\n", variant))
 }
 
-// handleReset restores the baseline flags without an outage: the target is not stopped, started or gated, and it holds
+// handleReset restores the baseline flags and selector files without an outage: the target is not stopped, started or gated, and it holds
 // the baseline when the answer is sent. It resets flags only; a stopped target stays stopped, and takes the baseline
 // when it starts. Like /change it renders the file during an outage. The OpenFeature provider TCK's control API describes it (OPTIONAL).
 func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	previous, previousBytes, previousVersion := s.snapshot()
-	if s.restoreBaseline() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), s.cfg.ChangeTimeout)
+	previous := s.snapshot()
+	changed, selectors := s.restoreBaseline()
+	// fail answers a load that failed. Nothing is rendered.
+	fail := func(err error) {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to reset flagd: Flags were not updated in time: %v", err))
+			return
+		}
+		respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to reset flagd: %v", err))
+	}
+	parent := context.WithoutCancel(r.Context())
+	if changed {
+		ctx, cancel := context.WithTimeout(parent, s.cfg.ChangeTimeout)
 		defer cancel()
 		document, version := s.Document()
 		// with no runtime to load into, the baseline is what the next start serves
 		if err := s.target.Load(ctx, document, version); err != nil && !errors.Is(err, ErrNoRuntime) {
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 				// As in /change, a timeout settles nothing: the target may still take the baseline in late, so the
-				// baseline stays the document and the next /change toggles from it. Nothing is rendered.
-				respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to reset flagd: Flags were not updated in time: %v", err))
-				return
+				// baseline stays the document and the next /change toggles from it. The selector files were not
+				// handed over, so the server keeps the ones the target holds.
+				s.keepSelectors(previous.selectors, selectors)
+			} else {
+				s.restore(previous) // a definite refusal
 			}
-			s.setDocument(previous, previousBytes, previousVersion) // a definite refusal
-			respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to reset flagd: %v", err))
+			fail(err)
 			return
 		}
 		if err := s.render(document); err != nil {
 			s.log.Error("failed to render the combined flags", "error", err)
+		}
+	}
+	if err := s.restoreSelectors(parent, selectors, previous.selectors, true); err != nil {
+		fail(err) // the target holds the baseline flags already
+		return
+	}
+	if len(selectors) > 0 {
+		if err := s.renderSelectors(); err != nil {
+			s.log.Error("failed to render the selector files", "error", err)
 		}
 	}
 	respond(w, http.StatusOK, "success", "flagd reset successfully")
@@ -473,7 +602,37 @@ func (s *Server) change(parent context.Context) (string, error) {
 	if err := s.render(document); err != nil {
 		return "", err
 	}
+	// A failure from here on leaves the changing flag toggled, loaded and rendered, as the launchpad, which writes
+	// changing-flag.json first, does: it is not rolled back.
+	if err := s.changeMetadata(parent); err != nil {
+		return "", err
+	}
 	return variant, nil
+}
+
+// changeMetadata toggles the metadata change file, hands it to the target and renders it, with the failure handling of
+// the combined flags: a refusal takes the file back, a timeout keeps it.
+func (s *Server) changeMetadata(parent context.Context) error {
+	previous := s.snapshot()
+	file, ok := previous.selectors[metadataChangeFile]
+	if !ok {
+		return nil
+	}
+	data, version, err := toggleMetadataChange(file.data)
+	if err != nil {
+		return err
+	}
+	next := maps.Clone(previous.selectors)
+	next[metadataChangeFile] = selectorFile{data: data, version: version}
+	s.setSelectors(next)
+	if err := s.loadSelector(parent, metadataChangeFile); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			return fmt.Errorf("Flags were not updated in time: %v", err) //nolint:staticcheck // the launchpad's text
+		}
+		s.setSelectors(previous.selectors) // a definite refusal
+		return err
+	}
+	return s.renderSelectors()
 }
 
 // cloneMap copies the combined flags, so that a change the target rejects leaves the previous state untouched.
