@@ -172,7 +172,8 @@ func TestLintPRRunsOnPullRequestWithoutCheckingOutOrRunningAnything(t *testing.T
 
 var specLintPaths = []string{
 	"docs/vision.md", "docs/requirements.md", "docs/glossary.md", "docs/use_cases.puml", "docs/use_cases/**",
-	"docs/test_cases/**", "docs/.spec-lint-baseline.json", ".github/scripts/aiup/**", ".github/workflows/spec-lint.yaml"}
+	"docs/test_cases/**", "docs/.spec-lint-baseline.json", ".github/scripts/aiup/**",
+	".github/scripts/check-status-sentence.py", ".github/scripts/test_check_status_sentence.py", ".github/workflows/spec-lint.yaml"}
 
 func TestSpecLintWorkflow(t *testing.T) { // SpecLintWorkflow.test_spec_lint_workflow
 	text := read(t, ".github", "workflows", "spec-lint.yaml")

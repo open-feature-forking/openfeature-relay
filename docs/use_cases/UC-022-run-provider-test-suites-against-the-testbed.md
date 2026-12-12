@@ -91,6 +91,18 @@
 2. The suite cannot reach the control API, and its first `/start` fails.
 3. Use case ends.
 
+### A11: Reset Fails or Times Out
+
+**Trigger:** The suite calls `/reset`, and the store rejects the baseline flags or a selector file, or does not hold them within the change timeout of 5 seconds (step 5; BR-010)  
+**Flow:**
+
+1. The testbed answers `500` with the JSON message `Failed to reset flagd: <reason>`; a timeout says `Flags were not updated in time`.
+2. When the store refused the combined flags, the in-memory flags and the selector files keep the change.
+3. When the combined flags timed out, the baseline stays the in-memory document, so the next `/change` toggles from it, and no selector file is handed over: the testbed keeps the files the target holds.
+4. When a selector file fails after the combined flags were taken in, the testbed keeps for each file what the target holds: the baseline for the files the target took in (a timeout included), the previous file for the one it refused and the ones not handed over.
+5. The rendered `allFlags.json` and selector files keep the changed state, because nothing is rendered after a failure.
+6. Use case ends.
+
 ## Postconditions
 
 ### Success Postconditions
@@ -142,7 +154,7 @@ The combined flags and the selector files reach the runtime through the testbed 
 
 ### BR-005: Minimal Testbed
 
-The testbed contains only the components a pinned provider suite exercises: the file and testbed sync providers, the flagd configuration format and evaluator, the flag evaluation and flag sync service endpoints, and its own `cmd`. It has no OFREP service endpoint, event collector, other sync provider or OpenTelemetry (noop telemetry).
+The testbed contains only the components a pinned provider suite exercises: the file and testbed sync providers, the flagd configuration format and evaluator, the flag evaluation, deprecated flag evaluation (`service/flag-evaluation-legacy`, which the manifest links and `TestTestbedManifestIsMinimal` requires) and flag sync service endpoints, and its own `cmd`. It has no OFREP service endpoint, event collector, other sync provider or OpenTelemetry (noop telemetry).
 
 ### BR-006: Test-Only
 
@@ -162,13 +174,24 @@ The control module knows no flagd type; a target supplies the behaviour (start, 
 
 ### BR-010: The Provider TCK Description Is the Contract
 
-The machine-readable contract of the control API is `specification/assets/provider-tck/openapi/control-api.yaml` of open-feature/spec ("OpenFeature Provider TCK — Backend Control API"), consumed at a pinned release of the Go module that embeds it (`test/testbed/go.mod`); the repository carries no description of its own. The control API serves every operation of it, the optional ones too: `POST /reset` restores the baseline flags and selector files in the running target without an outage, answers once the baseline is served, and starts no stopped target; `GET /healthz` answers `200 {"status":"ok"}` while the control port is open, during an outage as well. Both answer the method of the description only (BR-001). The flagd-testbed launchpad serves neither (`404`, which the description allows).
+The machine-readable contract of the control API is `specification/assets/provider-tck/openapi/control-api.yaml` of open-feature/spec ("OpenFeature Provider TCK — Backend Control API"), consumed at a pinned release of the Go module that embeds it (`test/testbed/go.mod`); the repository carries no description of its own.
+The control API serves every operation of it, the optional ones too: `POST /reset` restores the baseline flags and selector files in the running target without an outage, answers once the baseline is served, and starts no stopped target; `GET /healthz` answers `200 {"status":"ok"}` while the control port is open, during an outage as well.
+Both answer the method of the description only (BR-001).
+A `/reset` with no runtime to load into, which is the case after a failed switch, answers `200`, renders the baseline, and the baseline is what the next start serves.
+The flagd-testbed launchpad serves neither (`404`, which the description allows).
 
-The contract test validates every request and response of the control port, for both images, against the description. An answer the description lacks (`500` of `/start`, `/stop`, `/change` and `/reset`, `400` of `/restart`; for the launchpad also `500` of `/start` for an unknown configuration) is a listed difference. A request with a method the description lacks must get `405` with an `Allow` header from the relay testbed, except `GET` on the four paths of the interim exception, which is listed too; the launchpad's answer to it is not validated, and so is a promise the launchpad does not keep (the answer of `/start` and `/change` before the new flags are served, a `/start` that keeps the changes of `/change`, overlapping calls); the test fails on a difference that is not listed and on one that has gone. Candidates for the description, which says nothing about them: `500` for a failed `/start`, `/stop`, `/change` and `/reset`, `400` for a `seconds` that is no non-negative integer, and `405` for a method it lacks. A completeness check compares the paths and statuses that the sources of the testbed and the launchpad route and answer with the description.
+The contract test validates every request and response of the control port, for both images, against the description. An answer the description lacks (`500` of `/start`, `/stop`, `/change` and `/reset`, `400` of `/restart`; for the launchpad also `500` of `/start` for an unknown configuration) is a listed difference, and the test fails on an answer that is not listed and on a listed one that has gone, for both images.
+A request with a method the description lacks must get `405` with an `Allow` header from the relay testbed, except `GET` on the four paths of the interim exception (BR-001), which is listed too; the launchpad's answer to it is not validated.
+Candidates for the description, which says nothing about them: `500` for a failed `/start`, `/stop`, `/change` and `/reset`, `400` for a `seconds` that is no non-negative integer, and `405` for a method it lacks.
+A promise of the description that the launchpad does not keep (the answer of `/start` and `/change` before the new flags are served, a `/start` that keeps the changes of `/change`, overlapping calls) is only logged for the launchpad as `DISAGREEMENT (launchpad)`, because the race is not deterministic.
+The relay testbed must keep every promise, and the test fails when it does not.
+A completeness check compares the paths and statuses that the sources of the testbed and the launchpad route and answer with the description.
 
 ## Accepted Test Gaps
 
-This use case is `Implemented`: the main success scenario, every alternative flow and every business rule have an automated test, and both the flagd-testbed image and the relay testbed pass the RPC and in-process suites with the same scenarios in CI (`testbed` job). No test case under `docs/test_cases/` covers it yet. These parts are accepted gaps:
+This use case is `Implemented`: the main success scenario, every alternative flow and every business rule have an automated test, and both the flagd-testbed image and the relay testbed pass the RPC and in-process suites with the same scenarios in CI (`testbed` job).
+No test case under `docs/test_cases/` is `Implemented` yet: TC-008 stays `Draft` until a full run of `build` on a commit that contains #326 (ce94fc52) is green.
+These parts are accepted gaps:
 
 - Fault injection and `/faults`: #194.
 - A public `/fetch` call: #195.

@@ -1,5 +1,5 @@
 # The differences between the pinned flagd release (test/upgrade/baseline) and the flagd-full that the Builder made that the project lead accepts
-# (UC-009 Q5). The differential in upgrade_test.go fails on any other difference. An entry of kind #78 names an item
+# (UC-009 BR-009). The differential in upgrade_test.go fails on any other difference. An entry of kind #78 names an item
 # of issue 78 (testdata/issue-78.txt; make refresh-issue-78); every item needs an entry, and every entry an item.
 # `observations` are the differences of the differential that the entry allows: the scenario, the key and the values
 # both flagds show ("<not observed>" for a key one of them lacks). A difference with other values fails, and an

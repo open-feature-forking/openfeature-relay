@@ -5,6 +5,7 @@ package testbed
 // enforces a ping policy.
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -174,6 +175,24 @@ func (n *node) resolves() bool {
 	return resp.StatusCode == http.StatusOK
 }
 
+// variant is the value flagd-full resolves for the string flag, or "" when it does not answer 200.
+func (n *node) variant(flag string) string {
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Post(
+		"http://"+net.JoinHostPort(n.ip, fmt.Sprint(portEvaluation))+evaluationPath+"ResolveString",
+		"application/json", strings.NewReader(`{"flagKey":"`+flag+`","context":{}}`))
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Value string `json:"value"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&out) != nil {
+		return ""
+	}
+	return out.Value
+}
+
 // exited waits for the container to stop and returns its exit code.
 func (n *node) exited(within time.Duration) (int, bool) {
 	n.t.Helper()
@@ -193,7 +212,8 @@ func (n *node) exited(within time.Duration) (int, bool) {
 }
 
 // TestGRPCSourceReconnects: /restart closes the testbed's listeners for real, and flagd-full waits retryBackoffMaxMs
-// between the end of the stream and the next attempt (Q4: the delay is a lower bound, because the layers add up).
+// between the end of the stream and the next attempt (Q4: the delay is a lower bound, because the layers add up). While
+// the gate is closed it keeps resolving the flags it accepted (UC-023 A3).
 func TestGRPCSourceReconnects(t *testing.T) {
 	b, image := relayBed(t)
 	const backoffMax = 2 * time.Second
@@ -201,13 +221,20 @@ func TestGRPCSourceReconnects(t *testing.T) {
 	n.requireReady()
 	require.True(t, n.resolves(), "the flags came over sync; logs:\n%s", n.text())
 
-	b.requireOK(t, "/restart?seconds=3")
+	b.requireOK(t, "/restart?seconds=5")
 	b.requireRefused(portSync)
+	// UC-023 A3: the gate is closed, and flagd-full keeps the flags it accepted
+	require.True(t, n.resolves(), "flagd-full resolves while the testbed gate is closed; logs:\n%s", n.text())
 
 	var ended, reopened time.Time
+	var probed, resolvedAfterEnd bool
 	require.Eventually(t, func() bool {
 		stream := n.find("error with stream listener")
 		again := n.find("connection re-established")
+		if len(stream) > 0 && !probed && b.refused(portSync) {
+			// the stream has ended and the gate is still closed
+			probed, resolvedAfterEnd = true, n.resolves()
+		}
 		if len(stream) == 0 || len(again) == 0 {
 			return false
 		}
@@ -217,9 +244,17 @@ func TestGRPCSourceReconnects(t *testing.T) {
 
 	require.GreaterOrEqual(t, reopened.Sub(ended), backoffMax, "the stream was re-opened before retryBackoffMaxMs")
 	require.Less(t, reopened.Sub(ended), 30*time.Second, "the stream was not re-opened in reasonable time")
+	require.True(t, probed, "flagd-full was probed after its stream ended while the gate was closed; logs:\n%s", n.text())
+	require.True(t, resolvedAfterEnd, "flagd-full resolves after its stream ended, with the gate closed; logs:\n%s", n.text())
 	b.waitReady(30 * time.Second)
 	require.True(t, n.ready(), "flagd-full stays ready; logs:\n%s", n.text())
 	require.True(t, n.resolves(), "flagd-full still evaluates")
+
+	// the returned stream applies a new payload: /change flips the default variant of changing-flag
+	require.Equal(t, "foo", n.variant("changing-flag"), "the flag before the change; logs:\n%s", n.text())
+	b.requireOK(t, "/change")
+	require.Eventually(t, func() bool { return n.variant("changing-flag") == "bar" }, 30*time.Second, 200*time.Millisecond,
+		"flagd-full applies the payload sent after the outage; logs:\n%s", n.text())
 }
 
 // TestGRPCSourceFatalCode: the permission-denied listener of envoy refuses the first call, and a listed fatal code ends

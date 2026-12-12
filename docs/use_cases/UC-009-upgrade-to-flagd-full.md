@@ -121,9 +121,21 @@ Binary archives follow today's release pattern with the distribution name in the
 
 flagd-full applies no staleness limit unless the Operator configures one, so readiness behaves as before the upgrade (C-003). With a configured limit, readiness fails while the last contact with a source is older than it (FR-052).
 
+### BR-009: Accepted Differences
+
+The upgrade differential fails on any difference between the pinned flagd release and flagd-full that `test/upgrade/accepted.yaml` does not list, and on a listed observation that no difference matched.
+An entry is one of three kinds.
+An item of #78 is a behaviour change approved before the drop-in rule; every item of #78 has exactly one entry, and each entry is shown by an observation of a scenario or pinned by a named test.
+A known break names the use case that removes it and the sentence of the migration guide that lists it.
+An unreleased upstream change names the upstream commit that explains a difference no flagd release has yet, allows exactly the values listed, and fails as unfired once the pin is a release that has the change, which is the signal to remove it.
+A difference that fits none of them is a defect, not an accepted change.
+
+The OFREP evaluation span carries the `feature_flag` attributes of upstream change #2106, which is released after flagd v0.19.0 and which this repository carries.
+Its entry is an unreleased upstream change, accepted pending the project lead's confirmation: #320 left the decision to the project lead, and none is recorded yet.
+
 ## Delivered by Later Use Cases
 
-This use case is `Implemented`: flagd-full is the committed output of the Builder, its binary and image are built from that source with today's names, tags and contents, the upgrade differential shows no difference but the accepted ones, the spans (but for the attributes of an upstream change no release has yet), the startup time and the test-harness suites match, and the migration notes list every accepted change. These parts are delivered by the use cases named here, and are accepted gaps of this one:
+This use case is `Tested`: flagd-full is the committed output of the Builder, its binary and image are built from that source with today's names, tags and contents, the upgrade differential shows no difference but the accepted ones, the spans (but for the attributes of an upstream change no release has yet), the startup time and the test-harness suites match, and the migration notes list every accepted change. These parts are delivered by the use cases named here, and are accepted gaps of this one:
 
 | Gap | Delivered by |
 |-----|--------------|
