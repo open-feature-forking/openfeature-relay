@@ -181,7 +181,7 @@ A completeness check compares the paths and statuses that the sources of the tes
 ## Accepted Test Gaps
 
 This use case is `Tested`: the main success scenario, every alternative flow and every business rule have an automated test, and both the flagd-testbed image and the relay testbed pass the RPC and in-process suites with the same scenarios in CI (`testbed` job).
-TC-008 is `Implemented`: its full run 48970972151 of `build` on `ce94fc52`, which contains #326, is green, and every step names a test that ran in it.
+TC-008 is `Implemented`: its full run 48970972151 of `build` on `ce94fc52`, which contains #326, is green, and every step names a test that exists and whose package or job passed in it.
 These parts are accepted gaps:
 
 - Fault injection and `/faults`: #194.
