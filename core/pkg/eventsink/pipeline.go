@@ -11,7 +11,6 @@ import (
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/telemetry"
-	"go.uber.org/zap"
 )
 
 // DroppedMetric counts the events a sink did not get, with the attributes sink, kind and reason.
@@ -29,12 +28,6 @@ const (
 // first drop of a cause and then at most once per interval, with the drops since the previous line.
 const DropLogInterval = time.Minute
 
-// dropLog is the state of the drop lines of one cause.
-type dropLog struct {
-	last    time.Time // when the last line of the cause was written; zero before the first
-	pending int       // events dropped for the cause since that line
-}
-
 // Pipeline feeds one sink from the event bus: it subscribes for the sink's kinds with a bounded buffer, batches
 // the events, delivers the batches one at a time and retries failed ones. The subscription's channel is the only
 // queue. Every event the sink does not get is counted once through the telemetry provider.
@@ -48,8 +41,9 @@ type Pipeline struct {
 	logger   *logger.Logger
 	logEvery time.Duration
 	now      func() time.Time
-	// drops holds the drop lines per cause; only flush writes it, under mu.
-	drops map[string]*dropLog
+	// drops holds the drop accounting per reason. The map is fixed at construction; dropMu guards the lines' errors.
+	drops  map[string]*dropLine
+	dropMu sync.Mutex
 
 	// deliverCtx ends the delivery in progress; Close cancels it when its context expires.
 	deliverCtx context.Context
@@ -102,17 +96,20 @@ func NewPipeline(bus *events.Bus, f Factory, settings Settings, opts ...Option) 
 
 	p := &Pipeline{
 		sinkType: f.Type(), sink: sink, opts: o, backoff: defaultBackoff, done: make(chan struct{}),
-		logger: settings.Logger, logEvery: DropLogInterval, now: time.Now, drops: map[string]*dropLog{},
+		logger: settings.Logger, logEvery: DropLogInterval, now: time.Now, drops: newDropLines(),
 		dropped: settings.Telemetry.Meter("flagd.eventsink").Int64Counter(DroppedMetric,
 			telemetry.WithDescription("Events an event sink did not get"), telemetry.WithUnit("{event}")),
 	}
 	for _, opt := range opts {
 		opt(p)
 	}
+	if p.logEvery <= 0 {
+		p.logEvery = DropLogInterval
+	}
 	p.deliverCtx, p.cancel = context.WithCancel(context.Background())
 	p.sub = bus.Subscribe(events.SubscribeOptions{
 		Kinds: kinds, Buffer: o.BufferSize,
-		OnDrop: func(k events.Kind) { p.drop(k, ReasonBufferFull, 1) },
+		OnDrop: func(k events.Kind) { p.drop(k, ReasonBufferFull, 1); p.account(ReasonBufferFull, 1) },
 	})
 	go p.run()
 	return p, nil
@@ -131,6 +128,7 @@ func (p *Pipeline) dropAll(batch []events.Event, reason string) {
 	for kind, n := range counts {
 		p.drop(kind, reason, n)
 	}
+	p.account(reason, len(batch))
 }
 
 // Close stops the subscription and waits for the events still buffered to be delivered. When ctx ends first, the
@@ -185,6 +183,10 @@ func (p *Pipeline) run() {
 			_ = c.Close()
 		}
 	}()
+	// Runs before the sink is closed and before done is closed: the suppressed drops are reported first.
+	defer p.flushSuppressed()
+	logTick := time.NewTicker(p.logEvery)
+	defer logTick.Stop()
 
 	ch := p.sub.C()
 	timer := time.NewTimer(time.Hour)
@@ -202,6 +204,7 @@ func (p *Pipeline) run() {
 			if p.accounted {
 				p.mu.Unlock()
 				p.drop(e.EventKind(), ReasonShutdown, 1)
+				p.account(ReasonShutdown, 1)
 				return
 			}
 			p.batch = append(p.batch, e)
@@ -215,6 +218,8 @@ func (p *Pipeline) run() {
 			}
 		case <-timer.C:
 			p.flush()
+		case <-logTick.C:
+			p.flushSuppressed()
 		}
 	}
 }
@@ -240,27 +245,9 @@ func (p *Pipeline) flush() {
 	}
 	p.inflight = nil
 	if reason != "" {
+		p.noteErr(reason, err)
 		p.dropAll(batch, reason)
-		p.logDrop(reason, err, len(batch))
 	}
-}
-
-// logDrop writes the drop line of the cause, unless one was written less than the interval ago. The line counts
-// the events dropped for the cause since the previous line, this batch included.
-func (p *Pipeline) logDrop(reason string, err error, n int) {
-	d := p.drops[reason]
-	if d == nil {
-		d = &dropLog{}
-		p.drops[reason] = d
-	}
-	d.pending += n
-	now := p.now()
-	if !d.last.IsZero() && now.Sub(d.last) < p.logEvery {
-		return
-	}
-	p.logger.Warn("event sink dropped events",
-		zap.String("sink", p.sinkType), zap.String("reason", reason), zap.Error(err), zap.Int("dropped", d.pending))
-	d.last, d.pending = now, 0
 }
 
 // deliver returns the reason the batch is dropped with the error of its last attempt, or "" and nil where the batch

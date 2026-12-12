@@ -3,7 +3,8 @@ package eventsink_test
 import (
 	"context"
 	"errors"
-	"sync"
+	"fmt"
+	"net/url"
 	"testing"
 	"time"
 
@@ -83,45 +84,26 @@ func TestDropsLoggedPerCause(t *testing.T) {
 	require.True(t, reasons[eventsink.ReasonRetriesExhausted])
 }
 
-// stepClock is a clock the test sets. Calls counts the readings, which the pipeline makes once per drop.
-type stepClock struct {
-	mu    sync.Mutex
-	at    time.Time
-	calls int
-}
-
-func (c *stepClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.calls++
-	return c.at
-}
-
-func (c *stepClock) Set(at time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.at = at
-}
-
-func (c *stepClock) Calls() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.calls
-}
-
 // TestDropLineCountsDropsSinceTheLastLine pins that drops within the interval of a line are not written but are
-// counted in the next line of their cause.
+// counted in the next line of their cause. The clock is read from the number of drops counted so far, which the
+// pipeline's run goroutine advances one drop at a time, so the test needs no sleeps.
 func TestDropLineCountsDropsSinceTheLastLine(t *testing.T) {
 	sink := &fakeSink{fail: func(int) error { return eventsink.Permanent(errors.New("401 Unauthorized")) }}
-	clk := &stepClock{at: time.Unix(0, 0)}
-	p, bus, _, logs := startLogged(t, sink, map[string]any{"batchSize": 1},
-		eventsink.WithDropLog(time.Minute, clk.Now))
-
 	at := []time.Duration{0, 10 * time.Second, 20 * time.Second, 70 * time.Second}
-	for i, d := range at {
-		clk.Set(time.Unix(0, 0).Add(d))
+	var drops *eventsinktest.Drops
+	clock := func() time.Time {
+		i := min(max(drops.Total()-1, 0), len(at)-1)
+		return time.Unix(0, 0).Add(at[i])
+	}
+	var p *eventsink.Pipeline
+	var bus *events.Bus
+	var logs *observer.ObservedLogs
+	p, bus, drops, logs = startLogged(t, sink, map[string]any{"batchSize": 1},
+		eventsink.WithDropLog(time.Minute, clock))
+
+	for i := range at {
 		bus.Publish(evaluation(i))
-		require.Eventually(t, func() bool { return clk.Calls() == i+1 }, 5*time.Second, time.Millisecond)
+		require.Eventually(t, func() bool { return drops.Total() == i+1 }, 5*time.Second, time.Millisecond)
 	}
 	require.NoError(t, closeWithin(t, p, 5*time.Second))
 
@@ -129,4 +111,101 @@ func TestDropLineCountsDropsSinceTheLastLine(t *testing.T) {
 	require.Len(t, lines, 2, "the first drop and the first drop after the interval")
 	require.EqualValues(t, 1, lines[0].ContextMap()["dropped"])
 	require.EqualValues(t, 3, lines[1].ContextMap()["dropped"], "the two suppressed drops and the one that wrote the line")
+}
+
+// TestSuppressedDropsReportedAtClose pins that drops suppressed within the interval are reported by a line labelled
+// as suppressed when the pipeline closes, so that a failure that stops before the next drop is still counted.
+func TestSuppressedDropsReportedAtClose(t *testing.T) {
+	sink := &fakeSink{fail: func(int) error { return eventsink.Permanent(errors.New("401 Unauthorized")) }}
+	p, bus, drops, logs := startLogged(t, sink, map[string]any{"batchSize": 1}, eventsink.WithDropLog(time.Hour, time.Now))
+	for i := range 3 {
+		bus.Publish(evaluation(i))
+	}
+	require.Eventually(t, func() bool { return drops.Count(eventsink.ReasonPermanent) == 3 }, 5*time.Second, time.Millisecond)
+	require.NoError(t, closeWithin(t, p, 5*time.Second))
+
+	first := logs.FilterMessage("event sink dropped events").All()
+	require.Len(t, first, 1)
+	require.EqualValues(t, 1, first[0].ContextMap()["dropped"])
+	suppressed := logs.FilterMessage("event sink dropped events, suppressed since the last line").All()
+	require.Len(t, suppressed, 1, "the two suppressed drops are reported at close")
+	require.EqualValues(t, 2, suppressed[0].ContextMap()["suppressed"])
+	require.Equal(t, "permanent", suppressed[0].ContextMap()["reason"])
+}
+
+// TestSuppressedDropsReportedAtTheEndOfTheInterval pins that suppressed drops are reported when their interval ends,
+// while the pipeline still runs.
+func TestSuppressedDropsReportedAtTheEndOfTheInterval(t *testing.T) {
+	sink := &fakeSink{fail: func(int) error { return eventsink.Permanent(errors.New("401 Unauthorized")) }}
+	p, bus, drops, logs := startLogged(t, sink, map[string]any{"batchSize": 1}, eventsink.WithDropLog(20*time.Millisecond, time.Now))
+	bus.Publish(evaluation(0))
+	require.Eventually(t, func() bool { return drops.Count(eventsink.ReasonPermanent) == 1 }, 5*time.Second, time.Millisecond)
+	bus.Publish(evaluation(1))
+	bus.Publish(evaluation(2))
+	require.Eventually(t, func() bool { return drops.Count(eventsink.ReasonPermanent) == 3 }, 5*time.Second, time.Millisecond)
+
+	// The trailing line comes from the interval's end while the pipeline still runs, not from Close.
+	require.Eventually(t, func() bool {
+		return logs.FilterMessage("event sink dropped events, suppressed since the last line").Len() > 0
+	}, 5*time.Second, time.Millisecond)
+	require.NoError(t, closeWithin(t, p, 5*time.Second))
+	total := int64(0)
+	for _, l := range logs.FilterMessageSnippet("event sink dropped events").All() {
+		m := l.ContextMap()
+		if v, ok := m["dropped"]; ok {
+			total += v.(int64)
+		}
+		if v, ok := m["suppressed"]; ok {
+			total += v.(int64)
+		}
+	}
+	require.EqualValues(t, 3, total, "every drop is in exactly one line")
+}
+
+// TestBufferFullAndShutdownDropsAreLogged pins that drops for a full buffer and for shutdown go through the same
+// limiter as the delivery drops.
+func TestBufferFullAndShutdownDropsAreLogged(t *testing.T) {
+	sink := &fakeSink{}
+	release := sink.stall()
+	p, bus, drops, logs := startLogged(t, sink, map[string]any{"batchSize": 1, "bufferSize": 1})
+	for i := range 10 {
+		bus.Publish(evaluation(i))
+	}
+	require.Eventually(t, func() bool { return drops.Count(eventsink.ReasonBufferFull) > 0 }, 5*time.Second, time.Millisecond)
+	require.Equal(t, 1, logs.FilterMessage("event sink dropped events").FilterField(zap.String("reason", eventsink.ReasonBufferFull)).Len())
+
+	_ = closeWithin(t, p, 50*time.Millisecond) // the delivery is stuck: the close gives up and counts the rest
+	release()
+	require.Eventually(t, func() bool { return drops.Count(eventsink.ReasonShutdown) > 0 }, 5*time.Second, time.Millisecond)
+	require.Equal(t, 1, logs.FilterMessage("event sink dropped events").FilterField(zap.String("reason", eventsink.ReasonShutdown)).Len())
+}
+
+// TestDropLineHidesURLSecrets pins that a sink's error, which may wrap the URL it failed on, is logged without the
+// URL's userinfo, path or query: only the scheme and the host remain.
+func TestDropLineHidesURLSecrets(t *testing.T) {
+	const raw = "http://user:pw@127.0.0.1:1/hook/SECRETPATH?token=SECRETTOKEN"
+	tests := map[string]error{
+		"posting (Post error)": fmt.Errorf("posting the batch: %w", &url.Error{
+			Op: "Post", URL: "http://user:***@127.0.0.1:1/hook/SECRETPATH?token=SECRETTOKEN", Err: errors.New("connection refused"),
+		}),
+		"building the request": &url.Error{Op: "parse", URL: raw, Err: errors.New("invalid URI for request")},
+	}
+	for name, refusal := range tests {
+		t.Run(name, func(t *testing.T) {
+			sink := &fakeSink{fail: func(int) error { return eventsink.Permanent(refusal) }}
+			p, bus, _, logs := startLogged(t, sink, map[string]any{"batchSize": 1})
+			bus.Publish(evaluation(0))
+			require.NoError(t, closeWithin(t, p, 5*time.Second))
+
+			lines := logs.FilterMessageSnippet("event sink dropped events").All()
+			require.NotEmpty(t, lines)
+			for _, l := range lines {
+				text := l.Message + fmt.Sprint(l.ContextMap())
+				for _, secret := range []string{"SECRET", "pw@", "user:", "token="} {
+					require.NotContains(t, text, secret, "a log line holds a URL secret")
+				}
+			}
+			require.Contains(t, fmt.Sprint(lines[0].ContextMap()["error"]), "127.0.0.1:1", "the host stays")
+		})
+	}
 }

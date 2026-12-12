@@ -80,7 +80,8 @@ func startEventSinks(
 			return started, fmt.Errorf("the event sink factory at position %d declares: %w", i, err)
 		}
 		p, err := eventsink.NewPipeline(bus, c.Factory, eventsink.Settings{
-			Logger:    logger.WithFields(zap.String("component", "eventsink"), zap.String("eventsink", c.Factory.Type())),
+			// position tells two sinks of one type apart in the log: an event sink has no name of its own.
+			Logger:    logger.WithFields(zap.String("component", "eventsink"), zap.String("eventsink", c.Factory.Type()), zap.Int("position", i)),
 			Telemetry: tp,
 			Config:    c.Config,
 		})

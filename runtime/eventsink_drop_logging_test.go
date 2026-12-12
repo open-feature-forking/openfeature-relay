@@ -68,6 +68,7 @@ func TestDroppedBatchIsLogged(t *testing.T) {
 	require.Equal(t, zapcore.WarnLevel, lines[0].Level)
 	fields := lines[0].ContextMap()
 	require.Equal(t, "webhook", fields["sink"])
+	require.EqualValues(t, 0, fields["position"], "the sink's place in the configuration")
 	require.Equal(t, eventsink.ReasonPermanent, fields["reason"])
 	require.Contains(t, fields["error"], "401 Unauthorized")
 	require.EqualValues(t, 1, fields["dropped"])
