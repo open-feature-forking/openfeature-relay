@@ -210,3 +210,26 @@ func TestEvaluationsAfterCloseAreErrors(t *testing.T) {
 	require.Equal(t, model.ErrorReason, res.Reason)
 	require.NotEmpty(t, res.ErrorCode)
 }
+
+// Dropping an entry forgets its compiled form only when no kept entry is the same prepared flag.
+func TestRetainKeepsACompiledFormAKeptEntryShares(t *testing.T) {
+	engine, err := fe.NewFlagEvaluator(fe.WithPermissiveValidation())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = engine.Close() })
+	prepare := func(onValue string) fe.PreparedFlag {
+		flags, err := engine.PrepareFlags(`{"flags": {` + targeted("t", onValue) + `}}`)
+		require.NoError(t, err)
+		return flags["t"]
+	}
+	var forgotten []fe.PreparedFlag
+	m := newMemo(func(flags ...fe.PreparedFlag) { forgotten = append(forgotten, flags...) })
+	shared, other := prepare("v1"), prepare("v2")
+	m.put("fp-a", shared)
+	m.put("fp-b", shared)
+	m.put("fp-c", other)
+
+	m.retain(map[string]struct{}{"fp-a": {}})
+	require.Equal(t, 1, m.len())
+	require.Len(t, forgotten, 1, "fp-b shares fp-a's compiled form; only fp-c's is forgotten")
+	require.True(t, forgotten[0].Same(other))
+}
