@@ -53,4 +53,4 @@ All tests above run in the `test` job (`make test`) on every pull request.
 
 | Step | Gap |
 |------|-----|
-| 5 | No real tag is pushed; `test/release` simulates the release with a `file://` proxy (see TC-002 gap 8). |
+| 5 | No real tag is pushed; `test/release` simulates the release with a `file://` proxy (see TC-002 gap 8, [#352](https://github.com/open-feature-forking/openfeature-relay/issues/352)). |

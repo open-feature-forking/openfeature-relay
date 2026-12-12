@@ -8,7 +8,7 @@
 **Secondary Actors:** flagd Test Harness  
 **Goal:** An in-process provider validates and evaluates flags locally with the same configuration format and evaluator its remote evaluation uses (flagd's, or a vendor's engine module), pulling in only those, the core module and the sync providers it supports, and leaving observability to hooks  
 **Trigger:** Provider Author decides to add in-process evaluation to a provider  
-**Status:** Implemented  
+**Status:** Tested  
 
 **Requirements:** [FR-040, FR-041, FR-042, FR-044, FR-048, NFR-005, C-010](../requirements.md)
 
@@ -158,7 +158,7 @@ For a vendor's in-process provider, BR-002, BR-005 and BR-006 apply to the vendo
 
 ## Delivered by Later Use Cases
 
-This use case is `Implemented` for the embeddable side: the configuration format, the evaluator, the core module and each sync provider are modules of their own, free of telemetry, transport and platform clients where the business rules require it, with the testbed's evaluator suite passing and three in-process example modules (flagd's evaluator with the file and the gRPC sync provider, and an example engine module) that assert on their own graphs, resolving through the core module's typed adapter. These parts are delivered by the use cases named here, and are accepted gaps of this one:
+This use case is `Tested` for the embeddable side, by [TC-006](../test_cases/TC-006-in-process-providers-behind-a-configuration-proxy.md) (steps 3, 5 and 7; its step 10 is the gap on the in-process test suite below): the configuration format, the evaluator, the core module and each sync provider are modules of their own, free of telemetry, transport and platform clients where the business rules require it, with the testbed's evaluator suite passing and three in-process example modules (flagd's evaluator with the file and the gRPC sync provider, and an example engine module) that assert on their own graphs, resolving through the core module's typed adapter. These parts are delivered by the use cases named here, and are accepted gaps of this one:
 
 - BR-009's vendor acceptance suite (the vendor's engine module is embedded and resolves through the typed adapter, tested with the example engine module of UC-007; the vendor's own suite and remote evaluation are the vendor's): UC-019.
 - Steps 10–11, BR-005 and A8 at provider level (the flagd Test Harness in-process suite run against an in-process provider): #156 (provider migration, after the PoC) migrates the Go provider to these modules. At evaluator level the testbed's evaluator suite passes here, through the same evaluator flagd-full uses.

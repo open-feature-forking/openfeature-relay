@@ -16,7 +16,7 @@
 
 - The images `testbed-relay:grpc-sync` (`distributions/flagd-testbed/Dockerfile`) and `flagd-full:grpc-sync` (`flagd/build.Dockerfile`) are built by `make testbed-grpc-sync`.
 - The Envoy image and the configuration `envoyPermissionDenied` of `test/testbed/grpcsync_test.go` provide the refusing upstream on port 9212.
-- Docker is available (`testbed-grpc-sync` job); podman works on a network that gives containers addresses.
+- Docker is available (`testbed-grpc-sync` job). Podman works too (`CONTAINER_ENGINE=podman`): with any engine but docker, each test creates a network of its own, so that flagd-full reaches the testbed by its address. `TESTBED_REQUIRE_DIRECT=1`, set in the job, makes a container the host cannot reach a failure instead of a fallback to published ports.
 
 ## Flow
 
@@ -31,7 +31,7 @@
 | 7 | Refused with fatal code | Against an upstream that answers `PERMISSION_DENIED` before the first payload, flagd-full ends naming the source and the code; without the code listed it keeps retrying | `"fatalStatusCodes":["PERMISSION_DENIED"]` | [UC-023](../use_cases/UC-023-sync-from-an-upstream-flag-sync-endpoint.md) | `TestFatalCodeOnFirstRecvStopsSync`, `TestFatalCodeAfterFirstPayloadIsRetried`, `TestStatusNameIsWhatTheOperatorWrites` (`sync/flagd-grpc`); `TestRuntimeExitsOnFatalGRPCCode` (`runtime`); end to end: `TestGRPCSourceFatalCode` (`test/testbed`) |
 | 8 | Verify exit | flagd-full exits with a non-zero code and logs the source and the code | - | - | `TestGRPCSourceFatalCode` (`test/testbed`); `TestRuntimeExitsOnFatalGRPCCode` (`runtime`) |
 
-The `sync/flagd-grpc`, `sync/builder`, `core`, `runtime` and `runtime/cmd` tests run in the `test` job (`make test`) on every pull request. The `test/testbed` tests (`TestGRPCSource*`) run flagd-full against the relay testbed only in the `testbed-grpc-sync` job (`make testbed-grpc-sync`), with `FULL_CI` or a manual run.
+The `sync/flagd-grpc`, `sync/builder`, `core`, `runtime` and `runtime/cmd` tests run in the `test` job (`make test`) on every pull request. The `test/testbed` tests (`TestGRPCSource*`) run flagd-full against the relay testbed only in the `testbed-grpc-sync` job (`make testbed-grpc-sync`), with `FULL_CI`, on the nightly schedule or from a manual run.
 
 ## Validation
 
@@ -46,5 +46,5 @@ The `sync/flagd-grpc`, `sync/builder`, `core`, `runtime` and `runtime/cmd` tests
 ## Gaps
 
 Every step is covered on every pull request at the level of the sync provider and the runtime.
-The end-to-end run of flagd-full against the relay testbed is gated (`FULL_CI` or a manual run).
+The end-to-end run of flagd-full against the relay testbed is gated (`FULL_CI`, the nightly schedule or a manual run).
 The keepalive pings themselves are left to the gRPC library; the tests check the parameters reach the dial.

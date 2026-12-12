@@ -53,7 +53,7 @@
 **Trigger:** The upstream refuses connections or ends the stream (step 3)
 **Flow:**
 
-1. System retries as BR-003 sets, and the source keeps its last accepted flags meanwhile.
+1. System retries on the schedule BR-003 sets when the source sets `retryBackoffMs` or `retryBackoffMaxMs`, and on the schedule it always had otherwise ([the settings](../relay/grpc-source.md)), and the source keeps its last accepted flags meanwhile.
 2. The upstream returns, and the use case continues at step 3.
 
 ### A4: Source Without a `grpc` Object
@@ -114,3 +114,10 @@ By default the sync provider is ready when its stream opens. With `readyOnFirstP
 ### BR-009: Dial Options Override
 
 When an embedder replaces the dial options, the selector header still applies on top of them, and the retry settings and the keepalive do not, because the override owns the dial. The distribution's instrumentation applies on both paths.
+
+## Accepted Test Gaps
+
+This use case is `Tested` by [TC-009](../test_cases/TC-009-grpc-source-from-an-upstream-flag-sync-endpoint.md): every step and alternative flow has a test at the level of the sync provider and the runtime on every pull request. These parts are accepted gaps of this use case:
+
+- The end-to-end run of flagd-full against the relay testbed (`TestGRPCSource*`, `testbed-grpc-sync` job) is gated: it runs with `FULL_CI`, on the nightly schedule and from a manual run, not on every pull request.
+- The keepalive pings themselves are left to the gRPC library; the tests check that the parameters reach the dial (BR-005).

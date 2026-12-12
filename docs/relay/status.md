@@ -10,8 +10,9 @@ What runs by default is flagd-full, which is flagd built from this repository by
 
 ## Done
 
-Steps 1 to 16 and step 19 of the proof of concept are done; step 12's release runs as a dry run.
+Steps 1 to 16 of the proof of concept are done; step 12's release runs as a dry run.
 A use case counts as done when its **Status** line reads `Implemented`, or `Tested` once a test case under `docs/test_cases/` covers it.
+A use case is `Tested` when a test case covers its main success scenario: every step the relay owns names an automated test there, and every remaining gap is a step that belongs to someone else (the Container Registry, a provider) or to a later use case, and says so with its owner. A use case with a main-scenario step of the relay's own that no test covers, or with a gap that names no owner, stays `Implemented`, and its gap section says which.
 A test case is `Draft` while it is written, and `Implemented` once every step of its flow names an automated test that exists and runs in CI, with the steps that are not covered listed under Gaps. A test case whose covering job is red stays `Draft`.
 
 - **Evaluator without telemetry, with a boundary**: the evaluator no longer imports OpenTelemetry, and `depguard` rules and a CI check keep OpenTelemetry, gRPC, ConnectRPC, Kubernetes and cloud SDKs out of its dependencies (FR-040, NFR-005).
@@ -52,18 +53,19 @@ A newer push to a pull request cancels its running build.
 | linters, dependency rules, module and evaluator boundaries, package coverage, the modules flagd-full links, no `golang.org/x/exp` | `lint` | NFR-004, NFR-005, NFR-012 |
 | unit tests of every module with `-race`, the examples, the evaluator testkit, and the standard distributions' bounds and verdicts against flagd-full | `test` (`make test`) | NFR-004, NFR-011, FR-026 |
 | the generated command line reference matches the code | `docs-check` | |
-| flagd-full built from its manifest by the builder, its components checked, the CLI pins and the flagsmith distribution built | `builder-e2e` | FR-005, FR-006, FR-027, NFR-008 |
+| flagd-full built from its manifest by the builder, its components checked, the CLI pins and the flagsmith distribution built | `integration-test` (`make build-flagd-full`, `make build-flagsmith`); the generated-source check runs in `lint` | FR-005, FR-006, FR-027, NFR-008 |
 | RPC and in-process Test Harness suites against flagd, with the tag selection pinned to today's flagd | `integration-test` | NFR-007, C-010 |
-| allocs/op against the pull request's base commit; time deviations beyond 5% are reported, never failing | `benchmark` (pull requests) | NFR-001 |
-| the pinned flagd release and flagd-full side by side, and the reference Dockerfile's images | `upgrade-test`, on a pull request that changes Go code, a Dockerfile or the build | FR-009, NFR-007 |
-| the release's build steps without publishing | `release-dry-run` on a push to `main`, with `FULL_CI` or a manual run; a reduced set on a pull request labelled `release-check` (`release-check.yaml`) | FR-030, FR-031 |
-| the local Docker build and its Trivy vulnerability scan | `docker-local` on a push to `main` and on a pull request that changes `go.mod`, `go.sum` or a Dockerfile | NFR-009 |
+| allocs/op of the tested commit against the newest commit at least 24 hours older, over three runs; ns/op is not compared | `benchmark`, nightly on `main` or a manual run, not on pull requests | NFR-001 |
+| the pinned flagd release and flagd-full side by side | `upgrade-test`, on a pull request that changes a Dockerfile, `distributions/`, `builder/`, `flagd/`, `test/upgrade/` or the build; nightly, with `FULL_CI` and on a manual run | FR-009, NFR-007 |
+| the reference Dockerfile's images, as OCI layouts and loaded locally | `image-test`, on a pull request that changes `builder/reference/`, `test/image/`, a Dockerfile or the build; nightly, with `FULL_CI` and on a manual run | NFR-009 |
+| the release's build steps without publishing | `release-dry-run`, nightly, with `FULL_CI` or on a manual run, not on a push; a reduced set on a pull request labelled `release-check` (`release-check.yaml`) | FR-030, FR-031 |
+| the local Docker build and its Trivy vulnerability scan | `docker-local` on a pull request or push that changes `go.mod`, `go.sum`, a Dockerfile or `build.yaml`; nightly, with `FULL_CI` and on a manual run | NFR-009 |
 | 60 s of concurrent OFREP, RPC and flag sync clients against a race build of flagd-minimal while its flags change | `load-smoke`, every build | NFR-017 |
 | the same for 10 min with more clients | `load-test`, with `FULL_CI` or a manual run | NFR-017 |
 
 CI builds and tests no FIPS build of a standard or custom distribution; only the image tests build one FIPS image of a test distribution, to check the reference Dockerfile's `FIPS=on` ([Build a FIPS distribution](fips.md), C-009).
 Branch protection is not set: the project lead decides which of these checks are required for merging.
-NFR-001 against the upstream commit the work branched from is not compared yet (`compare-allocs.py` would need a mapping of the old package paths to the new ones), so NFR-001 stays `In Progress`.
+NFR-001 is compared against the newest commit at least 24 hours older, not against the upstream commit the work branched from (`compare-allocs.py` would need a mapping of the old package paths to the new ones).
 
 ## Next
 

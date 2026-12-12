@@ -15,6 +15,7 @@
 ## Preconditions
 
 - The baseline flagd is a released flagd: the image `ghcr.io/open-feature/flagd`, pinned by tag and digest in `test/upgrade/baseline/flagd/Dockerfile` (flagd-proxy likewise in `baseline/flagd-proxy/`) and tagged `flagd-upgrade-baseline` by `test/upgrade`. Dependabot's docker ecosystem bumps the pin (`.github/dependabot.yml`); the differential on that pull request shows whether the new release differs from flagd-full.
+- A container engine runs the images: `docker` by default, another binary (`podman`) through `CONTAINER_ENGINE`.
 - flagd-full built from this repository (`flagd-upgrade-candidate`, from `flagd/build.Dockerfile`) stands in for the flagd-full release, whose publication UC-012 delivers.
 - The flag configuration `/data/flags.json` with the flags `bool-flag`, `string-flag`, `int-flag`, `float-flag`, `object-flag` and `disabled-flag` is written by the test (`test/upgrade`, `test/distributions/parity_test.go`).
 - The standard distribution manifests exist under `distributions/` and are built by the Builder in `test/distributions`.
@@ -24,7 +25,7 @@
 
 | Step | Name | Description | Test Data | Use Case | Covered by |
 |------|------|-------------|-----------|----------|------------|
-| 1 | Start flagd-full | The Operator starts flagd-full with the start command of the previous deployment | `start --uri file:/data/flags.json` | [UC-009](../use_cases/UC-009-upgrade-to-flagd-full.md) | `TestUpgrade` (`test/upgrade`, same arguments on both images); `TestCLICharacterization` (`flagd`, `builder-e2e` job) |
+| 1 | Start flagd-full | The Operator starts flagd-full with the start command of the previous deployment | `start --uri file:/data/flags.json` | [UC-009](../use_cases/UC-009-upgrade-to-flagd-full.md) | `TestUpgrade` (`test/upgrade`, same arguments on both images); `TestCLICharacterization` (`flagd`, run by `make build-flagd-full` in the `integration-test` job) |
 | 2 | Read settings as before | flagd-full reads the command line, the configuration file and the environment variables with today's names and precedence | `FLAGD_PORT`, `--config` | [UC-009](../use_cases/UC-009-upgrade-to-flagd-full.md) | `TestStartConfigCharacterization`, `TestStartFlagsAreReadFromEnvironmentAndConfigFile` (`runtime/cmd`) |
 | 3 | Start sources and endpoints | flagd-full recognizes the scheme of every source, merges later sources over earlier ones, and opens today's ports | ports `8013`, `8014`, `8015`, `8016` | [UC-009](../use_cases/UC-009-upgrade-to-flagd-full.md) | `TestUpgrade` scenarios `source-http`, `source-grpc`, `source-fsnotify`; `TestSourceMappingCharacterization` (`sync/builder`); `TestRouterSourcePrecedence` (`core/pkg/evaluator/router`), `TestSourcesAreInPriorityOrderAndCopied` (`core/pkg/store`); `TestFlagdFullOpensTodaysPorts` (`test/distributions`) |
 | 4 | Verify ready | The management port reports readiness once every source delivered an accepted flag configuration, with no staleness limit | `/readyz` | - | `TestUpgrade` scenarios `management`, `no-staleness-default` |
@@ -38,7 +39,7 @@
 | 11 | Verify same results as flagd-full | Evaluation requests get the same results from the standard distribution as from flagd-full | flags of step 6 | [UC-010](../use_cases/UC-010-adopt-standard-distribution.md) | `TestStandardDistributionParity` (`test/distributions`) |
 | 12 | Meet a deprecated evaluation service | A client of the deprecated flagd-web provider or an old RPC provider calls `schema.v1` or `flagd.evaluation.v1`: the slim distributions answer HTTP 404 (`Unimplemented` to gRPC and ConnectRPC clients) while flagd-full serves it, so the Operator keeps flagd-full for that client or moves it to v2 or OFREP | `schema.v1.Service/ResolveBoolean`, `flagd.evaluation.v1.Service/ResolveAll` | [UC-010](../use_cases/UC-010-adopt-standard-distribution.md) | `TestSlimDistributionsDoNotServeDeprecatedServices`, `TestFlagdFullServesDeprecatedServices`, `TestComponentsListsTheHostOfTheLegacyEndpoint` (`test/distributions`) |
 
-`test/upgrade` runs in the `upgrade-test` job (`make upgrade-test`) when a change touches a Dockerfile, `distributions/`, `builder/`, `flagd/`, `test/upgrade/` or the build, and on every `FULL_CI` or manual run; the other tests run in the `test` job on every pull request.
+`test/upgrade` runs in the `upgrade-test` job (`make upgrade-test`) when a change touches a Dockerfile, `distributions/`, `builder/`, `flagd/`, `test/upgrade/` or the build, and on every `FULL_CI`, scheduled or manual run; the other tests run in the `test` job on every pull request.
 
 ## Validation
 
