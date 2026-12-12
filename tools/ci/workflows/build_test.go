@@ -800,8 +800,8 @@ func TestEveryContinueOnErrorStepSaysWhy(t *testing.T) { // #309
 			t.Errorf("line %d: continue-on-error: true has no comment line above it giving its reason", i+1)
 		}
 	}
-	if found != 3 {
-		t.Errorf("found %d continue-on-error steps, want 3: a new one needs a reason and a decision", found)
+	if found != 2 {
+		t.Errorf("found %d continue-on-error steps, want 2: a new one needs a reason and a decision", found)
 	}
 }
 
@@ -822,12 +822,13 @@ func TestScheduledFailuresOpenOneIssueAndTheGreenRunClosesIt(t *testing.T) { // 
 	text := build(t)
 	j := job(t, text, "report-scheduled")
 	head := beforeSep(j, "steps:")
-	assertIn(t, head, "if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'")
+	assertIn(t, head, "if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'open-feature-forking/openfeature-relay'")
+	assertIn(t, j, "--author app/github-actions")
 	assertMatch(t, head, `permissions:\n      contents: read\n      issues: write\n`)
 	// the job waits for every other job, or it would report before they finish
 	for _, name := range jobNames(t, text) {
 		if name != "report-scheduled" {
-			assertIn(t, head, name)
+			assertMatch(t, head, `[\[ ,]`+regexp.QuoteMeta(name)+`[,\]\n]`)
 		}
 	}
 	assertIn(t, j, `.value.result == "failure" or .value.result == "cancelled"`)
