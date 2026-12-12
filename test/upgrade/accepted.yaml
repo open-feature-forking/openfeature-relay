@@ -80,6 +80,12 @@ accepted:
   - kind: "#78"
     item: "A shutdown that does not finish ends with an error"
     covered_by: ["runtime TestStartReturnsWhenAnEndpointDoesNotStop", "runtime TestStartReportsTheEndpointsOwnErrorAtItsBudget", "service/flag-evaluation TestServeReturnsWithinItsBudgetWhileAnEventStreamClientStopsReading"]
+  - kind: "#78"
+    item: "`$ref`s that expand the document beyond 64 MiB are rejected"
+    covered_by: ["configformat/flagd TestExpansionIsBounded", "configformat/flagd TestExpansionCountsTheEncodedSize"]
+  - kind: "#78"
+    item: "Nested `$ref`s (an evaluator that refers to another) always resolve"
+    covered_by: ["configformat/flagd TestNestedRefsAlwaysResolve", "configformat/flagd TestIdenticalDeliveriesKeepOneVersion", "configformat/flagd TestRefNamesWithEscapedCharactersResolve"]
   - kind: known-break
     item: "go install github.com/open-feature/flagd/flagd@<version> fails: flagd/go.mod carries local replace directives"
     owner: UC-012
