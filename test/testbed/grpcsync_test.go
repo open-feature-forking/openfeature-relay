@@ -5,6 +5,7 @@ package testbed
 // enforces a ping policy.
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -174,6 +175,24 @@ func (n *node) resolves() bool {
 	return resp.StatusCode == http.StatusOK
 }
 
+// variant is the value flagd-full resolves for the string flag, or "" when it does not answer 200.
+func (n *node) variant(flag string) string {
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Post(
+		"http://"+net.JoinHostPort(n.ip, fmt.Sprint(portEvaluation))+evaluationPath+"ResolveString",
+		"application/json", strings.NewReader(`{"flagKey":"`+flag+`","context":{}}`))
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Value string `json:"value"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&out) != nil {
+		return ""
+	}
+	return out.Value
+}
+
 // exited waits for the container to stop and returns its exit code.
 func (n *node) exited(within time.Duration) (int, bool) {
 	n.t.Helper()
@@ -230,6 +249,12 @@ func TestGRPCSourceReconnects(t *testing.T) {
 	b.waitReady(30 * time.Second)
 	require.True(t, n.ready(), "flagd-full stays ready; logs:\n%s", n.text())
 	require.True(t, n.resolves(), "flagd-full still evaluates")
+
+	// the returned stream applies a new payload: /change flips the default variant of changing-flag
+	require.Equal(t, "foo", n.variant("changing-flag"), "the flag before the change; logs:\n%s", n.text())
+	b.requireOK(t, "/change")
+	require.Eventually(t, func() bool { return n.variant("changing-flag") == "bar" }, 30*time.Second, 200*time.Millisecond,
+		"flagd-full applies the payload sent after the outage; logs:\n%s", n.text())
 }
 
 // TestGRPCSourceFatalCode: the permission-denied listener of envoy refuses the first call, and a listed fatal code ends

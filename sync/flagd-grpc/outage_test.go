@@ -38,11 +38,10 @@ func TestUpstreamOutageKeepsLastAcceptedFlags(t *testing.T) {
 	const before, after = `{"flags":{"a":{}}}`, `{"flags":{"b":{}}}`
 	first := &breakingStream{flags: before, broken: make(chan struct{})}
 	returned := &breakingStream{flags: after, broken: make(chan struct{})}
-	down := errors.New("connection refused")
-	failOpen := func() (syncv1grpc.FlagSyncService_SyncFlagsClient, error) { return nil, down }
+	down := failOpen(errors.New("connection refused"))
 	client := &scriptedSyncClient{steps: []func() (syncv1grpc.FlagSyncService_SyncFlagsClient, error){
 		func() (syncv1grpc.FlagSyncService_SyncFlagsClient, error) { return first, nil },
-		failOpen, failOpen, failOpen,
+		down, down, down,
 		func() (syncv1grpc.FlagSyncService_SyncFlagsClient, error) { return returned, nil },
 	}}
 
