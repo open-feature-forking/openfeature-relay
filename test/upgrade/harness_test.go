@@ -24,6 +24,29 @@ import (
 // these build arguments.
 var buildArgs = []string{"VERSION=v0.0.0-upgrade", "COMMIT=0000000", "DATE=2026-01-01T00:00:00Z"}
 
+// expectedVersion is the version the image has to report: the tag of the pinned release for a baseline, the build
+// argument of the test for a candidate.
+func expectedVersion(t *testing.T, image string) string {
+	t.Helper()
+	if strings.HasSuffix(image, "-candidate") {
+		for _, a := range buildArgs {
+			if v, ok := strings.CutPrefix(a, "VERSION="); ok {
+				return v
+			}
+		}
+		t.Fatal("buildArgs has no VERSION")
+	}
+	module := "flagd"
+	if strings.HasPrefix(image, "flagd-proxy") {
+		module = "flagd-proxy"
+	}
+	data, err := os.ReadFile(filepath.Join(repoRoot(t), "test", "upgrade", "baseline", module, "Dockerfile"))
+	require.NoError(t, err)
+	m := regexp.MustCompile(`(?m)^FROM \S+:(v[^@\s]+)@sha256:`).FindSubmatch(data)
+	require.NotNil(t, m, "the baseline Dockerfile pins no tag")
+	return string(m[1])
+}
+
 // The ports flagd listens on by default.
 const (
 	portEvaluation = "8013"
@@ -173,10 +196,17 @@ func startWith(t *testing.T, image string, args []string, env map[string]string,
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
 	}
 	require.NoError(t, os.Chmod(dir, 0o755))
+	return startOn(t, image, args, env, dir, dockerFlags, nil)
+}
+
+// startOn is startWith on a directory the caller keeps across containers, and with the host ports given (container
+// port -> host port) instead of ephemeral ones.
+func startOn(t *testing.T, image string, args []string, env map[string]string, dir string, dockerFlags []string, hostPorts map[string]string) *run {
+	t.Helper()
 	dockerArgs := []string{"run", "-d", "-v", dir + ":/data:ro"}
 	dockerArgs = append(dockerArgs, dockerFlags...)
 	for _, p := range []string{portEvaluation, portManagement, portSync, portOFREP} {
-		dockerArgs = append(dockerArgs, "-p", "127.0.0.1::"+p)
+		dockerArgs = append(dockerArgs, "-p", "127.0.0.1:"+hostPorts[p]+":"+p)
 	}
 	for k, v := range env {
 		dockerArgs = append(dockerArgs, "-e", k+"="+v)

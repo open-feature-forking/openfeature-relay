@@ -366,7 +366,7 @@ jobs:
             ~/.cache/go-build
           key: go-upgrade-test-${{ hashFiles('**/go.sum') }}
           restore-keys: go-upgrade-test-
-      - name: Today's flagd and the flagd-full the Builder made, side by side (UC-009)
+      - name: The pinned flagd release and the flagd-full the Builder made, side by side (UC-009)
         run: make upgrade-test
       - name: Save the Go caches
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go-cache.outputs.cache-hit != 'true'

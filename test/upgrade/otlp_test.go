@@ -129,11 +129,82 @@ func spansOf(t *testing.T, image string) []string {
 	return rec.lines()
 }
 
+// spanDifferences returns the spans that only one flagd exported, grouped by the identity of the span (scope, name, kind,
+// status and parent): the attributes each flagd shows for it, "<not observed>" where it exported none.
+func spanDifferences(before, after []string) []Difference {
+	split := func(line string) (identity, attributes string) {
+		parts := strings.SplitN(line, " | ", 6)
+		if len(parts) < 6 {
+			return line, ""
+		}
+		return strings.Join(parts[:5], " | "), parts[5]
+	}
+	count := func(lines []string) map[string]int {
+		m := map[string]int{}
+		for _, l := range lines {
+			m[l]++
+		}
+		return m
+	}
+	only := func(lines []string, other map[string]int) map[string][]string {
+		left := map[string]int{}
+		for k, v := range other {
+			left[k] = v
+		}
+		out := map[string][]string{}
+		for _, l := range lines {
+			if left[l] > 0 {
+				left[l]--
+				continue
+			}
+			id, attrs := split(l)
+			out[id] = append(out[id], attrs)
+		}
+		return out
+	}
+	b, c := only(before, count(after)), only(after, count(before))
+	seen := map[string]bool{}
+	var out []Difference
+	for _, m := range []map[string][]string{b, c} {
+		for id := range m {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			bv, cv := "<not observed>", "<not observed>"
+			if v := b[id]; len(v) > 0 {
+				sort.Strings(v)
+				bv = strings.Join(v, "\n")
+			}
+			if v := c[id]; len(v) > 0 {
+				sort.Strings(v)
+				cv = strings.Join(v, "\n")
+			}
+			out = append(out, Difference{ScenarioSpans, id, bv, cv})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
 // TestSpans is BR-006 and FR-033 at binary level: both flagds export spans with the same names, kinds, scopes,
-// attributes, status and parent links for the same requests. Ids and timing are left out.
+// attributes, status and parent links for the same requests. Ids and timing are left out. A difference that accepted.yaml
+// lists as unreleased upstream is allowed with exactly its values; any other difference, and an accepted one that no
+// longer shows, fails.
 func TestSpans(t *testing.T) {
 	baseline, candidate := images(t)
+	accepted, err := LoadAccepted("accepted.yaml")
+	require.NoError(t, err)
 	before, after := spansOf(t, baseline), spansOf(t, candidate)
 	require.NotEmpty(t, before, "the baseline exported no span")
-	require.Equal(t, before, after, "the spans of the baseline and the candidate")
+	for _, d := range spanDifferences(before, after) {
+		if entry, ok := accepted.Allows(d); ok {
+			t.Logf("accepted (%s %q, upstream %s): %s\n%s", entry.Kind, entry.Item, entry.Upstream, d.Key, d.describe())
+			continue
+		}
+		t.Errorf("span differs: %s\n%s", d.Key, d.describe())
+	}
+	for _, o := range accepted.UnfiredSpans() {
+		t.Errorf("accepted.yaml accepts a span difference of %s, but none was observed: remove the observation", o.Key)
+	}
 }

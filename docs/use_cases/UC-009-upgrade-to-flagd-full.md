@@ -123,7 +123,7 @@ flagd-full applies no staleness limit unless the Operator configures one, so rea
 
 ## Delivered by Later Use Cases
 
-This use case is `Implemented`: flagd-full is the committed output of the Builder, its binary and image are built from that source with today's names, tags and contents, the upgrade differential shows no difference but the accepted ones, the spans, the startup time and the test-harness suites match, and the migration notes list every accepted change. These parts are delivered by the use cases named here, and are accepted gaps of this one:
+This use case is `Implemented`: flagd-full is the committed output of the Builder, its binary and image are built from that source with today's names, tags and contents, the upgrade differential shows no difference but the accepted ones, the spans (but for the attributes of an upstream change no release has yet), the startup time and the test-harness suites match, and the migration notes list every accepted change. These parts are delivered by the use cases named here, and are accepted gaps of this one:
 
 | Gap | Delivered by |
 |-----|--------------|

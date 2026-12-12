@@ -37,7 +37,7 @@ func startupMedians(t *testing.T, baseline, candidate string) (time.Duration, ti
 	return median(before), median(after)
 }
 
-// TestStartupTime is NFR-002 and BR-005: flagd-full becomes ready within 10% of the time today's flagd needs with the
+// TestStartupTime is NFR-002 and BR-005: flagd-full becomes ready within 10% of the time the pinned flagd release needs with the
 // same source, measured over interleaved runs on the same machine. A miss is measured once more before it fails. The
 // numbers go to the job summary.
 func TestStartupTime(t *testing.T) {

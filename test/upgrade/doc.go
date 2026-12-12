@@ -1,4 +1,4 @@
-// Package upgrade is the differential test of UC-009: today's flagd and the flagd-full that the Builder made run side
+// Package upgrade is the differential test of UC-009: the pinned flagd release and the flagd-full that the Builder made run side
 // by side, with the same start command, configuration file, environment, sources and requests, and every difference
 // they show is either listed in accepted.yaml or fails the run.
 //

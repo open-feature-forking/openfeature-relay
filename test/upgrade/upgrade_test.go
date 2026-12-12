@@ -3,11 +3,13 @@ package upgrade
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -61,7 +63,7 @@ func scenarioVersion(t *testing.T, image string) Transcript {
 	for _, args := range [][]string{{"version"}, {"--help"}} {
 		code, out := once(t, image, args, nil, nil)
 		tr.add(strings.Join(args, " ")+"/exit-code", fmt.Sprint(code))
-		tr.add(strings.Join(args, " ")+"/output", Text(out)) // the build identity differs by design: a release against a test build
+		tr.add(strings.Join(args, " ")+"/output", Identity(Text(out), expectedVersion(t, image))) // the commit and date differ by design; the version has to be the expected one
 	}
 	return tr
 }
@@ -177,7 +179,7 @@ func scenarioManagement(t *testing.T, image string) Transcript {
 	status, _, body, err := r.do(http.MethodGet, portManagement, "/metrics", "", nil)
 	require.NoError(t, err)
 	tr.add("metrics/status", fmt.Sprint(status))
-	tr.add("metrics/series", strings.Join(MetricSeries(string(body)), "\n"))
+	tr.add("metrics/series", strings.Join(MetricSeries(ServiceVersion(string(body), expectedVersion(t, image))), "\n"))
 	return tr
 }
 
@@ -331,7 +333,7 @@ func stripJSONFields(line string) string {
 	return line
 }
 
-// TestUpgrade runs every scenario against today's flagd and the flagd-full the Builder made, and fails on a difference
+// TestUpgrade runs every scenario against the pinned flagd release and the flagd-full the Builder made, and fails on a difference
 // that accepted.yaml does not list.
 func TestUpgrade(t *testing.T) {
 	baseline, candidate := images(t)
@@ -362,21 +364,114 @@ func TestUpgrade(t *testing.T) {
 	}
 }
 
-// TestRollback is A5: after the Operator ran the candidate, the baseline starts with the same configuration and serves
-// as it did before.
+// freePorts returns a free host port for each of flagd's ports, which the containers of a test then publish on.
+func freePorts(t *testing.T) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, p := range []string{portEvaluation, portManagement, portSync, portOFREP} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		out[p] = fmt.Sprint(l.Addr().(*net.TCPAddr).Port)
+		require.NoError(t, l.Close())
+	}
+	return out
+}
+
+// TestRollback is A5: the Operator runs the release, upgrades to flagd-full, changes a flag while it runs, and rolls
+// back to the release, all on the same flag file, the same start command and the same published ports, while a client
+// keeps asking for a flag. The release must serve what flagd-full served last (the flag state is carried by the file),
+// everything else as before the upgrade, and the client must see the flag change once and never go back.
 func TestRollback(t *testing.T) {
 	baseline, candidate := images(t)
-	files := map[string]string{"flags.json": flagsJSON}
+	dir := t.TempDir()
+	flags := filepath.Join(dir, "flags.json")
+	require.NoError(t, os.WriteFile(flags, []byte(flagsJSON), 0o644))
+	require.NoError(t, os.Chmod(dir, 0o755))
+	ports := freePorts(t)
 	args := []string{"start", "--uri", "file:/data/flags.json"}
+	up := func(image string) *run {
+		r := startOn(t, image, args, nil, dir, nil, ports)
+		require.True(t, r.ready(60*time.Second), "%s did not become ready: %s", image, r.logs())
+		return r
+	}
+	// what a client of the evaluation endpoint gets for every flag type, except the flag that changes
+	answers := func(r *run) map[string]string {
+		out := map[string]string{}
+		for flag, kind := range map[string]string{"string-flag": "String", "int-flag": "Int", "float-flag": "Float", "object-flag": "Object", "disabled-flag": "Boolean"} {
+			status, _, body, err := r.do(http.MethodPost, portEvaluation, "/flagd.evaluation.v1.Service/Resolve"+kind, fmt.Sprintf(`{"flagKey":%q,%s}`, flag, requestContext), nil)
+			require.NoError(t, err, flag)
+			out[flag] = fmt.Sprint(status) + " " + JSON(body)
+		}
+		return out
+	}
 
-	first := start(t, candidate, args, nil, files)
-	require.True(t, first.ready(60*time.Second), first.logs())
-	_, _ = first.stop(30 * time.Second)
+	// the client: it asks for bool-flag on the same address through every switch and keeps what it was told
+	var (
+		mu   sync.Mutex
+		seen []string
+	)
+	stopClient := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		client := &http.Client{Timeout: 2 * time.Second}
+		for {
+			select {
+			case <-stopClient:
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+			resp, err := client.Post("http://127.0.0.1:"+ports[portEvaluation]+"/flagd.evaluation.v1.Service/ResolveBoolean", "application/json", strings.NewReader(`{"flagKey":"bool-flag","context":{}}`))
+			if err != nil {
+				continue // the switch between two containers
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				continue
+			}
+			value := "true"
+			if strings.Contains(string(body), `"value":false`) {
+				value = "false"
+			}
+			mu.Lock()
+			if len(seen) == 0 || seen[len(seen)-1] != value {
+				seen = append(seen, value)
+			}
+			mu.Unlock()
+		}
+	}()
+	defer func() { close(stopClient); <-done }()
 
-	again := start(t, baseline, args, nil, files)
-	require.True(t, again.ready(60*time.Second), again.logs())
-	status, _, body, err := again.do(http.MethodPost, portEvaluation, "/flagd.evaluation.v1.Service/ResolveBoolean", `{"flagKey":"bool-flag","context":{}}`, nil)
+	// before the upgrade: the release
+	release := up(baseline)
+	before := answers(release)
+	_, _ = release.stop(30 * time.Second)
+
+	// the upgrade: flagd-full on the same file and ports, then a flag changes while it runs
+	full := up(candidate)
+	require.Equal(t, before, answers(full), "flagd-full answers what the release answered")
+	changed := strings.Replace(flagsJSON, `"defaultVariant":"on"},`, `"defaultVariant":"off"},`, 1)
+	require.NotEqual(t, flagsJSON, changed)
+	require.NoError(t, os.WriteFile(flags, []byte(changed), 0o644))
+	require.Eventually(t, func() bool {
+		_, _, body, err := full.do(http.MethodPost, portEvaluation, "/flagd.evaluation.v1.Service/ResolveBoolean", `{"flagKey":"bool-flag","context":{}}`, nil)
+		return err == nil && strings.Contains(string(body), `"value":false`)
+	}, 30*time.Second, 200*time.Millisecond, "flagd-full did not pick up the change: %s", full.logs())
+	_, _ = full.stop(30 * time.Second)
+
+	// the rollback: the release on what flagd-full left
+	again := up(baseline)
+	require.Equal(t, before, answers(again), "after the rollback the release answers what it answered before the upgrade")
+	_, _, body, err := again.do(http.MethodPost, portEvaluation, "/flagd.evaluation.v1.Service/ResolveBoolean", `{"flagKey":"bool-flag","context":{}}`, nil)
 	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, status)
-	require.Contains(t, string(body), `"value":true`)
+	require.Contains(t, string(body), `"value":false`, "the release serves the flag state flagd-full left in the file")
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(seen) > 0 && seen[len(seen)-1] == "false"
+	}, 10*time.Second, 100*time.Millisecond, "the client never saw the change")
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, []string{"true", "false"}, seen, "what the client saw across both switches: the change once, no going back")
 }
