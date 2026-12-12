@@ -5,7 +5,7 @@
 **ID:** TC-006  
 **Goal:** An Operator runs flagd-sync as the configuration proxy of a deployment, and an in-process provider that embeds the evaluator receives its selector's flag configurations from it, follows a change and evaluates flags locally with the results remote evaluation gives.  
 **Priority:** High  
-**Status:** Draft
+**Status:** Implemented
 
 ## Roles
 

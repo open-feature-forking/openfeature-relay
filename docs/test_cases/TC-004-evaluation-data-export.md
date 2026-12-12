@@ -5,7 +5,7 @@
 **ID:** TC-004  
 **Goal:** An Extension Author delivers an event sink that meets its contract, and an Operator configures an event sink in flagd-full so that an external system receives the evaluation and configuration change events of flagd continuously.  
 **Priority:** High  
-**Status:** Draft
+**Status:** Implemented
 
 ## Roles
 

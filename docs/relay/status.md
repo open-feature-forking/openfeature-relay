@@ -12,6 +12,7 @@ What runs by default is flagd-full, which is flagd built from this repository by
 
 Steps 1 to 16 and step 19 of the proof of concept are done; step 12's release runs as a dry run.
 A use case counts as done when its **Status** line reads `Implemented`, or `Tested` once a test case under `docs/test_cases/` covers it.
+A test case is `Draft` while it is written, and `Implemented` once every step of its flow names an automated test that exists and runs in CI, with the steps that cannot be covered listed under Gaps. A test case whose covering job is red stays `Draft`.
 
 - **Evaluator without telemetry, with a boundary**: the evaluator no longer imports OpenTelemetry, and `depguard` rules and a CI check keep OpenTelemetry, gRPC, ConnectRPC, Kubernetes and cloud SDKs out of its dependencies (FR-040, NFR-005).
 - **Configuration format and evaluator as modules**: the configuration format is split out of the evaluator, with document versions ([UC-018](../use_cases/UC-018-develop-configuration-format-extension.md)), and the evaluator and flagd's format are dependency-free modules that an in-process provider can embed ([UC-014](../use_cases/UC-014-embed-evaluator-in-in-process-provider.md)).

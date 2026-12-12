@@ -85,15 +85,15 @@ Every setting is opt-in, inside the `grpc` object of the source. Absent, `0` or 
 
 ### BR-002: Strict Object
 
-The `grpc` object is decoded strictly: an unknown key or a value of the wrong type stops startup, naming the source and the key. The rest of the source keeps its lenient decoding. The existing settings of a `grpc` source (`tls`, `certPath`, `providerID`, `selector`, `maxMsgSize`, `headers`, `headersFrom`, `incrementalUpdates`, `staleAfter`) stay where they are, and `headersFrom` is resolved as it is for every other source (FR-062).
+The `grpc` object is decoded strictly: an unknown key or a value of the wrong type stops startup, naming the source and the key. Key names match without regard to case, as in the rest of the configuration file, and the object itself is found under `grpc` in any case. The rest of the source keeps its lenient decoding. The existing settings of a `grpc` source (`tls`, `certPath`, `providerID`, `selector`, `maxMsgSize`, `headers`, `headersFrom`, `incrementalUpdates`, `staleAfter`) stay where they are, and `headersFrom` is resolved as it is for every other source (FR-062).
 
 ### BR-003: Provider Retry Timing
 
-With `retryBackoffMs` or `retryBackoffMaxMs` set, the connection retries an RPC up to four times on `UNKNOWN` and `UNAVAILABLE`, from `retryBackoffMs` up to `retryBackoffMaxMs`, doubling; the system waits `retryBackoffMaxMs` before it re-opens a stream after an error, and `SyncFlags` waits for the connection to be ready. If only one key is set, the provider's default fills the other (1000 and 5000 milliseconds). The timings are lower bounds, because the layers add up.
+With `retryBackoffMs` or `retryBackoffMaxMs` set, the connection makes up to four attempts at an RPC (the first call and three retries) on `UNKNOWN` and `UNAVAILABLE`, from `retryBackoffMs` up to `retryBackoffMaxMs`, doubling; the system waits `retryBackoffMaxMs` before it re-opens a stream after an error, and `SyncFlags` waits for the connection to be ready. If only one key is set, the provider's default fills the other (1000 and 5000 milliseconds). The timings are lower bounds, because the layers add up.
 
 ### BR-004: Stream Deadline
 
-With `streamDeadlineMs` set, the stream is re-opened at once when the deadline elapses while the source is running, with no error, no delay and no failure in the stream metrics.
+With `streamDeadlineMs` set, the stream is re-opened at once when the deadline elapses while the source is running, with no error, no delay and no failure in the stream metrics. A `DEADLINE_EXCEEDED` that arrives up to a twentieth of `streamDeadlineMs` (at least 100 ms) before the deadline counts as reaching it, because gRPC subtracts the transit from the deadline it sends.
 
 ### BR-005: Keepalive
 

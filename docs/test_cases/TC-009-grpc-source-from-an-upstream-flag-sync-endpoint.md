@@ -5,7 +5,7 @@
 **ID:** TC-009  
 **Goal:** An Operator points a `grpc` source of flagd-full at the relay testbed's flag sync endpoint with the provider's gRPC sync settings, and flagd-full validates them, syncs, reconnects after an outage with the configured backoff, recycles the stream at its deadline, and ends when the upstream refuses it with a fatal status code.  
 **Priority:** High  
-**Status:** Draft
+**Status:** Implemented
 
 ## Roles
 
@@ -45,4 +45,4 @@ The `sync/flagd-grpc`, `sync/builder`, `core`, `runtime` and `runtime/cmd` tests
 
 ## Gaps
 
-None in the flow: every step is covered on every pull request at the level of the sync provider and the runtime. The end-to-end run of flagd-full against the relay testbed is gated (`FULL_CI` or a manual run), and the keepalive pings themselves are left to the gRPC library; the tests check the parameters reach the dial.
+UC-023 A3 ("the source keeps its last accepted flags" during an upstream outage) is not asserted: `TestGRPCSourceReconnects` resolves only before the restart and after the source is ready again, not while the gate is closed. Apart from that, every step is covered on every pull request at the level of the sync provider and the runtime. The end-to-end run of flagd-full against the relay testbed is gated (`FULL_CI` or a manual run), and the keepalive pings themselves are left to the gRPC library; the tests check the parameters reach the dial.
