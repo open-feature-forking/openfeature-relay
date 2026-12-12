@@ -96,14 +96,15 @@ func runTestbed(t *testing.T, image, dir string) *bed {
 	id := docker(t, append(args, image)...)
 	t.Cleanup(func() { _ = exec.Command(engine, "rm", "-f", id).Run() })
 	b := &bed{t: t, id: id, flags: dir, ports: map[int]string{}}
-	// Where the container has an address the contract dials it: a published port is accepted by the engine's proxy
-	// before the container is asked, which hides whether anything listens. Without an address the published port is
-	// all there is.
+	// Where the container has an address the host can reach, the contract dials it. Without one the published ports
+	// are all there is; TESTBED_REQUIRE_DIRECT=1 (set in CI) turns that fallback into a failure.
 	b.ip = docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
 	if b.ip != "" && !reachable(b.ip) {
+		t.Logf("the container address %s is not reachable from the host", b.ip)
 		b.ip = ""
 	}
 	if b.ip == "" {
+		require.NotEqual(t, "1", os.Getenv("TESTBED_REQUIRE_DIRECT"), "TESTBED_REQUIRE_DIRECT=1: the container has no address the host can reach")
 		for _, p := range publishedPorts {
 			out := docker(t, "port", id, fmt.Sprintf("%d/tcp", p))
 			line, _, _ := strings.Cut(out, "\n")
@@ -111,6 +112,9 @@ func runTestbed(t *testing.T, image, dir string) *bed {
 			require.NoError(t, err, "published address of port %d: %q", p, out)
 			b.ports[p] = net.JoinHostPort("127.0.0.1", hostPort)
 		}
+		t.Logf("dialing the published ports on 127.0.0.1, listeners read from /proc/net/tcp: control %s", b.ports[portControl])
+	} else {
+		t.Logf("dialing the container address %s", b.ip)
 	}
 	return b
 }
@@ -164,6 +168,13 @@ func (b *bed) call(method, path string) reply {
 	return reply{code: resp.StatusCode, ctype: resp.Header.Get("Content-Type"), body: string(body)}
 }
 
+// requireOK sends the request to the control port and fails with the reply body when it is not a 200.
+func (b *bed) requireOK(t *testing.T, path string) {
+	t.Helper()
+	r := b.call(http.MethodGet, path)
+	require.Equal(t, 200, r.code, "GET %s: %s", path, r.body)
+}
+
 func ok(message string) string { return `{"status":"success","message":"` + message + "\"}\n" }
 
 func (b *bed) ready() bool {
@@ -180,22 +191,44 @@ func (b *bed) waitReady(within time.Duration) {
 	require.Eventually(b.t, b.ready, within, 100*time.Millisecond, "flagd becomes ready")
 }
 
-// refused reports whether nothing listens on the port: the connection is refused, not accepted and closed.
+// refused reports whether nothing listens on the port. On the container's address that is a refused connection; an
+// accepted one is not refused, whether or not it is closed straight away. Through a published port the engine's proxy
+// accepts first, so the sockets inside the container are read instead.
 func (b *bed) refused(port int) bool {
+	if b.ip == "" {
+		return !b.listening(port)
+	}
 	conn, err := net.DialTimeout("tcp", b.addr(port), time.Second)
 	if err != nil {
-		return errors.Is(err, syscall.ECONNREFUSED) || (b.ip == "" && errors.Is(err, syscall.ECONNRESET))
+		return errors.Is(err, syscall.ECONNREFUSED)
 	}
-	defer conn.Close()
-	if b.ip != "" {
-		return false
+	conn.Close()
+	return false
+}
+
+// listening reports whether a socket in the container is in the LISTEN state on the port, from /proc/net/tcp and
+// /proc/net/tcp6 (the second is absent without IPv6, which makes cat exit non-zero but leaves the first on stdout).
+func (b *bed) listening(port int) bool {
+	b.t.Helper()
+	out, err := exec.Command(engine, "exec", b.id, "cat", "/proc/net/tcp", "/proc/net/tcp6").Output()
+	if len(out) == 0 {
+		// not FailNow: this runs inside require.Eventually's goroutine
+		b.t.Errorf("%s exec %s cat /proc/net/tcp: %v", engine, b.id, err)
+		return true
 	}
-	// Through a published port the engine accepts first and resets or closes when the container has nothing
-	// listening, so a connection that is reset or closed straight away counts as refused here.
-	_ = conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
-	_, err = conn.Read(make([]byte, 1))
-	var timeout net.Error
-	return !(errors.As(err, &timeout) && timeout.Timeout())
+	return listensOn(string(out), port)
+}
+
+// listensOn reports whether the /proc/net/tcp text has a socket in the LISTEN state (0A) on the port.
+func listensOn(procNetTCP string, port int) bool {
+	suffix := fmt.Sprintf(":%04X", port)
+	for _, line := range strings.Split(procNetTCP, "\n") {
+		f := strings.Fields(line)
+		if len(f) > 3 && f[3] == "0A" && strings.HasSuffix(f[1], suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *bed) requireRefused(ports ...int) {
@@ -416,22 +449,22 @@ func testAPI(t *testing.T) {
 	// a later call cancels a pending restart: the restart that is 4 s away never happens, so 8013 is not refused again
 	// for longer than that
 	t.Run("a later restart cancels a pending one", func(t *testing.T) {
-		require.Equal(t, 200, b.call(http.MethodGet, "/restart?seconds=4").code)
-		require.Equal(t, 200, b.call(http.MethodGet, "/restart?seconds=0").code)
+		b.requireOK(t, "/restart?seconds=4")
+		b.requireOK(t, "/restart?seconds=0")
 		b.waitReady(20 * time.Second)
 		b.requireNeverRefused(portEvaluation, 6*time.Second)
 	})
 	t.Run("stop cancels a pending restart", func(t *testing.T) {
-		require.Equal(t, 200, b.call(http.MethodGet, "/restart?seconds=4").code)
-		require.Equal(t, 200, b.call(http.MethodGet, "/stop").code)
+		b.requireOK(t, "/restart?seconds=4")
+		b.requireOK(t, "/stop")
 		b.requireRefused(portEvaluation)
 		b.requireStaysRefused(portEvaluation, 6*time.Second)
-		require.Equal(t, 200, b.call(http.MethodGet, "/start?config=default").code)
+		b.requireOK(t, "/start?config=default")
 		b.waitReady(20 * time.Second)
 	})
 	t.Run("start cancels a pending restart", func(t *testing.T) {
-		require.Equal(t, 200, b.call(http.MethodGet, "/restart?seconds=4").code)
-		require.Equal(t, 200, b.call(http.MethodGet, "/start?config=default").code)
+		b.requireOK(t, "/restart?seconds=4")
+		b.requireOK(t, "/start?config=default")
 		b.waitReady(20 * time.Second)
 		b.requireNeverRefused(portEvaluation, 6*time.Second)
 	})
@@ -460,7 +493,7 @@ func testAPI(t *testing.T) {
 			require.Equal(t, 200, code, "8013 still serves after the failed start")
 
 			// quirk 1 fixed: the failed name is not remembered
-			require.Equal(t, 200, b.call(http.MethodGet, "/restart?seconds=0").code)
+			b.requireOK(t, "/restart?seconds=0")
 			b.waitReady(20 * time.Second)
 			require.Equal(t, reply{200, typ, ok("flagd started successfully")}, b.call(http.MethodGet, "/start"))
 			return
@@ -473,7 +506,7 @@ func testAPI(t *testing.T) {
 		b.requireRefused(portEvaluation, portManagement, portSync) // quirk 4: the failed start leaves nothing listening
 
 		// the unknown name is remembered, so a restart and a bare start fail too
-		require.Equal(t, 200, b.call(http.MethodGet, "/restart?seconds=0").code)
+		b.requireOK(t, "/restart?seconds=0")
 		time.Sleep(3 * time.Second)
 		require.False(t, b.ready(), "the restart started the remembered configuration")
 		require.Equal(t, reply{500, typ, timedOut}, b.call(http.MethodGet, "/start"))
@@ -492,7 +525,7 @@ func testOutage(t *testing.T) {
 	syncs := b.openStream(portSync, syncPath)
 	require.Contains(t, syncs.first(t), "flagConfiguration")
 
-	require.Equal(t, 200, b.call(http.MethodGet, "/stop").code)
+	b.requireOK(t, "/stop")
 	b.requireRefused(portEvaluation, portManagement, portSync)
 	require.Equal(t, 400, b.call(http.MethodGet, "/restart?seconds=x").code, "the control port answers during the outage")
 
@@ -511,10 +544,10 @@ func testOutage(t *testing.T) {
 	}
 	golden(t, "outage-stream-ends.golden", ends.Bytes())
 
-	require.Equal(t, 200, b.call(http.MethodGet, "/start?config=default").code)
+	b.requireOK(t, "/start?config=default")
 	b.waitReady(20 * time.Second)
 
-	require.Equal(t, 200, b.call(http.MethodGet, "/restart?seconds=3").code)
+	b.requireOK(t, "/restart?seconds=3")
 	b.requireRefused(portEvaluation, portManagement, portSync)
 	require.Equal(t, 400, b.call(http.MethodGet, "/restart?seconds=x").code)
 	b.waitReady(20 * time.Second)
@@ -534,7 +567,7 @@ func testFiles(t *testing.T) {
 	require.NoError(t, err, "the file exists at start")
 	golden(t, "allFlags.start.json", start)
 
-	require.Equal(t, 200, b.call(http.MethodGet, "/restart?seconds=3").code)
+	b.requireOK(t, "/restart?seconds=3")
 	_, err = b.allFlags()
 	require.ErrorIs(t, err, os.ErrNotExist, "the file is gone during the restart")
 	b.waitReady(20 * time.Second)
@@ -545,7 +578,7 @@ func testFiles(t *testing.T) {
 	changing := "/rawflags/changing-flag.json"
 	untouched := b.rawFile(changing)
 
-	require.Equal(t, 200, b.call(http.MethodGet, "/change").code)
+	b.requireOK(t, "/change")
 	one, err := b.allFlags()
 	require.NoError(t, err)
 	golden(t, "allFlags.after-one-change.json", one)
@@ -560,7 +593,7 @@ func testFiles(t *testing.T) {
 		golden(t, "changing-flag.after-one-change.launchpad.json", []byte(b.rawFile(changing)))
 	})
 
-	require.Equal(t, 200, b.call(http.MethodGet, "/change").code)
+	b.requireOK(t, "/change")
 	two, err := b.allFlags()
 	require.NoError(t, err)
 	golden(t, "allFlags.after-two-changes.json", two)
@@ -646,13 +679,13 @@ func testChangeAfterRestart(t *testing.T) {
 		}, 10*time.Second, 200*time.Millisecond, "changing-flag evaluates to %s", want)
 	}
 
-	require.Equal(t, 200, b.call(http.MethodGet, "/change").code)
+	b.requireOK(t, "/change")
 	eventually("bar")
-	require.Equal(t, 200, b.call(http.MethodGet, "/restart?seconds=8").code)
+	b.requireOK(t, "/restart?seconds=8")
 	b.requireRefused(portEvaluation)
 	b.waitReady(30 * time.Second)
 	eventually("bar")
-	require.Equal(t, 200, b.call(http.MethodGet, "/change").code)
+	b.requireOK(t, "/change")
 	eventually("foo")
 }
 

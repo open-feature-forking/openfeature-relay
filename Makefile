@@ -502,18 +502,15 @@ refresh-issue-78:
 # UC-022: the launchpad contract of a flagd testbed image. testbed-launchpad-image builds today's upstream image from the
 # test-harness submodule (git submodule update --init test-harness); KIND is launchpad or relay.
 .PHONY: testbed-launchpad-image testbed-contract
-export TESTBED_LAUNCHPAD_IMAGE ?= testbed-launchpad:local
 testbed-launchpad-image:
-	$(CONTAINER_ENGINE) build -f test-harness/flagd/Dockerfile -t $(TESTBED_LAUNCHPAD_IMAGE) test-harness
+	$(CONTAINER_ENGINE) build -f test-harness/flagd/Dockerfile -t testbed-launchpad:local test-harness
 testbed-contract:
 	@test -n "$(IMAGE)" || { echo "usage: make testbed-contract IMAGE=<image> [KIND=launchpad|relay]"; exit 1; }
 	cd test/testbed && TESTBED_IMAGE=$(IMAGE) TESTBED_KIND=$(or $(KIND),launchpad) go test -count=1 -timeout 30m -v ./...
 
 # The relay testbed image: the testbed distribution, which the Builder generates from its manifest (UC-022). With
 # TESTBED_RELAY_IMAGE set, the image is already there (CI loads it from the layout it publishes) and is not built.
-# TESTBED_RELAY_BUILD_TAG is the tag a build gives it.
-TESTBED_RELAY_BUILD_TAG ?= flagd-testbed:local
-TESTBED_RELAY_IMAGE ?= $(TESTBED_RELAY_BUILD_TAG)
+TESTBED_RELAY_IMAGE ?= flagd-testbed:local
 .PHONY: testbed-relay-image testbed-contract-both testbed-suites testbed-rpc-outages
 testbed-relay-image:
 ifeq ($(origin TESTBED_RELAY_IMAGE),file)
@@ -523,7 +520,7 @@ else
 endif
 # The contract against both images: the launchpad as it is, the relay testbed with its quirks fixed.
 testbed-contract-both: testbed-launchpad-image testbed-relay-image
-	$(MAKE) testbed-contract IMAGE=$(TESTBED_LAUNCHPAD_IMAGE) KIND=launchpad
+	$(MAKE) testbed-contract IMAGE=testbed-launchpad:local KIND=launchpad
 	$(MAKE) testbed-contract IMAGE=$(TESTBED_RELAY_IMAGE) KIND=relay
 # TestRPC and TestInProcess against both images, which must pass the same scenarios (UC-022 Q14). The outage scenarios
 # (@reconnect, @events, @grace) are included by testbed-rpc-outages (Q16).

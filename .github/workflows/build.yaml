@@ -591,6 +591,9 @@ jobs:
     if: vars.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # the contract of test/testbed must dial the container's address here, not fall back to the published ports
+      TESTBED_REQUIRE_DIRECT: "1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4

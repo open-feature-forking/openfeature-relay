@@ -36,7 +36,7 @@ fi
 
 for side in launchpad relay; do
   case "${side}" in
-    launchpad) image="${TESTBED_LAUNCHPAD_IMAGE:-testbed-launchpad:local}" ;;
+    launchpad) image=testbed-launchpad:local ;;
     relay) image="${TESTBED_RELAY_IMAGE:-flagd-testbed:local}" ;;
   esac
   # a failing scenario is compared, not fatal here: the suites may fail the same scenarios on both images

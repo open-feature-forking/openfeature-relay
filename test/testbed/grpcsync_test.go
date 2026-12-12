@@ -64,7 +64,9 @@ func relayBed(t *testing.T) (*bed, string) {
 	if kind(t) != kindRelay {
 		t.Skip("the grpc source test runs against the relay testbed: TESTBED_KIND=relay")
 	}
-	return startBed(t), image
+	b := startBed(t)
+	require.NotEmpty(t, b.ip, "flagd-full reaches the relay testbed by its address and the host reaches none here (rootless podman with pasta): run testbed-grpc-sync with docker")
+	return b, image
 }
 
 // node is a flagd-full container.
@@ -199,7 +201,7 @@ func TestGRPCSourceReconnects(t *testing.T) {
 	n.requireReady()
 	require.True(t, n.resolves(), "the flags came over sync; logs:\n%s", n.text())
 
-	require.Equal(t, 200, b.call(http.MethodGet, "/restart?seconds=3").code)
+	b.requireOK(t, "/restart?seconds=3")
 	b.requireRefused(portSync)
 
 	var ended, reopened time.Time
