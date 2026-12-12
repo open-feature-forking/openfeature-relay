@@ -119,26 +119,28 @@
 
 ### BR-001: Compatible API
 
-The control API keeps the Launchpad API of the pinned launchpad: endpoints, paths, payload shapes (JSON `{"status","message"}` with a trailing newline), messages and status codes, except the differences below: four quirks that are fixed, one behaviour taken from later upstream, and the places where the relay testbed follows the TCK control API description (BR-010) where the launchpad does not. This is the whole list of differences between the relay testbed and the launchpad, and the one place that states them.
+The control API keeps the Launchpad API of the pinned launchpad: endpoints, paths, payload shapes (JSON `{"status","message"}` with a trailing newline), messages and status codes, except the differences below. This is the whole list of differences between the relay testbed and the launchpad (the pinned one and the 4.x beta), and the place that states them; TC-008 links here, and the testbed page and the README follow in #354.
 
-Where the relay testbed follows the description (flagd-testbed 4.x does not adopt this either; the semantics are relay-owned):
+Where the relay testbed follows the TCK control API description (BR-010) and the launchpad does not (flagd-testbed 4.x does not adopt this either; the semantics are relay-owned):
 
-- only the methods of the description are served: `POST` on `/start`, `/stop`, `/restart`, `/change` and `/reset`, `GET` on `/healthz`. Any other method is answered `405` with an `Allow` header and does nothing; the launchpad answers any method on every path. One interim exception, pending the maintainer's decision: `/start`, `/stop`, `/restart` and `/change` also answer `GET`, because the released Go test harness (the `testframework` of go-sdk-contrib `tests/flagd`, GET on its `main` too) calls them that way and the Go provider suites run against the relay testbed. It is the single switch `acceptLaunchpadGET` of `testbed/control/server.go` and the list `launchpadGET` of the conformance test; `HEAD` and the other methods stay `405` (`Allow: GET, POST`), and `/reset` and `/healthz` follow the description strictly, except that `HEAD /healthz` is answered `200` without a body, as the `GET` (the `Allow` of `/healthz` is `GET, HEAD`; the contract test lists it as an exception, `isHeadHealthz`);
+- only the methods of the description are served: `POST` on `/start`, `/stop`, `/restart`, `/change` and `/reset`, `GET` on `/healthz`. Any other method is answered `405` with an `Allow` header and does nothing; the launchpad answers any method on every path. `/healthz` also takes `HEAD`, so the `Allow` header of its `405` reads `GET, HEAD`; `HEAD /healthz` is answered `200` without a body, as the `GET`: the unit and the image tests send it, and the contract test lists it as an exception (`isHeadHealthz`). One interim exception, pending the maintainer's decision: `/start`, `/stop`, `/restart` and `/change` also answer `GET`, because the released Go test harness (the `testframework` of go-sdk-contrib `tests/flagd`, GET on its `main` too) calls them that way and the Go provider suites run against the relay testbed. It is the single switch `acceptLaunchpadGET` of `testbed/control/server.go` and the list `launchpadGET` of the conformance test; `HEAD` and the other methods stay `405` (`Allow: GET, POST` on those four paths); `/reset` follows the description strictly, and `/healthz` adds only `HEAD`;
 - an unknown configuration on `/start` is answered `400`, at once and without waiting for a call that holds the control lock, where the launchpad answers `500` after its readiness timeout (A9). `500` stays the answer of a start that did not get ready;
-- `/reset` and `/healthz` exist (BR-010); the launchpad answers `404`.
+- `/reset` and `/healthz` exist (BR-010); both launchpads answer `404`.
 
-The quirks fixed:
+Four quirks of the pinned launchpad are fixed:
 
 - a failed start no longer replaces the remembered configuration;
 - an unknown configuration is answered at once (A9) and not after the readiness timeout;
 - `/change` rewrites no file; it alters the in-memory state;
 - an unknown configuration takes no port down and cancels no pending restart: flagd-testbed stops flagd before it starts the new configuration, so a `/start` with an unknown configuration takes 8013 to 8015 down, and the testbed leaves the gate, the runtime and a pending restart as they were (A9).
 
+One behaviour is taken from later upstream: `/start` restores the baseline flags, so a `/change` does not survive it. It follows flagd-testbed#396 and the TCK control API, and is stricter than the pinned launchpad on a full start, which keeps the changed flags; `/restart` still keeps them.
+
+The 4.x launchpad restores the baseline on a `/start` only when it reuses a running, ready backend of the same configuration with no pending restart, and answers `/start` and `/change` only once the new state is served. Where the relay testbed serves the baseline, the 4.x launchpad keeps the change of an earlier `/change` on a `/start` after `/stop`, on a `/start` of another configuration and on a `/start` during a pending `/restart`; the contract pins these three (TC-008).
+
 One more divergence is deliberate: raw flags without `selector-metadata-change-flags.json` make `/change` toggle `changing-flag` only and answer `200`, where the pinned launchpad answers `500` because it cannot read the file; a testbed for another vendor's flags need not carry it. The data of the pinned test harness always has the file.
 
-The behaviour taken from later upstream: `/start` restores the baseline flags, so a `/change` does not survive it. It follows flagd-testbed#396 and the TCK control API, and is stricter than the pinned launchpad on a full start, which keeps the changed flags; `/restart` still keeps them.
-
-`/restart` answers at once and a later call cancels a pending restart; `/stop` cancels a pending restart; the start timeout is 10 seconds and the change timeout 5 seconds.
+Unchanged: `/restart` answers at once and a later call cancels a pending restart; `/stop` cancels a pending restart; the start timeout is 10 seconds and the change timeout 5 seconds.
 
 ### BR-002: Outages Close Sockets
 
@@ -181,7 +183,7 @@ A `/reset` with no runtime to load into, which is the case after a failed switch
 The flagd-testbed launchpad serves neither (`404`, which the description allows).
 
 The contract test validates every request and response of the control port, for both images, against the description.
-An answer the description lacks (`500` of `/start`, `/stop`, `/change` and `/reset`, `400` of `/restart`; for the launchpad also `500` of `/start` for an unknown configuration) is a listed difference, and the test fails on an answer that is not listed and on a listed one that has gone, for both images.
+An answer the description lacks (`500` of `/start`, `/stop`, `/change` and `/reset`, `400` of `/restart`; for the launchpad also `500` of `/start` for an unknown configuration) is a listed difference, and the test fails on an answer that is not listed and on a listed one that no source of either image gives any more.
 A request with a method the description lacks must get `405` with an `Allow` header from the relay testbed, except `GET` on the four paths of the interim exception (BR-001), which is listed too, as is `HEAD` on `/healthz` (`200`, no body); the launchpad's answer to it is not validated.
 Candidates for the description, which says nothing about them: `500` for a failed `/start`, `/stop`, `/change` and `/reset`, `400` for a `seconds` that is no non-negative integer, and `405` for a method it lacks.
 A promise of the description that the launchpad does not keep (the answer of `/start` and `/change` before the new flags are served, a `/start` that keeps the changes of `/change`, overlapping calls) is only logged for the launchpad as `DISAGREEMENT (launchpad)`, because the race is not deterministic.
@@ -194,9 +196,9 @@ This use case is `Implemented`: the main success scenario, every alternative flo
 TC-008 is `Implemented`: its full run 48970972151 of `build` on `ce94fc52`, which contains #326, is green, and every step names a test that exists and whose package or job passed in it.
 These parts are accepted gaps:
 
-- The OFREP service on port 8016 of the upstream flagd-testbed compose file: NFR-014 and BR-005 disagree, and the spec's position is pending in #314; no use case delivers it yet.
+- The OFREP service on port 8016 of the upstream flagd-testbed compose file: NFR-014 and BR-005 disagree. Which use case delivers it is the open decision of #314; until it is made, the gap names no owner, which keeps this use case `Implemented` rather than `Tested` ([status](../relay/status.md)); it also keeps NFR-014 ("the same scenarios") from reading `Verified` against a scenario set that leaves OFREP out.
 - Fault injection and `/faults`: #194.
 - A public `/fetch` call: #195.
 - An event sink that records evaluation events for tests to query: #196.
-- The suites' `@customCert` and `@unixsocket` scenarios and the other languages' suites run manually in the proof of concept; the `ssl` configuration itself is tested automatically. The RPC outage scenarios (`@reconnect`, `@events`, `@grace` over RPC) run in the gated `testbed-rpc-outages` job, with `FULL_CI` or a manual run, not on every pull request.
+- The suites' `@customCert` and `@unixsocket` scenarios and the other languages' suites run manually in the proof of concept ([#353](https://github.com/open-feature-forking/openfeature-relay/issues/353)); the `ssl` configuration itself is tested automatically. The RPC outage scenarios (`@reconnect`, `@events`, `@grace` over RPC) run in the gated `testbed-rpc-outages` job, with `FULL_CI`, on the nightly schedule or from a manual run, not on every pull request.
 - The scenarios `@fractional-v1` and `@fractional-v2` stay excluded (tracked in #47).
