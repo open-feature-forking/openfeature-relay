@@ -17,7 +17,7 @@ const managementShutdownBudget = 5 * time.Second
 // runtime's own: every source accepted and every sync provider ready, and not while the runtime shuts down.
 func (r *Runtime) serveManagement(ctx context.Context) error {
 	r.Logger.Info(fmt.Sprintf("metrics and probes listening at %d", r.ServiceConfig.ManagementPort))
-	server := flagdservice.NewManagementServer(r.ServiceConfig.ManagementPort, func() bool {
+	server, drain := flagdservice.NewDrainableManagementServer(r.ServiceConfig.ManagementPort, func() bool {
 		return !r.shuttingDown.Load() && r.isReady()
 	}, r.MetricsHandler)
 
@@ -41,6 +41,10 @@ func (r *Runtime) serveManagement(ctx context.Context) error {
 		r.shuttingDown.Store(true)
 		shutdown, cancel := context.WithTimeout(context.Background(), managementShutdownBudget)
 		defer cancel()
+		// open gRPC health watchers hear NOT_SERVING before the port goes away
+		if err := drain(shutdown); err != nil {
+			r.Logger.Warn(fmt.Sprintf("gRPC health watchers did not finish: %v", err))
+		}
 		if err := server.Shutdown(shutdown); err != nil {
 			return fmt.Errorf("error shutting down the management port: %w", err)
 		}

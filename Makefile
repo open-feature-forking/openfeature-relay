@@ -19,10 +19,10 @@ GO_LIB_MODULE_DIRS := ./core ./sync/file ./sync/flagd-grpc ./sync/http ./sync/op
 # (UC-001 Q7). They are tested, benchmarked and pinned like the library modules.
 FLAGD_MODULE_DIRS := ./flagd ./runtime ./service/transport ./service/flag-evaluation ./service/flag-evaluation-legacy ./service/ofrep ./service/flag-sync ./service/event-collector
 
-# The contrib component modules (vendor integrations). They are tested and pinned like the library modules, but stay
-# out of GO_LIB_MODULE_DIRS: they are not what embedders import, and an engine that hashes with MD5 cannot run under
-# test-fips.
-CONTRIB_MODULE_DIRS := ./contrib/flagsmith/engine ./contrib/flagsmith/middleware ./contrib/flagsmith/sync
+# The contrib component modules (vendor integrations) and the experimental WASM evaluator. They are tested and pinned
+# like the library modules, but stay out of GO_LIB_MODULE_DIRS: they are not what embedders import, an engine that
+# hashes with MD5 cannot run under test-fips, and the WASM evaluator is not checked under FIPS (FR-064).
+CONTRIB_MODULE_DIRS := ./contrib/flagsmith/engine ./contrib/flagsmith/middleware ./contrib/flagsmith/sync ./evaluator/flagd-wasm
 
 # The testbed modules (UC-022): libraries for the test suites of providers, which no distribution links. They are tested
 # and pinned like the library modules.

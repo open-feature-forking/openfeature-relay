@@ -131,9 +131,12 @@ func (eventing *eventingConfiguration) EmitToAll(n iservice.Notification) {
 	}
 	eventing.mu.RUnlock()
 
+	// a subscriber whose stream is stuck in a write holds only its own delivery, not the others'
+	var wg sync.WaitGroup
 	for _, sub := range subs {
-		sub.send(n)
+		wg.Go(func() { sub.send(n) })
 	}
+	wg.Wait()
 }
 
 func (eventing *eventingConfiguration) Unsubscribe(id any) {

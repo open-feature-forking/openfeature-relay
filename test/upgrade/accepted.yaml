@@ -78,6 +78,9 @@ accepted:
     item: "A SyncFlags stream sends no empty configuration at its end"
     covered_by: ["service/flag-sync TestStreamEndSendsNoEmptyConfiguration", "service/flag-sync TestStoreErrorEndsStreamWithDataLoss"]
   - kind: "#78"
+    item: "A shutdown that does not finish ends with an error"
+    covered_by: ["runtime TestStartReturnsWhenAnEndpointDoesNotStop", "runtime TestStartReportsTheEndpointsOwnErrorAtItsBudget", "service/flag-evaluation TestServeReturnsWithinItsBudgetWhileAnEventStreamClientStopsReading"]
+  - kind: "#78"
     item: "`$ref`s that expand the document beyond 64 MiB are rejected"
     covered_by: ["configformat/flagd TestExpansionIsBounded", "configformat/flagd TestExpansionCountsTheEncodedSize"]
   - kind: "#78"

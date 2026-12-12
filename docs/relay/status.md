@@ -94,6 +94,8 @@ The table shows the order; the sections above say which rows are done.
 [UC-016 Recover from Snapshot](../use_cases/UC-016-recover-from-snapshot.md) is deferred to a later release.
 Provider migration (formerly UC-015) is a follow-up after the proof of concept, [#156](https://github.com/open-feature-forking/openfeature-relay/issues/156).
 
+An experimental WASM evaluator is in review ([UC-024](../use_cases/UC-024-evaluate-flagd-flags-with-webassembly.md), [FR-064](../requirements.md)): `evaluator/flagd-wasm` evaluates flagd flags with flagd-evaluator, flagd's evaluation core compiled to WebAssembly, in place of the JsonLogic evaluator, in the experimental manifests `flagd-minimal-wasm` and `flagd-testbed-wasm`; [its page](flagd-wasm.md) lists where its answers differ.
+
 Three ideas are written down and not scheduled: [on-demand selectors for sources, with flagd-sync replacing flagd-proxy](https://github.com/open-feature-forking/openfeature-relay/issues/149), [the repository layout after the proof of concept](https://github.com/open-feature-forking/openfeature-relay/issues/111) and [linking evaluations to the sync trace that delivered their configuration](https://github.com/open-feature-forking/openfeature-relay/issues/59).
 
 A use case is done when its main success scenario and every alternative flow have an automated test, its pull request is reviewed and merged, and its **Status** line moves to `Implemented`.
