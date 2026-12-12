@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -377,10 +378,23 @@ func freePorts(t *testing.T) map[string]string {
 	return out
 }
 
+// phaseStats is what the client of TestRollback saw while one container ran: the distinct consecutive values it was
+// told, and how many requests were refused or answered with a status other than 200.
+type phaseStats struct {
+	values  []string
+	ok      int
+	refused int
+	bad     int
+}
+
+// portTaken matches the errors of a container that cannot publish a port another process took in the meantime.
+var portTaken = regexp.MustCompile(`port is already allocated|address already in use`)
+
 // TestRollback is A5: the Operator runs the release, upgrades to flagd-full, changes a flag while it runs, and rolls
 // back to the release, all on the same flag file, the same start command and the same published ports, while a client
-// keeps asking for a flag. The release must serve what flagd-full served last (the flag state is carried by the file),
-// everything else as before the upgrade, and the client must see the flag change once and never go back.
+// keeps asking for a flag. Each container must answer the client at least once; the release serves the flag file as it
+// was changed while flagd-full ran, everything else as before the upgrade, and the client sees the change once and
+// never goes back.
 func TestRollback(t *testing.T) {
 	baseline, candidate := images(t)
 	dir := t.TempDir()
@@ -389,12 +403,40 @@ func TestRollback(t *testing.T) {
 	require.NoError(t, os.Chmod(dir, 0o755))
 	ports := freePorts(t)
 	args := []string{"start", "--uri", "file:/data/flags.json"}
-	up := func(image string) *run {
-		r := startOn(t, image, args, nil, dir, nil, ports)
-		require.True(t, r.ready(60*time.Second), "%s did not become ready: %s", image, r.logs())
-		return r
+
+	var (
+		mu     sync.Mutex
+		phase  string
+		phases = map[string]*phaseStats{}
+	)
+	setPhase := func(name string) {
+		mu.Lock()
+		defer mu.Unlock()
+		phase = name
+		phases[name] = &phaseStats{}
 	}
-	// what a client of the evaluation endpoint gets for every flag type, except the flag that changes
+	stats := func(name string) phaseStats {
+		mu.Lock()
+		defer mu.Unlock()
+		return *phases[name]
+	}
+	// another process of this machine can take a port between two containers: once more, then the failure shows
+	up := func(name, image string) *run {
+		setPhase(name)
+		for attempt := 1; ; attempt++ {
+			r, err := tryStartOn(t, image, args, nil, dir, nil, ports)
+			if err == nil {
+				require.True(t, r.ready(60*time.Second), "%s did not become ready: %s", image, r.logs())
+				return r
+			}
+			require.True(t, attempt < 2 && portTaken.MatchString(err.Error()), "%s did not start: %v", image, err)
+			time.Sleep(2 * time.Second)
+			if name == "release" {
+				ports = freePorts(t) // nothing runs on the ports yet
+			}
+		}
+	}
+	// answers is what a client of the evaluation endpoint gets for every flag type but the one that changes
 	answers := func(r *run) map[string]string {
 		out := map[string]string{}
 		for flag, kind := range map[string]string{"string-flag": "String", "int-flag": "Int", "float-flag": "Float", "object-flag": "Object", "disabled-flag": "Boolean"} {
@@ -404,74 +446,96 @@ func TestRollback(t *testing.T) {
 		}
 		return out
 	}
+	waitClient := func(name string, enough func(phaseStats) bool, what string) {
+		t.Helper()
+		require.Eventually(t, func() bool { return enough(stats(name)) }, 20*time.Second, 50*time.Millisecond, "the client %s in phase %s: %+v", what, name, stats(name))
+	}
 
-	// the client: it asks for bool-flag on the same address through every switch and keeps what it was told
-	var (
-		mu   sync.Mutex
-		seen []string
-	)
+	// the client asks for bool-flag on the same address through every switch; it starts once the release is up
 	stopClient := make(chan struct{})
 	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		client := &http.Client{Timeout: 2 * time.Second}
-		for {
-			select {
-			case <-stopClient:
-				return
-			case <-time.After(50 * time.Millisecond):
+	startClient := func() {
+		go func() {
+			defer close(done)
+			client := &http.Client{Timeout: 2 * time.Second}
+			url := "http://127.0.0.1:" + ports[portEvaluation] + "/flagd.evaluation.v1.Service/ResolveBoolean"
+			for {
+				select {
+				case <-stopClient:
+					return
+				case <-time.After(50 * time.Millisecond):
+				}
+				resp, err := client.Post(url, "application/json", strings.NewReader(`{"flagKey":"bool-flag","context":{}}`))
+				var body []byte
+				status := 0
+				if err == nil {
+					body, _ = io.ReadAll(resp.Body)
+					resp.Body.Close()
+					status = resp.StatusCode
+				}
+				mu.Lock()
+				s := phases[phase]
+				switch {
+				case err != nil:
+					s.refused++
+				case status != http.StatusOK:
+					s.bad++
+				default:
+					s.ok++
+					value := "true"
+					if strings.Contains(string(body), `"value":false`) {
+						value = "false"
+					}
+					if len(s.values) == 0 || s.values[len(s.values)-1] != value {
+						s.values = append(s.values, value)
+					}
+				}
+				mu.Unlock()
 			}
-			resp, err := client.Post("http://127.0.0.1:"+ports[portEvaluation]+"/flagd.evaluation.v1.Service/ResolveBoolean", "application/json", strings.NewReader(`{"flagKey":"bool-flag","context":{}}`))
-			if err != nil {
-				continue // the switch between two containers
-			}
-			body, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			if resp.StatusCode != http.StatusOK {
-				continue
-			}
-			value := "true"
-			if strings.Contains(string(body), `"value":false`) {
-				value = "false"
-			}
-			mu.Lock()
-			if len(seen) == 0 || seen[len(seen)-1] != value {
-				seen = append(seen, value)
-			}
-			mu.Unlock()
+		}()
+	}
+	clientStarted := false
+	defer func() {
+		if clientStarted {
+			close(stopClient)
+			<-done
 		}
 	}()
-	defer func() { close(stopClient); <-done }()
 
-	// before the upgrade: the release
-	release := up(baseline)
+	// before the upgrade: the release, and the client gets its first answer from it
+	release := up("release", baseline)
+	startClient()
+	clientStarted = true
+	waitClient("release", func(s phaseStats) bool { return s.ok > 0 }, "got no answer from the release")
 	before := answers(release)
 	_, _ = release.stop(30 * time.Second)
 
-	// the upgrade: flagd-full on the same file and ports, then a flag changes while it runs
-	full := up(candidate)
+	// the upgrade: flagd-full on the same file and ports; the client is answered, then a flag changes while it runs
+	full := up("full", candidate)
+	waitClient("full", func(s phaseStats) bool { return s.ok > 0 }, "got no answer from flagd-full")
 	require.Equal(t, before, answers(full), "flagd-full answers what the release answered")
 	changed := strings.Replace(flagsJSON, `"defaultVariant":"on"},`, `"defaultVariant":"off"},`, 1)
 	require.NotEqual(t, flagsJSON, changed)
 	require.NoError(t, os.WriteFile(flags, []byte(changed), 0o644))
-	require.Eventually(t, func() bool {
-		_, _, body, err := full.do(http.MethodPost, portEvaluation, "/flagd.evaluation.v1.Service/ResolveBoolean", `{"flagKey":"bool-flag","context":{}}`, nil)
-		return err == nil && strings.Contains(string(body), `"value":false`)
-	}, 30*time.Second, 200*time.Millisecond, "flagd-full did not pick up the change: %s", full.logs())
+	waitClient("full", func(s phaseStats) bool { return len(s.values) > 0 && s.values[len(s.values)-1] == "false" }, "never saw the change on flagd-full")
 	_, _ = full.stop(30 * time.Second)
 
-	// the rollback: the release on what flagd-full left
-	again := up(baseline)
+	// the rollback: the release on the file as it was changed, and the client is answered by it
+	again := up("release-again", baseline)
+	waitClient("release-again", func(s phaseStats) bool { return s.ok > 0 }, "got no answer from the rolled-back release")
 	require.Equal(t, before, answers(again), "after the rollback the release answers what it answered before the upgrade")
 	_, _, body, err := again.do(http.MethodPost, portEvaluation, "/flagd.evaluation.v1.Service/ResolveBoolean", `{"flagKey":"bool-flag","context":{}}`, nil)
 	require.NoError(t, err)
-	require.Contains(t, string(body), `"value":false`, "the release serves the flag state flagd-full left in the file")
-	require.Eventually(t, func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return len(seen) > 0 && seen[len(seen)-1] == "false"
-	}, 10*time.Second, 100*time.Millisecond, "the client never saw the change")
-	mu.Lock()
-	defer mu.Unlock()
-	require.Equal(t, []string{"true", "false"}, seen, "what the client saw across both switches: the change once, no going back")
+	require.Contains(t, string(body), `"value":false`, "the release serves the flag file as it was changed while flagd-full ran")
+	time.Sleep(500 * time.Millisecond) // a few more answers of the rolled-back release
+
+	// what the client saw, container by container: the change once and never back, and no answer but 200 with a bounded
+	// number of refused requests while a container started
+	want := map[string][]string{"release": {"true"}, "full": {"true", "false"}, "release-again": {"false"}}
+	for _, name := range []string{"release", "full", "release-again"} {
+		s := stats(name)
+		require.Equal(t, want[name], s.values, "what the client was told in phase %s: %+v", name, s)
+		require.Zero(t, s.bad, "answers other than 200 in phase %s", name)
+		require.LessOrEqual(t, s.refused, 200, "refused requests in phase %s", name)
+	}
 }

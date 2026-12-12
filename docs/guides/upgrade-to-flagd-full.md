@@ -191,7 +191,7 @@ The upgrade test pins the release and lists what it shows of them.
 
 An upgrade changes your configuration only where an item above asks for it (an `awssdk=v1` option, an exporter variable that flagd could not build), so a rollback needs no change beyond undoing those.
 Start the previous flagd release with the same command, configuration file and environment variables.
-The upgrade test rolls back to the pinned release (flagd v0.19.0) on the same flag source and the same ports, and a client that keeps asking sees the flag state flagd-full served.
+The upgrade test rolls back to the pinned release (flagd v0.19.0) on the same flag source and the same ports, and a client that keeps asking is answered by the release, by flagd-full and by the release again, and sees a flag change made while flagd-full ran once, without going back.
 It checks flag evaluation over a file source; it does not roll back sources that hold state elsewhere, event streams across the switch, or a configuration that uses a feature newer than the release.
 
 The flagd that this repository carries has upstream features that flagd v0.19.0 lacks, and no scenario of the upgrade test uses them.

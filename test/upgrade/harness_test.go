@@ -203,6 +203,14 @@ func startWith(t *testing.T, image string, args []string, env map[string]string,
 // port -> host port) instead of ephemeral ones.
 func startOn(t *testing.T, image string, args []string, env map[string]string, dir string, dockerFlags []string, hostPorts map[string]string) *run {
 	t.Helper()
+	r, err := tryStartOn(t, image, args, env, dir, dockerFlags, hostPorts)
+	require.NoError(t, err)
+	return r
+}
+
+// tryStartOn is startOn that returns the error of docker run, for a caller that retries.
+func tryStartOn(t *testing.T, image string, args []string, env map[string]string, dir string, dockerFlags []string, hostPorts map[string]string) (*run, error) {
+	t.Helper()
 	dockerArgs := []string{"run", "-d", "-v", dir + ":/data:ro"}
 	dockerArgs = append(dockerArgs, dockerFlags...)
 	for _, p := range []string{portEvaluation, portManagement, portSync, portOFREP} {
@@ -213,10 +221,12 @@ func startOn(t *testing.T, image string, args []string, env map[string]string, d
 	}
 	dockerArgs = append(append(dockerArgs, image), args...)
 	id, err := docker(context.Background(), dockerArgs...)
-	require.NoError(t, err, id)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", err, id)
+	}
 	r := &run{t: t, id: id, dir: dir, ports: map[string]string{}}
 	t.Cleanup(func() { _, _ = docker(context.Background(), "rm", "-f", id) })
-	return r
+	return r, nil
 }
 
 // mapPorts reads the host ports once the container is running.
