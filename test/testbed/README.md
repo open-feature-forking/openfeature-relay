@@ -45,11 +45,9 @@ The goldens are shared: `golden()` reads `testdata/v4/<name>` for `launchpad-v4`
 (at `v4.0.0-beta.3` there is no `testdata/v4`: the v3.12.0 test-harness flags are the 4.x flags). `TESTBED_UPDATE_GOLDEN=1` with
 `KIND=launchpad-v4` never writes a shared file: it writes `testdata/v4/<name>` where the bytes differ and removes it where they do not.
 
-`testLaunchpadV4` adds the 4.x behaviours: `/start` of a running backend restores the baseline (an earlier `/change` is discarded),
-and `/start` and `/change` answer only once the new state is served. It also pins where the 4.x launchpad keeps the change and the
-relay testbed does not: `/start` after `/stop`, `/start?config=<other>` on a running backend, `/start` while a `/restart` is pending
-(and, not pinned, `/start` of a flagd that is not ready). The image has no `/reset` and no `/healthz`. CI runs it as the
-non-required, nightly or manual job `testbed-v4-contract`.
+`testLaunchpadV4` pins the 4.x behaviours and the places where the relay testbed differs from them. The differences are listed in
+[UC-022 BR-001](../../docs/use_cases/UC-022-run-provider-test-suites-against-the-testbed.md#br-001-compatible-api), which is the one place that states them.
+CI runs it as the non-required job `testbed-v4-contract`, nightly on `main`, with `FULL_CI=true`, or from a manual run.
 
 ## The control API description
 

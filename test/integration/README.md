@@ -25,6 +25,12 @@ and finally run
 make flagd-integration-test
 ```
 
+The run builds the flagd image and the testbed image with the container engine in `CONTAINER_ENGINE` (`docker` by default), unless `FLAGD_TESTBED_IMAGE` names a testbed image that is already there.
+With podman, name it on the command line: `make flagd-integration-test CONTAINER_ENGINE=podman`.
+When no podman API socket listens, the test starts `podman system service` on a socket of its own for the run and points testcontainers at it.
+It also sets `TESTCONTAINERS_RYUK_DISABLED`, because rootless podman does not let the reaper mount the socket.
+To use a service that is already running, set `DOCKER_HOST` to its socket; the test then starts none.
+
 ## TLS
 
 To run the integration tests against a `flagd` instance configured to use TLS, do the following:

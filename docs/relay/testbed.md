@@ -4,9 +4,9 @@ description: The flagd testbed built by the relay builder, and how its control m
 
 # The testbed
 
-The provider test suites run against a flagd testbed: flagd plus a control API on port 8080 that the suites call to start, stop, restart and change flagd ([UC-022](../use_cases/UC-022-run-provider-test-suites-against-the-testbed.md)).
+The provider test suites run against a flagd testbed: flagd plus a control API on port 8080 that the suites call to start, stop, restart, change and reset flagd, and to check that it is up ([UC-022](../use_cases/UC-022-run-provider-test-suites-against-the-testbed.md)).
 In this repository the testbed is a distribution, built by the relay builder from `distributions/flagd-testbed/manifest.yaml`.
-It is a drop-in for the flagd-testbed image: the suites, the compose file, the flags and the configurations of `test-harness` are used unchanged, and CI runs the RPC and in-process suites against both images and compares the scenarios that pass.
+It is a drop-in for the flagd-testbed image: the suites, the compose file, the flags and the configurations of `test-harness` are used unchanged, and the nightly CI run of the RPC and in-process suites runs them against both images and compares the scenarios that pass.
 
 The testbed is a test harness.
 No standard distribution contains a module under `testbed/` (NFR-015).
@@ -15,7 +15,7 @@ No standard distribution contains a module under `testbed/` (NFR-015).
 
 | Piece | Module | What it does |
 |-------|--------|--------------|
-| control module | `testbed/control` | serves the Launchpad API (`/start`, `/stop`, `/restart`, `/change`) on its own port, holds the combined flags in memory, renders them to `allFlags.json`, and drives a runtime through a control target |
+| control module | `testbed/control` | serves the control API on its own port: `POST` on `/start`, `/stop`, `/restart`, `/change` and `/reset`, `GET` on `/healthz`; holds the combined flags in memory, renders them to `allFlags.json`, and drives a runtime through a control target |
 | listener gate | `service/transport/gate` | the layer through which the runtime opens its listeners; closing it closes every port the way a killed process does |
 | runtime reset | `runtime` (`Runtime.Reset`) | empties the store and loads every source again, so a start serves the baseline flags of the sources |
 | testbed source | `testbed/source` | a sync provider with the scheme `testbed:` that serves the combined flags from memory, so the runtime reads no file the testbed changes |
@@ -64,8 +64,12 @@ type Target interface {
 ```
 
 The server calls one method at a time.
-`Start` returns an error wrapping `control.ErrUnknownConfiguration` for a configuration the target does not have; the server answers it at once and leaves the target as it was.
+`Start` returns an error wrapping `control.ErrUnknownConfiguration` for a configuration the target does not have, and the server answers it with `400` at once and leaves the target as it was.
+When `Config.Configs` names a directory (the default `/configs`), the server checks the name against it before it takes the lock, and a name with no file there is answered without calling the target; a name with a file is passed to the target, which may still answer `ErrUnknownConfiguration`, and the server answers that `400` too after the lock.
+With `Config.NoConfigs` the target decides every name.
 A target reads the combined flags from `Server.Document` when it loads that source.
+A target that also implements the optional `SelectorLoader` interface, `LoadSelector(ctx, name, data, version) error`, is handed each selector file the server holds when that file changes: after a `/change`, and when a `/start` restores the baseline in place.
+A target without it reads the selector files itself.
 
 A second target needs only those five methods:
 
@@ -87,6 +91,8 @@ func main() {
 `control.Config` defaults reproduce the pinned launchpad (glossary: Launchpad API): port 8080, `/configs`, `/rawflags`, `/flags/allFlags.json`, a start timeout of 10 seconds and a change timeout of 5 seconds.
 The flagd testbed reads overrides from `TESTBED_*` environment variables.
 
+For the interim exception to the description's methods, `/start`, `/stop`, `/restart` and `/change` also answer `GET`, as the launchpad does: the switch is `acceptLaunchpadGET` in `testbed/control/server.go`, and every other method is `405` (UC-022 BR-001).
+
 Four launchpad quirks are fixed (UC-022 BR-001): a failed start keeps the last good configuration, an unknown configuration is answered at once, an unknown configuration takes no port down and cancels no pending restart, and `/change` rewrites no file.
 
 ## Running it
@@ -94,10 +100,10 @@ Four launchpad quirks are fixed (UC-022 BR-001): a failed start keeps the last g
 | Command | What it runs |
 |---------|--------------|
 | `make testbed-relay-image` | builds the relay testbed image `flagd-testbed:local` |
-| `make testbed-contract-both` | the launchpad contract against the flagd-testbed image and the relay testbed |
-| `make testbed-contract-v4` | the contract against the flagd-testbed 4.x beta launchpad image (`test/testbed/launchpad-v4/Dockerfile`) and the relay testbed; the non-required job `testbed-v4-contract`, nightly or manual |
-| `make testbed-suites` | the RPC and in-process suites against both images, with the passing scenarios compared |
-| `make testbed-rpc-outages` | the RPC outage scenarios (`@reconnect`, `@events`, `@grace`); in CI with `FULL_CI` or a manual run |
+| `make testbed-contract-both` | the launchpad contract against the flagd-testbed image and the relay testbed; on a pull request that touches the testbed's inputs (job `testbed-control`), and in the `testbed` job nightly on `main`, with `FULL_CI=true`, or from a manual run |
+| `make testbed-contract-v4` | the contract against the flagd-testbed 4.x beta launchpad image (`test/testbed/launchpad-v4/Dockerfile`) and the relay testbed; the non-required job `testbed-v4-contract`, nightly on `main`, with `FULL_CI=true`, or from a manual run |
+| `make testbed-suites` | the RPC and in-process suites against both images, with the passing scenarios compared; the nightly `testbed` job, with `FULL_CI=true` or from a manual run, not on pull requests |
+| `make testbed-rpc-outages` | the RPC outage scenarios (`@reconnect`, `@events`, `@grace`); the job `testbed-rpc-outages`, nightly on `main`, with `FULL_CI=true`, or from a manual run, not on pull requests |
 
 The testbed targets (`testbed-launchpad-image`, `testbed-relay-image`, `testbed-contract*`, `testbed-suites`, `testbed-rpc-outages`), the documentation targets and the `test/testbed` tests call the container engine in `CONTAINER_ENGINE`, which is `docker` by default (a single binary name; empty counts as unset): `make testbed-contract CONTAINER_ENGINE=podman IMAGE=<image> KIND=relay`.
 A `TESTBED_RELAY_IMAGE` given on the command line or in the environment names an image that is already there, which is not built.

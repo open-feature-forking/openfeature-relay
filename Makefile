@@ -1,7 +1,8 @@
 PHONY: .docker-build .build .run .mockgen
-# The container engine of the testbed and documentation targets and of the tests they run (docker or podman). The
-# buildx targets (docker-build-flagd, docker-push-flagd) and the CI image scripts under .github/scripts need docker.
-# An empty value counts as unset. Only a single binary name works: the Go tests run it without a shell.
+# The container engine (docker or podman) of the testbed, documentation, image, upgrade, integration and load targets, and
+# of the Go tests that run containers. The buildx targets (docker-build-flagd, docker-push-flagd) and the CI image scripts
+# under .github/scripts need docker. An empty value counts as unset. Only a single binary name works: the Go tests run it
+# without a shell.
 ifeq ($(strip $(CONTAINER_ENGINE)),)
 override CONTAINER_ENGINE := docker
 endif
