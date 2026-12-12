@@ -481,12 +481,12 @@ build-flagsmith:
 builder-e2e: check-flagd-full-generated build-flagd-full build-flagsmith
 
 # UC-009: the differential of today's flagd against the flagd-full the Builder made. It builds two images, so it needs
-# Docker and stays out of `make test`; TestAcceptedMatchesIssue does not need Docker and runs there.
+# a container engine (CONTAINER_ENGINE) and stays out of `make test`; TestAcceptedMatchesIssue needs none and runs there.
 .PHONY: upgrade-test test-upgrade-accepted refresh-issue-78 image-test test-image-pins
 upgrade-test:
 	cd test/upgrade && UPGRADE_TEST=1 go test -count=1 -timeout 60m -v ./...
 
-# The reference image's tests build images with buildx (UC-002).
+# The reference image's tests build images with buildx, or with podman build and manifest (UC-002).
 image-test:
 	cd test/image && IMAGE_TEST=1 go test -count=1 -timeout 60m -v ./...
 test-image-pins:
@@ -530,8 +530,8 @@ testbed-rpc-outages: testbed-launchpad-image testbed-relay-image
 	.github/scripts/testbed-suites.sh outages
 
 # UC-023 (Q14): flagd-full with a grpc source against the relay testbed. It builds both images, so it needs Docker or podman and
-# stays out of `make test`; the test skips without TESTBED_FLAGD_IMAGE. Its containers reach each other by address, which
-# needs a network with addresses (not rootless podman's pasta default).
+# stays out of `make test`; the test skips without TESTBED_FLAGD_IMAGE. Its containers reach each other by address; under
+# podman the test creates a network for that, since rootless podman's pasta default gives containers none.
 .PHONY: testbed-grpc-sync
 testbed-grpc-sync:
 	$(CONTAINER_ENGINE) build -f distributions/flagd-testbed/Dockerfile -t testbed-relay:grpc-sync .

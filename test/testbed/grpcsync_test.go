@@ -64,27 +64,74 @@ func relayBed(t *testing.T) (*bed, string) {
 	if kind(t) != kindRelay {
 		t.Skip("the grpc source test runs against the relay testbed: TESTBED_KIND=relay")
 	}
-	b := startBed(t)
-	require.NotEmpty(t, b.ip, "flagd-full reaches the relay testbed by its address and the host reaches none here (rootless podman with pasta): run testbed-grpc-sync with docker")
+	network := peerNetwork(t)
+	b := startBed(t, network...)
+	b.net = network
+	require.NotEmpty(t, b.peer, "flagd-full reaches the relay testbed by its address, and %s gives its containers none", engine)
 	return b, image
 }
 
+// peerNetwork returns the flags that put a container on a network where containers reach each other by address. Docker's
+// default network does; rootless podman's (pasta) gives containers no address, so there each test gets a network of its own.
+func peerNetwork(t *testing.T) []string {
+	t.Helper()
+	if engine == "docker" {
+		return nil
+	}
+	name := fmt.Sprintf("testbed-grpc-sync-%d", time.Now().UnixNano())
+	docker(t, "network", "create", name)
+	t.Cleanup(func() { _ = exec.Command(engine, "network", "rm", "--force", name).Run() })
+	return []string{"--network", name}
+}
+
+// peerAddr is the address other containers reach the testbed's port on.
+func (b *bed) peerAddr(port int) string { return net.JoinHostPort(b.peer, fmt.Sprint(port)) }
+
 // node is a flagd-full container.
 type node struct {
-	t  *testing.T
-	id string
-	ip string
+	t     *testing.T
+	id    string
+	ip    string         // the address the host reaches the container on; empty where there is none
+	ports map[int]string // the host address each published port is reachable on
+}
+
+// addr is where the host reaches the port of the container.
+func (n *node) addr(port int) string {
+	if n.ip != "" {
+		return net.JoinHostPort(n.ip, fmt.Sprint(port))
+	}
+	// read when asked: a container that has already exited publishes nothing
+	if _, ok := n.ports[port]; !ok {
+		out, _ := exec.Command(engine, "port", n.id, fmt.Sprintf("%d/tcp", port)).Output()
+		line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+		if _, hostPort, err := net.SplitHostPort(line); err == nil {
+			n.ports[port] = net.JoinHostPort("127.0.0.1", hostPort)
+		}
+	}
+	return n.ports[port]
+}
+
+// publish returns the flags that publish the ports on random loopback ports, and publishedAddrs reads them back.
+func publish(ports ...int) []string {
+	var flags []string
+	for _, p := range ports {
+		flags = append(flags, "-p", fmt.Sprintf("127.0.0.1::%d", p))
+	}
+	return flags
 }
 
 // startFlagd runs flagd-full with one grpc source and the given grpc settings (a JSON object body, without braces).
-func startFlagd(t *testing.T, image, uri, settings string, extra ...string) *node {
+func startFlagd(t *testing.T, image, uri, settings string, network []string, extra ...string) *node {
 	t.Helper()
 	source := fmt.Sprintf(`[{"uri":%q,"provider":"grpc","grpc":{%s}}]`, uri, settings)
-	id := dockerRun(t, append([]string{"run", "-d", image, "start", "--sources", source}, extra...)...)
+	flags := append(publish(portManagement, portEvaluation), network...)
+	id := dockerRun(t, append(append(append([]string{"run", "-d"}, flags...), image, "start", "--sources", source), extra...)...)
 	t.Cleanup(func() { _ = exec.Command(engine, "rm", "-f", id).Run() })
 	ip := docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
-	require.NotEmpty(t, ip, "the container has no address")
-	return &node{t: t, id: id, ip: ip}
+	if ip != "" && !reachableOn(ip, portManagement) {
+		ip = ""
+	}
+	return &node{t: t, id: id, ip: ip, ports: map[int]string{}}
 }
 
 // dockerRun runs `docker run -d` and returns the container id from stdout alone, whatever else docker prints.
@@ -149,7 +196,7 @@ func (n *node) text() string {
 }
 
 func (n *node) ready() bool {
-	resp, err := (&http.Client{Timeout: 2 * time.Second}).Get("http://" + net.JoinHostPort(n.ip, fmt.Sprint(portManagement)) + "/readyz")
+	resp, err := (&http.Client{Timeout: 2 * time.Second}).Get("http://" + n.addr(portManagement) + "/readyz")
 	if err != nil {
 		return false
 	}
@@ -165,7 +212,7 @@ func (n *node) requireReady() {
 // resolves reports whether flagd-full evaluates a flag of the testbed's default configuration, which it got over sync.
 func (n *node) resolves() bool {
 	resp, err := (&http.Client{Timeout: 5 * time.Second}).Post(
-		"http://"+net.JoinHostPort(n.ip, fmt.Sprint(portEvaluation))+evaluationPath+"ResolveBoolean",
+		"http://"+n.addr(portEvaluation)+evaluationPath+"ResolveBoolean",
 		"application/json", strings.NewReader(`{"flagKey":"boolean-flag","context":{}}`))
 	if err != nil {
 		return false
@@ -197,7 +244,7 @@ func (n *node) exited(within time.Duration) (int, bool) {
 func TestGRPCSourceReconnects(t *testing.T) {
 	b, image := relayBed(t)
 	const backoffMax = 2 * time.Second
-	n := startFlagd(t, image, b.addr(portSync), `"retryBackoffMs":500,"retryBackoffMaxMs":2000`)
+	n := startFlagd(t, image, b.peerAddr(portSync), `"retryBackoffMs":500,"retryBackoffMaxMs":2000`, b.net)
 	n.requireReady()
 	require.True(t, n.resolves(), "the flags came over sync; logs:\n%s", n.text())
 
@@ -234,19 +281,30 @@ func TestGRPCSourceFatalCode(t *testing.T) {
 	require.NoError(t, os.Chmod(dir, 0o755))
 	// the pull is separate: `docker run` on a missing image prints its progress next to the id
 	docker(t, "pull", "--quiet", envoyImage)
-	envoy := dockerRun(t, "run", "-d", "-v", dir+":/etc/envoy-test:ro", envoyImage, "-c", "/etc/envoy-test/envoy.yaml")
+	network := peerNetwork(t)
+	runArgs := append(append([]string{"run", "-d", "-v", dir + ":/etc/envoy-test:ro,z"}, publish(portPermissionDenied)...), network...)
+	envoy := dockerRun(t, append(runArgs, envoyImage, "-c", "/etc/envoy-test/envoy.yaml")...)
 	t.Cleanup(func() { _ = exec.Command(engine, "rm", "-f", envoy).Run() })
-	upstream := net.JoinHostPort(containerIP(t, envoy), fmt.Sprint(portPermissionDenied))
-	require.Eventually(t, func() bool {
-		conn, err := net.DialTimeout("tcp", upstream, time.Second)
-		if err == nil {
-			conn.Close()
-		}
-		return err == nil
-	}, 60*time.Second, 200*time.Millisecond, "envoy listens on 9212; logs:\n%s", docker(t, "logs", envoy))
+	envoyIP := containerIP(t, envoy)
+	upstream := net.JoinHostPort(envoyIP, fmt.Sprint(portPermissionDenied))
+	if !reachableOn(envoyIP, portPermissionDenied) {
+		// The host reaches no container address here; envoy's own log says when it listens, since a published port
+		// accepts before it does.
+		require.Eventually(t, func() bool {
+			return strings.Contains(docker(t, "logs", envoy), "starting main dispatch loop")
+		}, 60*time.Second, 200*time.Millisecond, "envoy starts; logs:\n%s", docker(t, "logs", envoy))
+	} else {
+		require.Eventually(t, func() bool {
+			conn, err := net.DialTimeout("tcp", upstream, time.Second)
+			if err == nil {
+				conn.Close()
+			}
+			return err == nil
+		}, 60*time.Second, 200*time.Millisecond, "envoy listens on 9212; logs:\n%s", docker(t, "logs", envoy))
+	}
 
 	t.Run("a listed code ends flagd", func(t *testing.T) {
-		n := startFlagd(t, image, upstream, `"fatalStatusCodes":["PERMISSION_DENIED"]`)
+		n := startFlagd(t, image, upstream, `"fatalStatusCodes":["PERMISSION_DENIED"]`, network)
 		code, ok := n.exited(60 * time.Second)
 		require.True(t, ok, "flagd-full did not exit; logs:\n%s", n.text())
 		require.NotZero(t, code, "flagd-full exited cleanly; logs:\n%s", n.text())
@@ -256,7 +314,7 @@ func TestGRPCSourceFatalCode(t *testing.T) {
 	})
 
 	t.Run("without the setting flagd keeps retrying", func(t *testing.T) {
-		n := startFlagd(t, image, upstream, `"retryBackoffMaxMs":1000`)
+		n := startFlagd(t, image, upstream, `"retryBackoffMaxMs":1000`, network)
 		_, exited := n.exited(8 * time.Second)
 		require.False(t, exited, "flagd-full exited; logs:\n%s", n.text())
 		require.False(t, n.ready(), "a source that never delivered a payload is not ready")
@@ -268,7 +326,7 @@ func TestGRPCSourceFatalCode(t *testing.T) {
 func TestGRPCSourceStreamDeadline(t *testing.T) {
 	b, image := relayBed(t)
 	const deadline = 2 * time.Second
-	n := startFlagd(t, image, b.addr(portSync), `"streamDeadlineMs":2000,"retryBackoffMaxMs":5000`, "--debug")
+	n := startFlagd(t, image, b.peerAddr(portSync), `"streamDeadlineMs":2000,"retryBackoffMaxMs":5000`, b.net, "--debug")
 	n.requireReady()
 
 	require.Eventually(t, func() bool { return len(n.find("reached its deadline")) >= 3 }, 30*time.Second, 200*time.Millisecond,
@@ -278,7 +336,7 @@ func TestGRPCSourceStreamDeadline(t *testing.T) {
 	for i := 1; i < len(recycled); i++ {
 		gap := recycled[i].at.Sub(recycled[i-1].at)
 		// a recycle that waited retryBackoffMaxMs would be 7 s apart
-		require.InDelta(t, deadline.Seconds(), gap.Seconds(), 1.5, "recycle %d came %s after the one before", i, gap)
+		require.InDelta(t, deadline.Seconds(), gap.Seconds(), 1.5, "recycle %d came %s after the one before; logs:\n%s", i, gap, n.text())
 	}
 	require.Empty(t, n.find("error with stream listener"), "a recycle is not an error; logs:\n%s", n.text())
 	require.True(t, n.ready())
