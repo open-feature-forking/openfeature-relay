@@ -1,4 +1,4 @@
-# The flagd testbed image (UC-022): the layout of the flagd-testbed v3.11.0 image, with the testbed distribution in place
+# The flagd testbed image (UC-022): the layout of the pinned flagd-testbed image, with the testbed distribution in place
 # of the launchpad and flagd. /flagd is the testbed, which serves the control API on port 8080 and runs flagd behind
 # its listener gate. The data (flags, configurations, certificates) is the pinned test-harness submodule, unmodified.
 #
