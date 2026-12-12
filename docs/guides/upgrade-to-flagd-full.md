@@ -117,8 +117,8 @@ If a client sends this header with another value, remove it.
 #### Shutdown: event streams get `provider_shutdown`
 
 On `SIGTERM`, event streams receive `provider_shutdown` and end at once, and flag sync streams end cleanly in under 2 seconds.
-Shutdown can take up to 10 seconds in total, because telemetry is flushed.
-If you set a termination grace period, keep it above 10 seconds.
+Shutdown can take up to about 11 seconds in total, because telemetry is flushed: see [A shutdown that does not finish ends with an error](#a-shutdown-that-does-not-finish-ends-with-an-error).
+If you set a termination grace period, keep it above 11 seconds.
 
 #### The operator source delivers `spec.flagSpec` as written
 
@@ -180,6 +180,12 @@ Today's flagd replaces each `$ref` once, in the random order of the `$evaluators
 The relay resolves references in dependency order: a nested `$ref` always resolves, and the same configuration always gives the same flags and the same document version, so repeated identical deliveries cause no change events.
 An evaluator whose name contains a character that JSON escapes (`<`, `>`, `&` or a quotation mark) did not resolve in flagd and now does.
 A configuration that worked only by luck now works every time; one that never used nested references behaves as before.
+
+#### A shutdown that does not finish ends with an error
+
+Once flagd stops, each service endpoint has 5 seconds to end its streams and requests, even when a client has stopped reading its event stream.
+A service endpoint, sync provider or the management port that has not returned within 6 seconds is logged by name (`shutdown: not stopped within 6s: service endpoint "…"`) and left behind; the event bus closes and the shutdown hooks still run, within 5 more seconds.
+flagd then exits with a non-zero code. Before, such a shutdown hung until the container was killed, with nothing flushed.
 
 ## Known breaks
 
