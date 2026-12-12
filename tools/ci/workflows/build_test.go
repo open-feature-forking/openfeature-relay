@@ -642,7 +642,9 @@ func TestTestbed4xContractIsNotRequired(t *testing.T) { // test_testbed_4x_contr
 			t.Errorf("job %s needs testbed-v4-contract", n)
 		}
 	}
-	assertMatch(t, read(t, "test", "testbed", "launchpad-v4.image"), `^ghcr\.io/open-feature/flagd-testbed:v4\.0\.0-beta\.3@sha256:[0-9a-f]{64}\n$`)
+	assertMatch(t, read(t, "test", "testbed", "launchpad-v4", "Dockerfile"), `(?m)^FROM ghcr\.io/open-feature/flagd-testbed:v4\.0\.0-beta\.3@sha256:[0-9a-f]{64}$`)
+	assertIn(t, read(t, ".github", "dependabot.yml"), "directory: /test/testbed/launchpad-v4")
+	assertIn(t, read(t, "Makefile"), "test/testbed/launchpad-v4/Dockerfile")
 }
 
 func TestOutageJobComparesBothImages(t *testing.T) { // test_outage_job_compares_both_images

@@ -38,12 +38,18 @@ The test runs the image with the engine in `CONTAINER_ENGINE` (`docker` by defau
 ## The 4.x launchpad
 
 `make testbed-contract-v4` runs the contract against the published flagd-testbed 4.x beta image (no submodule, no local build) as
-`KIND=launchpad-v4`, and against the relay testbed as `KIND=relay`. The image, tag and digest, is the single line of
-`launchpad-v4.image`; a beta bump changes that line, and `TESTBED_UPDATE_GOLDEN=1` rewrites the goldens from the image (at
-`v4.0.0-beta.3` they are byte for byte the ones of the 3.x launchpad: the v3.12.0 test-harness flags are the 4.x flags).
-`launchpad-v4` takes the launchpad branches of every case, and `testLaunchpadV4` adds the 4.x behaviours: `/start` of a running
-backend restores the baseline (an earlier `/change` is discarded), and `/start` and `/change` answer only once the new state is
-served. The image has no `/reset` and no `/healthz`. CI runs it as the non-required, nightly or manual job `testbed-v4-contract`.
+`KIND=launchpad-v4`, and against the relay testbed as `KIND=relay`. The image, tag and digest, is the `FROM` line of
+`launchpad-v4/Dockerfile`, which Dependabot bumps. `launchpad-v4` takes the launchpad branches of every case.
+
+The goldens are shared: `golden()` reads `testdata/v4/<name>` for `launchpad-v4` when it exists and `testdata/<name>` otherwise
+(at `v4.0.0-beta.3` there is no `testdata/v4`: the v3.12.0 test-harness flags are the 4.x flags). `TESTBED_UPDATE_GOLDEN=1` with
+`KIND=launchpad-v4` never writes a shared file: it writes `testdata/v4/<name>` where the bytes differ and removes it where they do not.
+
+`testLaunchpadV4` adds the 4.x behaviours: `/start` of a running backend restores the baseline (an earlier `/change` is discarded),
+and `/start` and `/change` answer only once the new state is served. It also pins where the 4.x launchpad keeps the change and the
+relay testbed does not: `/start` after `/stop`, `/start?config=<other>` on a running backend, `/start` while a `/restart` is pending
+(and, not pinned, `/start` of a flagd that is not ready). The image has no `/reset` and no `/healthz`. CI runs it as the
+non-required, nightly or manual job `testbed-v4-contract`.
 
 ## The control API description
 

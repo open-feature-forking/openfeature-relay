@@ -21,3 +21,9 @@ updates:
     directory: /test/upgrade/baseline/flagd-proxy
     schedule:
       interval: weekly
+  # The flagd-testbed 4.x beta launchpad the contract of test/testbed runs against (#299): the pin is a FROM line so that a
+  # new beta or release arrives as a pull request, and the contract's result on it decides.
+  - package-ecosystem: docker
+    directory: /test/testbed/launchpad-v4
+    schedule:
+      interval: weekly

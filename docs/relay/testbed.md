@@ -95,6 +95,7 @@ Four launchpad quirks are fixed (UC-022 BR-001): a failed start keeps the last g
 |---------|--------------|
 | `make testbed-relay-image` | builds the relay testbed image `flagd-testbed:local` |
 | `make testbed-contract-both` | the launchpad contract against the flagd-testbed image and the relay testbed |
+| `make testbed-contract-v4` | the contract against the flagd-testbed 4.x beta launchpad image (`test/testbed/launchpad-v4/Dockerfile`) and the relay testbed; the non-required job `testbed-v4-contract`, nightly or manual |
 | `make testbed-suites` | the RPC and in-process suites against both images, with the passing scenarios compared |
 | `make testbed-rpc-outages` | the RPC outage scenarios (`@reconnect`, `@events`, `@grace`); in CI with `FULL_CI` or a manual run |
 

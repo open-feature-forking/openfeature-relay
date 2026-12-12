@@ -154,19 +154,38 @@ func testLaunchpadV4(t *testing.T) {
 		require.Equal(t, "foo", b.resolved(), "/start answered before the baseline was served (round %d)", i)
 	}
 
-	// after a /stop the two differ: the relay testbed's /start serves the baseline, the 4.x launchpad's keeps the state of the
-	// earlier /change (it restores the baseline only when it restarts a running backend)
-	require.Equal(t, 200, b.call(http.MethodPost, "/change").code)
-	require.Equal(t, 200, b.call(http.MethodPost, "/stop").code)
-	b.requireRefused(portEvaluation)
-	require.Equal(t, 200, b.call(http.MethodPost, "/start?config=default").code)
-	value := b.resolved()
-	if kind(t) == kindRelay {
-		require.Equal(t, "foo", value, "/start after /stop answered before the baseline was served")
-		return
+	// Where the two differ: the relay testbed's /start serves the baseline whatever the state of the backend; the 4.x
+	// launchpad's restores it only when it reuses a running, ready backend of the same configuration (no pending restart),
+	// and every other start keeps the state of the earlier /change. Pinned, so a beta that changes it fails the test and the
+	// difference is revisited. A start of a backend that is not ready (crashed) is the third such case; it is not pinned
+	// because the contract has no way to crash flagd.
+	for _, c := range []struct {
+		name  string
+		setup func() // runs after a /change, and leaves the backend in the state under test
+		start string
+	}{
+		{"/start after /stop", func() { b.requireOK(t, "/stop"); b.requireRefused(portEvaluation) }, "/start?config=default"},
+		{"/start of another configuration on a running backend", func() {}, "/start?config=sync-payload"},
+		{"/start while a /restart is pending", func() { b.requireOK(t, "/restart?seconds=30") }, "/start?config=default"},
+	} {
+		// twice: the second start reuses the running default backend, which restores the baseline on the 4.x launchpad too, whatever
+		// the previous case left behind
+		for i := 0; i < 2; i++ {
+			require.Equal(t, 200, b.call(http.MethodPost, "/start?config=default").code)
+			b.waitReady(20 * time.Second)
+		}
+		require.Equal(t, "foo", b.resolved(), "%s starts from the baseline", c.name)
+		require.Equal(t, 200, b.call(http.MethodPost, "/change").code)
+		c.setup()
+		require.Equal(t, 200, b.call(http.MethodPost, c.start).code, c.name)
+		value := b.resolved()
+		if kind(t) == kindRelay {
+			require.Equal(t, "foo", value, "%s answered before the baseline was served", c.name)
+			continue
+		}
+		require.Equal(t, "bar", value, "%s: the 4.x launchpad keeps the change", c.name)
+		t.Logf("DIFFERENCE (launchpad-v4): %s serves %q, the state of the earlier /change; the relay testbed serves the baseline", c.name, value)
 	}
-	require.Equal(t, "bar", value, "the 4.x launchpad keeps the change across /stop and /start")
-	t.Logf("DIFFERENCE (launchpad-v4): /start after /stop serves %q, the state of the earlier /change; the relay testbed serves the baseline", value)
 }
 
 // testReset: /reset restores the baseline without an outage, and does not start a stopped backend. The launchpad has
