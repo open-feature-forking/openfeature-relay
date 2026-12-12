@@ -33,7 +33,7 @@ that image, and the relay testbed must end them the same way.
 The goldens in `testdata/` are the bytes of `/flags/allFlags.json` at start and after one and two `/change` calls.
 `TESTBED_UPDATE_GOLDEN=1` rewrites them from the image under test; review the diff before committing.
 
-The test talks to the container's bridge address, so it needs a Docker daemon on the same host (Linux, or WSL).
+The test runs the image with the engine in `CONTAINER_ENGINE` (`docker` by default, `podman` works too) on the same host (Linux, or WSL). It dials the container's address. Where the host cannot reach one (rootless podman with pasta) it dials the ports published on 127.0.0.1 and reads the listening sockets from `/proc/net/tcp` inside the container; it logs which path it uses, and `TESTBED_REQUIRE_DIRECT=1` (set in CI) turns the fallback into a failure. The `/flags` mount has `:z` for SELinux.
 
 ## The control API description
 

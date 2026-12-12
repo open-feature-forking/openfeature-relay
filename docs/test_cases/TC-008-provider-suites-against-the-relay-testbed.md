@@ -16,7 +16,7 @@
 
 - The `test-harness` submodule is checked out; it provides the flagd-testbed image (`test-harness/flagd/Dockerfile`, built as `testbed-launchpad:local`), the raw flags and the Gherkin suites.
 - The relay testbed image `flagd-testbed:local` is built from `distributions/flagd-testbed/Dockerfile` by `make testbed-relay-image`.
-- Docker is available (`testbed` job).
+- Docker (or podman, with `CONTAINER_ENGINE=podman`) is available (`testbed` job).
 
 ## Flow
 

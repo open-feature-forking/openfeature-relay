@@ -1,10 +1,13 @@
-# The flagd testbed image (UC-022): the layout of the flagd-testbed v3.11.0 image, with the testbed distribution in place
-# of the launchpad and flagd. /flagd is the testbed, which serves the control API on port 8080 and runs flagd behind
-# its listener gate. The data (flags, configurations, certificates) is the pinned test-harness submodule, unmodified.
+# The flagd testbed image (UC-022): the layout of the upstream flagd-testbed image that the test-harness submodule pins,
+# with the testbed distribution in place of the launchpad and flagd. /flagd is the testbed, which serves the control API
+# on port 8080 and runs flagd behind its listener gate. The data (flags, configurations, certificates) is the pinned
+# test-harness submodule, unmodified.
 #
 # The build context is the repository root, with the test-harness submodule checked out:
 #
 #   docker build -f distributions/flagd-testbed/Dockerfile --build-arg VERSION=v1.2.3 -t flagd-testbed:local .
+#
+# podman builds it with the same arguments (make testbed-relay-image CONTAINER_ENGINE=podman).
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:4c9fe60190a2a3350ddc51de80d0224b8a6698d12bdfc999fee45ea9d6c46dbc AS builder
 ENV GOTOOLCHAIN=local
 # The distribution source is a module of its own; a go.work of the context must not capture it.
@@ -30,7 +33,7 @@ RUN --mount=type=cache,target=/go/pkg/mod/ \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -a -ldflags "-X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /bin/flagd .
 
 # The server certificate is signed at build time with the test-harness CA, as upstream's image does.
-FROM --platform=$BUILDPLATFORM alpine/openssl@sha256:96e53bf9b9041fdc8a33ea61356688506bbddc368c70d6e8a9acdd28475e8537 AS certs
+FROM --platform=$BUILDPLATFORM docker.io/alpine/openssl@sha256:96e53bf9b9041fdc8a33ea61356688506bbddc368c70d6e8a9acdd28475e8537 AS certs
 
 COPY test-harness/ssl/* ./
 
