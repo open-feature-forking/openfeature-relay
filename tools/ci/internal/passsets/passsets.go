@@ -1,8 +1,9 @@
 // Package passsets compares the scenarios that two runs of go test -json passed (UC-022 Q14). It is the port of
 // .github/scripts/compare-pass-sets.py.
 //
-// It fails when the two sets differ, or when a run passed nothing. A scenario is a test or subtest name; the packages
-// are not part of it.
+// It fails when the two sets differ, when a run passed nothing, or when a suite did not run on a side: a top-level test
+// that failed and passed no scenario, and every suite named on the command line that a run did not start. A scenario is
+// a test or subtest name; the packages are not part of it.
 package passsets
 
 import (
@@ -19,10 +20,12 @@ import (
 // usage is the docstring of the Python script with the command renamed.
 const usage = `Compares the scenarios that two runs of go test -json passed (UC-022 Q14).
 
-usage: relay-ci compare-pass-sets <launchpad.json> <relay.json>
+usage: relay-ci compare-pass-sets <launchpad.json> <relay.json> [suite ...]
 
-Fails when the two sets differ, or when a run passed nothing. A scenario is a test or subtest name; the packages are not
-part of it.
+Fails when the two sets differ, when a run passed nothing, or when a suite did not run on a side: a top-level test that
+failed and passed no scenario (the scenario guard of test/integration stops a suite before its first scenario, on both images alike,
+which leaves the pass sets equal), and every suite named on the command line that a run did not start. A scenario is a
+test or subtest name; the packages are not part of it.
 
 `
 
@@ -63,7 +66,7 @@ func sortedDifference(a, b map[string]bool) []string {
 }
 
 // Compare returns the summary lines and the problems of two outputs of go test -json.
-func Compare(launchpadText, relayText string) (lines, problems []string) {
+func Compare(launchpadText, relayText string, suites ...string) (lines, problems []string) {
 	launchpadOK, launchpadFailed := Passed(launchpadText)
 	relayOK, relayFailed := Passed(relayText)
 	lines = []string{
@@ -77,6 +80,50 @@ func Compare(launchpadText, relayText string) (lines, problems []string) {
 	}
 	if len(relayOK) == 0 {
 		problems = append(problems, "the relay testbed run passed no scenario")
+	}
+	for _, side := range []struct {
+		name       string
+		ok, failed map[string]bool
+	}{{"launchpad", launchpadOK, launchpadFailed}, {"relay testbed", relayOK, relayFailed}} {
+		started, stopped := map[string]bool{}, map[string]bool{}
+		for name := range side.ok {
+			if !strings.Contains(name, "/") {
+				started[name] = true
+			}
+		}
+		for name := range side.failed {
+			if !strings.Contains(name, "/") {
+				started[name], stopped[name] = true, true
+			}
+		}
+		check := map[string]bool{}
+		for name := range stopped {
+			check[name] = true
+		}
+		for _, name := range suites {
+			check[name] = true
+		}
+		names := make([]string, 0, len(check))
+		for name := range check {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, suite := range names {
+			if !started[suite] {
+				problems = append(problems, fmt.Sprintf("the %s run did not run %s", side.name, suite))
+				continue
+			}
+			passedOne := false
+			for name := range side.ok {
+				if strings.HasPrefix(name, suite+"/") {
+					passedOne = true
+					break
+				}
+			}
+			if !passedOne {
+				problems = append(problems, fmt.Sprintf("%s passed no scenario on the %s run", suite, side.name))
+			}
+		}
 	}
 	for _, name := range sortedDifference(launchpadOK, relayOK) {
 		problems = append(problems, "passes on the launchpad and not on the relay testbed: "+name)
@@ -93,10 +140,10 @@ func Compare(launchpadText, relayText string) (lines, problems []string) {
 	return lines, problems
 }
 
-// Run is the relay-ci compare-pass-sets subcommand: args are <launchpad.json> <relay.json>. It returns the exit code:
+// Run is the relay-ci compare-pass-sets subcommand: args are <launchpad.json> <relay.json> and the suites that must run. It returns the exit code:
 // 0 when the sets are equal, 1 when they differ, a run passed nothing or a file cannot be read, 2 for bad arguments.
 func Run(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 2 {
+	if len(args) < 2 {
 		_, _ = io.WriteString(stdout, usage)
 		return 2
 	}
@@ -110,7 +157,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	lines, problems := Compare(launchpad, relay)
+	lines, problems := Compare(launchpad, relay, args[2:]...)
 	text := strings.Join(lines, "\n")
 	if err := ghactions.AppendSummary(text + "\n"); err != nil {
 		_, _ = fmt.Fprintf(stderr, "cannot write the step summary: %v\n", err)
