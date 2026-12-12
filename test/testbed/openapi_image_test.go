@@ -67,8 +67,8 @@ func testUnknownPaths(t *testing.T) {
 			require.Equal(t, "404 page not found\n", r.body, "%s %s", method, path)
 		}
 	}
-	if kind(t) == kindLaunchpad {
-		// the launchpad answers any method, though the description has POST (and GET for /healthz)
+	if kind(t) != kindRelay {
+		// the launchpad (3.x and 4.x) answers any method, though the description has POST (and GET for /healthz)
 		for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodGet} {
 			r := b.call(method, "/stop")
 			require.Equal(t, 200, r.code, method)

@@ -866,7 +866,7 @@ jobs:
           if-no-files-found: ignore
 
   # The contract of test/testbed against the published flagd-testbed 4.x beta launchpad image (the digest in
-  # test/testbed/launchpad-v4.image) and against the relay testbed, the 4.x control API behaviours included (#299, #330).
+  # test/testbed/launchpad-v4/Dockerfile) and against the relay testbed, the 4.x control API behaviours included (#299, #330).
   testbed-v4-contract:
     name: Testbed 4.x contract (non-required)
     # Nightly on main (schedule), with FULL_CI=true, and when the workflow is run manually; not on pull requests.
