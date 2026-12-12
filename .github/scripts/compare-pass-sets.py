@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Compares the scenarios that two runs of go test -json passed (UC-022 Q14).
 
-usage: compare-pass-sets.py <launchpad.json> <relay.json>
+usage: compare-pass-sets.py <launchpad.json> <relay.json> [suite ...]
 
-Fails when the two sets differ, or when a run passed nothing. A scenario is a test or subtest name; the packages are not
-part of it.
+Fails when the two sets differ, when a run passed nothing, or when a suite did not run on a side: a top-level test that
+passed no scenario (the scenario guard of test/integration stops a suite before its first scenario, on both images alike,
+which leaves the pass sets equal), and every suite named on the command line that a run did not start. A scenario is a
+test or subtest name; the packages are not part of it.
 """
 import json
 import os
@@ -31,9 +33,10 @@ def passed(path):
 
 
 def main(argv):
-    if len(argv) != 3:
+    if len(argv) < 3:
         print(__doc__)
         return 2
+    suites = argv[3:]
     (launchpad_ok, launchpad_failed), (relay_ok, relay_failed) = passed(argv[1]), passed(argv[2])
     lines = [
         "### Launchpad and relay testbed: scenarios passed",
@@ -45,6 +48,13 @@ def main(argv):
     for side, ok in (("launchpad", launchpad_ok), ("relay testbed", relay_ok)):
         if not ok:
             problems.append(f"the {side} run passed no scenario")
+    for side, ok, failed in (("launchpad", launchpad_ok, launchpad_failed), ("relay testbed", relay_ok, relay_failed)):
+        seen = {name for name in ok | failed if "/" not in name}
+        for suite in sorted(seen | set(suites)):
+            if suite not in seen:
+                problems.append(f"the {side} run did not run {suite}")
+            elif not any(name.startswith(suite + "/") for name in ok):
+                problems.append(f"{suite} passed no scenario on the {side} run")
     for name in sorted(launchpad_ok - relay_ok):
         problems.append(f"passes on the launchpad and not on the relay testbed: {name}")
     for name in sorted(relay_ok - launchpad_ok):

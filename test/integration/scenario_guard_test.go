@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/cucumber/godog"
@@ -24,28 +26,51 @@ import (
 
 const testbedDir = "../../test-harness"
 
-// Scenario counts on test-harness v3.12.0, and the floors that leave about 5% for a testbed that drops a few. A floor
-// belongs to its tag set and to the scenarios switched off for it: TestRPC selects 338 scenarios with the default tags
-// and 307 when testbed-suites.sh switches @resolve off (TESTBED_DISABLE_TAGS); with the outage tags
-// (TESTBED_RPC_OUTAGES=true) it selects 314 under testbed-suites.sh. TestInProcess selects 334. Zero means the feature
-// files were not found. Raise a floor when the suite grows.
-const (
-	rpcScenarioFloor         = 320
-	rpcScenarioFloorDisabled = 291
-	rpcOutageScenarioFloor   = 298
-	inProcessScenarioFloor   = 315
-)
+// Floors of the scenario guard, per suite and per set of scenarios the environment switches on and off
+// (TESTBED_ENABLE_TAGS, TESTBED_DISABLE_TAGS). The counts are those of test-harness v3.12.0; each floor leaves about 5% for
+// a testbed that drops a few, and TestScenarioFloorsMatchTheirTagSets keeps it within 10% of the count, so a floor cannot
+// drift away from the tag set it guards. The tag sets are the ones CI runs: the plain run of `make flagd-integration-test`
+// and the runs of testbed-suites.sh, with and without outages. A set without an entry fails the suite instead of falling
+// back to some other floor. Raise or add a floor when the suite grows or CI runs a new set.
+var scenarioFloors = map[string]int{
+	// suite | enabled | disabled
+	"rpc||": 320, // 338 selected
+	"rpc|@contextEnrichment,@sync-payload,@sync-port|@resolve": 291, // 307
+	"rpc-outages||": 328, // 345
+	"rpc-outages|@contextEnrichment,@sync-payload,@sync-port|@resolve": 298, // 314
+	"in-process||": 315, // 334
+	"in-process|@contextEnrichment,@sync-payload,@sync-port|@resolve": 325, // 342
+}
 
-// rpcFloor is the floor of TestRPC's tag set: the outage set or the default one, with or without scenarios switched off.
-func rpcFloor(outages bool) int {
-	switch {
-	case outages:
-		return rpcOutageScenarioFloor
-	case os.Getenv(disabledTagsEnv) != "":
-		return rpcScenarioFloorDisabled
-	default:
-		return rpcScenarioFloor
+// floorKey names a tag set: the suite and the sorted, comma-joined tags the environment switches on and off.
+func floorKey(suite, enabled, disabled string) string {
+	norm := func(list string) string {
+		var tags []string
+		for _, tag := range strings.Split(list, ",") {
+			if tag = strings.TrimSpace(tag); tag != "" {
+				tags = append(tags, tag)
+			}
+		}
+		sort.Strings(tags)
+		return strings.Join(tags, ",")
 	}
+	return suite + "|" + norm(enabled) + "|" + norm(disabled)
+}
+
+// suiteFloor is the floor of the suite under the tags the environment switches on and off; ok is false for a tag set
+// without a floor.
+func suiteFloor(suite string) (floor int, key string, ok bool) {
+	key = floorKey(suite, os.Getenv(enabledTagsEnv), os.Getenv(disabledTagsEnv))
+	floor, ok = scenarioFloors[key]
+	return floor, key, ok
+}
+
+// rpcSuite names TestRPC's tag set.
+func rpcSuite(outages bool) string {
+	if outages {
+		return "rpc-outages"
+	}
+	return "rpc"
 }
 
 // knownUndefined matches the steps the testframework has no definition for that the suites passed before this guard.
@@ -126,8 +151,12 @@ func walkSuite(resolver testframework.ProviderType, featurePaths []string, tags 
 }
 
 // runSuite runs one gherkin suite, after checking that it selects at least floor scenarios and leaves no step undefined.
-func runSuite(t *testing.T, resolver testframework.ProviderType, runner *testframework.TestbedRunner, featurePaths []string, tags string, floor int) {
+func runSuite(t *testing.T, resolver testframework.ProviderType, runner *testframework.TestbedRunner, featurePaths []string, tags, suite string) {
 	t.Helper()
+	floor, key, ok := suiteFloor(suite)
+	if !ok {
+		t.Fatalf("no scenario floor for the tag set %q: add it to scenarioFloors with the count it selects", key)
+	}
 	found, status := walkSuite(resolver, featurePaths, tags)
 	if status > 1 { // godog: 1 is a failed step, which every step of the walk is; more is a run that could not start
 		t.Fatalf("the features under %s could not be read (status %d): did the testbed move or rename them?", testbedDir, status)
