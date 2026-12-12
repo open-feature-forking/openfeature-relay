@@ -114,6 +114,8 @@ The control API keeps the Launchpad API of the pinned launchpad: endpoints, path
 - `/change` rewrites no file; it alters the in-memory state;
 - an unknown configuration takes no port down and cancels no pending restart: flagd-testbed stops flagd before it starts the new configuration, so a `/start` with an unknown configuration takes 8013 to 8015 down, and the testbed leaves the gate, the runtime and a pending restart as they were (A9).
 
+One more divergence is deliberate: raw flags without `selector-metadata-change-flags.json` make `/change` toggle `changing-flag` only and answer `200`, where the pinned launchpad answers `500` because it cannot read the file; a testbed for another vendor's flags need not carry it. The data of the pinned test harness always has the file.
+
 The behaviour taken from later upstream: `/start` restores the baseline flags, so a `/change` does not survive it. It follows flagd-testbed#396 and the TCK control API, and is stricter than the pinned launchpad on a full start, which keeps the changed flags; `/restart` still keeps them.
 
 `/restart` answers at once and a later call cancels a pending restart; `/stop` cancels a pending restart; the start timeout is 10 seconds and the change timeout 5 seconds.
