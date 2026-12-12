@@ -33,6 +33,7 @@ The **runtime** is the part of a distribution that starts the sync providers, ha
 The evaluator emits no telemetry: in-process providers get their observability from OpenFeature hooks, and flagd-full's service endpoints record the evaluation spans.
 
 The rules behind each step are in the use cases, for example [UC-018 Develop Configuration Format Extension](../use_cases/UC-018-develop-configuration-format-extension.md) and [UC-004 Develop Service Endpoint Extension](../use_cases/UC-004-develop-service-endpoint-extension.md).
+
 ## Shutdown
 
 On SIGTERM or SIGINT the runtime stops in this order, with fixed bounds that are constants in the code and not configurable:
