@@ -82,21 +82,38 @@ func buildRace(dir string) (string, error) {
 	return binary, nil
 }
 
-// requireLoad skips a test unless RELAY_LOAD is set and Docker shares this machine's network and clock. In CI (CI is
+// requireLoad skips a test unless RELAY_LOAD is set and the container engine shares this machine's network and clock. In CI (CI is
 // set) a load run that cannot happen fails instead: a skip would read as a green job.
 func requireLoad(t *testing.T) {
 	t.Helper()
 	if os.Getenv("RELAY_LOAD") == "" {
 		t.Skip("RELAY_LOAD is not set")
 	}
-	out, err := exec.Command("docker", "info", "--format", "{{.OperatingSystem}}").Output()
+	// Docker Desktop and a remote podman run containers in a VM.
+	out, err := exec.Command(engine, "info", "--format", "{{.OperatingSystem}}").Output()
+	if engine != "docker" {
+		// podman on a machine of its own (podman machine) runs containers in a VM, like Docker Desktop
+		out, err = exec.Command(engine, "info", "--format", "{{.Host.ServiceIsRemote}}").Output()
+		if err == nil && strings.TrimSpace(string(out)) == "true" {
+			skipUnlessCI(t, "%s runs containers in a VM: --network host does not reach this machine and the clock is the VM's", engine)
+		}
+		out = nil
+	}
 	if err != nil {
-		skipUnlessCI(t, "docker is not available: %v", err)
+		skipUnlessCI(t, "%s is not available: %v", engine, err)
 	}
 	if os := strings.TrimSpace(string(out)); strings.Contains(os, "Docker Desktop") {
 		skipUnlessCI(t, "%s runs containers in a VM: --network host does not reach this machine and the clock is the VM's", os)
 	}
 }
+
+// engine is the container engine binary: CONTAINER_ENGINE, docker by default.
+var engine = func() string {
+	if e := strings.TrimSpace(os.Getenv("CONTAINER_ENGINE")); e != "" {
+		return e
+	}
+	return "docker"
+}()
 
 func skipUnlessCI(t *testing.T, format string, args ...any) {
 	t.Helper()
@@ -232,14 +249,14 @@ func runK6(ctx context.Context, t *testing.T, p *flagdProc, script string, env m
 		args = append(args, "-e", k+"="+v)
 	}
 	args = append(args, k6ImageName(t), "run", "--quiet", "--log-format", "raw", "/suite/k6/"+script)
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := exec.CommandContext(ctx, engine, args...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err = cmd.Run()
 	res := k6Run{Output: out.String()}
 	if err != nil {
 		ee, ok := err.(*exec.ExitError)
-		require.True(t, ok, "docker run: %v\n%s", err, res.Output)
+		require.True(t, ok, "%s run: %v\n%s", engine, err, res.Output)
 		res.ExitCode = ee.ExitCode()
 	}
 	return res

@@ -308,11 +308,22 @@ func scenarioSourceHTTP(t *testing.T, image string) Transcript {
 // A grpc:// source: this image serves the flags from a file, and a second container syncs them from the first one's
 // flag sync port, over the docker network.
 func scenarioSourceGRPC(t *testing.T, image string) Transcript {
-	upstream := startFile(t, image)
+	// Containers reach each other by address only on a network that gives them one; rootless podman's default
+	// (pasta) gives none, so a podman run puts both on a network of its own. Docker's default bridge does.
+	var network []string
+	if engine != "docker" {
+		name := fmt.Sprintf("flagd-upgrade-%d", time.Now().UnixNano())
+		out, err := docker(context.Background(), "network", "create", name)
+		require.NoError(t, err, out)
+		t.Cleanup(func() { _, _ = docker(context.Background(), "network", "rm", "-f", name) })
+		network = []string{"--network", name}
+	}
+	upstream := startWith(t, image, []string{"start", "--uri", "file:/data/flags.json"}, nil, map[string]string{"flags.json": flagsJSON}, network)
+	require.True(t, upstream.ready(60*time.Second), "%s did not become ready: %s", image, upstream.logs())
 	ip, err := docker(context.Background(), "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", upstream.id)
 	require.NoError(t, err, ip)
 	require.NotEmpty(t, ip)
-	r := start(t, image, []string{"start", "--uri", "grpc://" + ip + ":" + portSync}, nil, nil)
+	r := startWith(t, image, []string{"start", "--uri", "grpc://" + ip + ":" + portSync}, nil, nil, network)
 	require.True(t, r.ready(60*time.Second), "%s did not become ready: %s", image, r.logs())
 	var tr Transcript
 	tr.add("resolve", resolveBool(t, r))

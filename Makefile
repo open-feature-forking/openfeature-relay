@@ -481,12 +481,12 @@ build-flagsmith:
 builder-e2e: check-flagd-full-generated build-flagd-full build-flagsmith
 
 # UC-009: the differential of today's flagd against the flagd-full the Builder made. It builds two images, so it needs
-# Docker and stays out of `make test`; TestAcceptedMatchesIssue does not need Docker and runs there.
+# a container engine (CONTAINER_ENGINE) and stays out of `make test`; TestAcceptedMatchesIssue needs none and runs there.
 .PHONY: upgrade-test test-upgrade-accepted refresh-issue-78 image-test test-image-pins
 upgrade-test:
 	cd test/upgrade && UPGRADE_TEST=1 go test -count=1 -timeout 60m -v ./...
 
-# The reference image's tests build images with buildx (UC-002).
+# The reference image's tests build images with buildx, or with podman build and manifest (UC-002).
 image-test:
 	cd test/image && IMAGE_TEST=1 go test -count=1 -timeout 60m -v ./...
 test-image-pins:
@@ -505,7 +505,7 @@ refresh-issue-78:
 testbed-launchpad-image:
 	$(CONTAINER_ENGINE) build -f test-harness/flagd/Dockerfile -t testbed-launchpad:local test-harness
 testbed-contract:
-	@test -n "$(IMAGE)" || { echo "usage: make testbed-contract IMAGE=<image> [KIND=launchpad|relay]"; exit 1; }
+	@test -n "$(IMAGE)" || { echo "usage: make testbed-contract IMAGE=<image> [KIND=launchpad|launchpad-v4|relay]"; exit 1; }
 	cd test/testbed && TESTBED_IMAGE=$(IMAGE) TESTBED_KIND=$(or $(KIND),launchpad) go test -count=1 -timeout 30m -v ./...
 
 # The relay testbed image: the testbed distribution, which the Builder generates from its manifest (UC-022). With
@@ -522,6 +522,18 @@ endif
 testbed-contract-both: testbed-launchpad-image testbed-relay-image
 	$(MAKE) testbed-contract IMAGE=testbed-launchpad:local KIND=launchpad
 	$(MAKE) testbed-contract IMAGE=$(TESTBED_RELAY_IMAGE) KIND=relay
+
+# The contract of the testbed 4.x launchpad (non-required, nightly): the oracle is the published beta image, the FROM line of
+# test/testbed/launchpad-v4/Dockerfile (tag and digest, bumped by Dependabot), not the test-harness submodule. A bump changes
+# that line and, where the bytes differ from the shared ones, the goldens under test/testbed/testdata/v4 (KIND=launchpad-v4
+# with TESTBED_UPDATE_GOLDEN=1 writes only those). KIND=launchpad-v4 adds the 4.x control API behaviours; the relay testbed
+# runs the same cases as KIND=relay.
+TESTBED_V4_IMAGE ?= $(strip $(shell sed -n 's/^FROM[[:space:]]*//p' test/testbed/launchpad-v4/Dockerfile | tr -d '\r'))
+.PHONY: testbed-contract-v4
+testbed-contract-v4: testbed-relay-image
+	$(CONTAINER_ENGINE) pull $(TESTBED_V4_IMAGE)
+	$(MAKE) testbed-contract IMAGE=$(TESTBED_V4_IMAGE) KIND=launchpad-v4
+	$(MAKE) testbed-contract IMAGE=$(TESTBED_RELAY_IMAGE) KIND=relay
 # TestRPC and TestInProcess against both images, which must pass the same scenarios (UC-022 Q14). The outage scenarios
 # (@reconnect, @events, @grace) are included by testbed-rpc-outages (Q16).
 testbed-suites: testbed-launchpad-image testbed-relay-image
@@ -530,8 +542,8 @@ testbed-rpc-outages: testbed-launchpad-image testbed-relay-image
 	.github/scripts/testbed-suites.sh outages
 
 # UC-023 (Q14): flagd-full with a grpc source against the relay testbed. It builds both images, so it needs Docker or podman and
-# stays out of `make test`; the test skips without TESTBED_FLAGD_IMAGE. Its containers reach each other by address, which
-# needs a network with addresses (not rootless podman's pasta default).
+# stays out of `make test`; the test skips without TESTBED_FLAGD_IMAGE. Its containers reach each other by address; under
+# podman the test creates a network for that, since rootless podman's pasta default gives containers none.
 .PHONY: testbed-grpc-sync
 testbed-grpc-sync:
 	$(CONTAINER_ENGINE) build -f distributions/flagd-testbed/Dockerfile -t testbed-relay:grpc-sync .

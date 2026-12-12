@@ -68,8 +68,17 @@ func repoRoot(t *testing.T) string {
 	return dir
 }
 
+// engine is the container engine binary: CONTAINER_ENGINE, docker by default.
+var engine = func() string {
+	if e := strings.TrimSpace(os.Getenv("CONTAINER_ENGINE")); e != "" {
+		return e
+	}
+	return "docker"
+}()
+
+// docker runs the container engine, which is docker unless CONTAINER_ENGINE names another.
 func docker(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := exec.CommandContext(ctx, engine, args...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
@@ -80,7 +89,7 @@ func docker(ctx context.Context, args ...string) (string, error) {
 func images(t *testing.T) (baseline, candidate string) {
 	t.Helper()
 	if os.Getenv("UPGRADE_TEST") == "" {
-		t.Skip("the upgrade differential needs Docker; make upgrade-test sets UPGRADE_TEST")
+		t.Skip("the upgrade differential needs a container engine; make upgrade-test sets UPGRADE_TEST")
 	}
 	buildOnce.Do(func() { buildErr = buildPair(t, "flagd", "flagd-upgrade-baseline", "flagd-upgrade-candidate") })
 	require.NoError(t, buildErr)
@@ -211,7 +220,7 @@ func startOn(t *testing.T, image string, args []string, env map[string]string, d
 // tryStartOn is startOn that returns the error of docker run, for a caller that retries.
 func tryStartOn(t *testing.T, image string, args []string, env map[string]string, dir string, dockerFlags []string, hostPorts map[string]string) (*run, error) {
 	t.Helper()
-	dockerArgs := []string{"run", "-d", "-v", dir + ":/data:ro"}
+	dockerArgs := []string{"run", "-d", "-v", dir + ":/data:ro,z"}
 	dockerArgs = append(dockerArgs, dockerFlags...)
 	for _, p := range []string{portEvaluation, portManagement, portSync, portOFREP} {
 		dockerArgs = append(dockerArgs, "-p", "127.0.0.1:"+hostPorts[p]+":"+p)

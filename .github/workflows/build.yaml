@@ -833,6 +833,9 @@ jobs:
     if: vars.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # the containers of test/testbed must be dialled by address here, not through published ports
+      TESTBED_REQUIRE_DIRECT: "1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
@@ -861,6 +864,33 @@ jobs:
           path: testbed-out/
           retention-days: 7
           if-no-files-found: ignore
+
+  # The contract of test/testbed against the published flagd-testbed 4.x beta launchpad image (the digest in
+  # test/testbed/launchpad-v4.image) and against the relay testbed, the 4.x control API behaviours included (#299, #330).
+  testbed-v4-contract:
+    name: Testbed 4.x contract (non-required)
+    # Nightly on main (schedule), with FULL_CI=true, and when the workflow is run manually; not on pull requests.
+    if: vars.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    # Not a required check: the beta image may move under the contract, so its failure stays out of the verdict (a job-level
+    # continue-on-error leaves the run green), and no other job needs it but the nightly report, which only waits for it.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # the contract of test/testbed must dial the container's address here, not fall back to the published ports
+      TESTBED_REQUIRE_DIRECT: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
+        with:
+          submodules: recursive
+      - name: Setup go
+        uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5
+        with:
+          go-version-file: 'flagd/go.mod'
+          cache: false # no go.sum at the repository root for setup-go's cache
+      - name: The contract against the 4.x launchpad and the relay testbed
+        run: make testbed-contract-v4
 
   # The concurrency load against the race build of flagd-minimal (NFR-017, #183): OFREP, flag evaluation and flag sync
   # clients at once while the flags change. The smoke is about 60 seconds of load and runs on every build.
@@ -956,7 +986,7 @@ jobs:
     name: Report the scheduled run
     needs: [changes, lint, benchmark, test, docker-local, integration-test, upgrade-test, image-test, testbed-control, publish-gate,
       release-dry-run, image-build, testbed, publish-images, move-main, testbed-rpc-outages, testbed-grpc-sync,
-      load-smoke, load-test]
+      testbed-v4-contract, load-smoke, load-test]
     if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'open-feature-forking/openfeature-relay'
     runs-on: ubuntu-latest
     timeout-minutes: 5

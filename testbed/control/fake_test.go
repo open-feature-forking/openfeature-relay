@@ -171,9 +171,14 @@ func (ts *testServer) call(t *testing.T, method, path string) (code int, content
 	return resp.StatusCode, resp.Header.Get("Content-Type"), string(data)
 }
 
-func (ts *testServer) get(t *testing.T, path string) (int, string) {
+// send calls the path with the method of the description: POST, and GET for /healthz.
+func (ts *testServer) send(t *testing.T, path string) (int, string) {
 	t.Helper()
-	code, _, body := ts.call(t, http.MethodGet, path)
+	method := http.MethodPost
+	if path == "/healthz" {
+		method = http.MethodGet
+	}
+	code, _, body := ts.call(t, method, path)
 	return code, body
 }
 

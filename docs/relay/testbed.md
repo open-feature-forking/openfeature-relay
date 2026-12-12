@@ -95,6 +95,7 @@ Four launchpad quirks are fixed (UC-022 BR-001): a failed start keeps the last g
 |---------|--------------|
 | `make testbed-relay-image` | builds the relay testbed image `flagd-testbed:local` |
 | `make testbed-contract-both` | the launchpad contract against the flagd-testbed image and the relay testbed |
+| `make testbed-contract-v4` | the contract against the flagd-testbed 4.x beta launchpad image (`test/testbed/launchpad-v4/Dockerfile`) and the relay testbed; the non-required job `testbed-v4-contract`, nightly or manual |
 | `make testbed-suites` | the RPC and in-process suites against both images, with the passing scenarios compared |
 | `make testbed-rpc-outages` | the RPC outage scenarios (`@reconnect`, `@events`, `@grace`); in CI with `FULL_CI` or a manual run |
 
@@ -102,7 +103,13 @@ The testbed targets (`testbed-launchpad-image`, `testbed-relay-image`, `testbed-
 A `TESTBED_RELAY_IMAGE` given on the command line or in the environment names an image that is already there, which is not built.
 The contract dials each container's address. Where the host cannot reach one (rootless podman with pasta, the default), it dials the ports the container publishes on random ports of 127.0.0.1 and reads the listening sockets from `/proc/net/tcp` inside the container, because the engine's proxy
 accepts connections whether or not anything listens. The test logs which of the two it uses; `TESTBED_REQUIRE_DIRECT=1` (set in CI) makes the fallback a failure. `/flags` is mounted with `:z` for SELinux hosts.
-The buildx targets (`docker-build-flagd`, `docker-push-flagd`), the CI image and release scripts under `.github/scripts`, `testbed-grpc-sync` (its containers reach each other by address) and the `test/image`, `test/upgrade`, `test/integration` and `test/concurrency` tests need docker. podman keeps built images under `localhost/`; `IMAGE=` takes the short name.
+The buildx targets (`docker-build-flagd`, `docker-push-flagd`) and the CI image and release scripts under `.github/scripts` need docker.
+`testbed-grpc-sync`, `upgrade-test`, `image-test`, `flagd-integration-test` and the load tests (`test-load-smoke`, `test-load`) use `CONTAINER_ENGINE` too.
+Under rootless podman, `image-test` builds with `podman build` and `podman manifest` instead of buildx; the multi-platform test needs QEMU binfmt on the host.
+`flagd-integration-test` starts `podman system service` on a socket of its own when none listens, and runs without testcontainers' reaper.
+`testbed-grpc-sync` and the grpc scenario of the upgrade differential put the containers that reach each other by address on a network created for the test, because pasta gives containers none.
+In `testbed-grpc-sync`, `TESTBED_REQUIRE_DIRECT=1` (set in CI) also makes a testbed, flagd-full or envoy container without a host-reachable address a failure.
+podman keeps built images under `localhost/`; `IMAGE=` takes the short name.
 
 ### Against the Java provider's suites
 

@@ -36,10 +36,13 @@
 
 The `testbed/*` modules run in the `test` job (`make test`, through `test-contrib`) on every pull request. `make testbed-contract-both` and `make testbed-suites` run in the `testbed` job, whenever a change touches Go code, a Dockerfile, `distributions/`, `builder/`, `flagd/`, the testbed or the build, and on every `FULL_CI` or manual run.
 
+`make testbed-contract-v4` runs in the non-required job `testbed-v4-contract`, nightly or manual only: the contract against the flagd-testbed 4.x beta image.
+The 4.x launchpad keeps the change of a `/change` on a `/start` after `/stop`, of another configuration or during a pending `/restart`; the relay testbed serves the baseline.
+
 ## Validation
 
 1. **Same verdicts**: The set of passing scenarios is the same against `flagd-testbed:local` as against `testbed-launchpad:local`.
-2. **Same contract**: The launchpad contract of `test/testbed` passes against both images, with the four launchpad quirks fixed on the relay testbed only.
+2. **Same contract**: The launchpad contract of `test/testbed` passes against both images, with the four launchpad quirks fixed on the relay testbed only. Where the relay testbed follows the TCK control API description and the launchpad does not (BR-001 of UC-022: `405` with `Allow` for a method the description lacks, `400` for an unknown configuration on `/start`), the contract asserts each kind's own behaviour (`TESTBED_KIND`); the launchpad assertions are unchanged.
 
 ## Postconditions
 
