@@ -46,12 +46,18 @@ func testOptionalOperations(t *testing.T) {
 	if kind(t) != kindRelay {
 		require.Equal(t, 404, reset.code, "the launchpad has no /reset, and the description allows 404")
 		require.Equal(t, 404, health.code, "the launchpad has no /healthz, and the description allows 404")
+		require.Equal(t, 404, b.call(http.MethodHead, "/healthz").code, "nor does it answer HEAD /healthz")
 		return
 	}
 	require.Equal(t, 200, reset.code)
 	require.Equal(t, 200, health.code)
 	require.Equal(t, `{"status":"ok"}`+"\n", health.body)
 	require.Equal(t, "application/json", health.ctype)
+	// HEAD is in the Allow of /healthz: 200, the headers of the GET and no body
+	head := b.call(http.MethodHead, "/healthz")
+	require.Equal(t, 200, head.code)
+	require.Equal(t, "application/json", head.ctype)
+	require.Empty(t, head.body)
 }
 
 // testUnknownPaths: a path the description lacks is a plain 404, whatever the method. A path it has answers any method on the launchpad,
