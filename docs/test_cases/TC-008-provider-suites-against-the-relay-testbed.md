@@ -5,7 +5,7 @@
 **ID:** TC-008  
 **Goal:** GitHub Actions runs the flagd provider test suites against the relay testbed in place of the flagd-testbed image, drives it through start, change and restart over the control API, and the providers pass the same scenarios as against the flagd-testbed image.  
 **Priority:** High  
-**Status:** Draft
+**Status:** Implemented
 
 ## Roles
 
