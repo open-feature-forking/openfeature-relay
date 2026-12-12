@@ -71,8 +71,8 @@ func (d difference) shaped(r reply) string {
 }
 
 var undescribed = []difference{
-	{path: "/start", status: 500, launchpad: true, relay: true, why: "an unknown configuration is described as 400 with a message; both images answer 500 {status, message} " +
-		"(the launchpad after its readiness timeout, the relay testbed at once). 500 is also a start that did not get ready"},
+	{path: "/start", status: 500, launchpad: true, relay: true, why: "a start that did not get ready is no answer of the description. The launchpad also answers an unknown " +
+		"configuration 500 {status, message}, after its readiness timeout, where the description has 400; the relay testbed answers that 400 at once"},
 	{path: "/stop", status: 500, launchpad: true, relay: true, why: "the description has no failure of /stop"},
 	{path: "/restart", status: 400, launchpad: true, relay: true, why: "a seconds that is not a non-negative integer is not an answer of the description"},
 	{path: "/change", status: 500, launchpad: true, relay: true, text: "Failed to toggle changing flag: ", why: "the description has no failure of /change; both images answer text/plain"},
@@ -85,6 +85,10 @@ func (d difference) key() string { return d.path + " " + http.StatusText(d.statu
 type conformance struct {
 	doc    *openapi3.T
 	router routers.Router
+
+	// methods is set for the relay testbed: a method the description does not have on a path must be answered 405.
+	// The launchpad answers any method, and its answer to one the description lacks is not validated.
+	methods bool
 
 	mu   sync.Mutex
 	seen map[string]bool // "METHOD /path status"
@@ -151,7 +155,10 @@ func (c *conformance) verdict(method, rawPath string, got reply) (problem, note 
 		if c.doc.Paths.Find(u.Path) == nil {
 			return fmt.Sprintf("%s %s: the description does not have this path", method, rawPath), ""
 		}
-		return "", "" // a method of its own is not described
+		if c.methods && got.code != http.StatusMethodNotAllowed {
+			return fmt.Sprintf("%s %s: the description does not have this method, and the answer is %d, not 405", method, rawPath, got.code), ""
+		}
+		return "", "" // the launchpad answers any method; the description has none for this one
 	}
 	in := &openapi3filter.RequestValidationInput{Request: req, PathParams: params, Route: route,
 		Options: &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc}}
@@ -238,7 +245,7 @@ func TestDescriptionIsCompleteForTheServers(t *testing.T) {
 		isRelay   bool
 		optionals bool // the server serves every OPTIONAL operation
 	}{
-		{"relay testbed", sourceStatuses(t, `mux\.HandleFunc\("([^"]+)", s\.(\w+)\)`, relaySource), true, true},
+		{"relay testbed", sourceStatuses(t, `mux\.HandleFunc\("(?:[A-Z]+ )?([^"]+)", s\.(\w+)\)`, relaySource), true, true},
 		{"launchpad", sourceStatuses(t, `http\.HandleFunc\("([^"]+)", handlers\.(\w+)\)`, launchpadMain, launchpadHandlers), false, false},
 	} {
 		t.Run(server.name, func(t *testing.T) {
@@ -277,6 +284,14 @@ type fakeTarget struct {
 	stopErr error
 	loadErr error
 	startFn func(config string) error
+	started int
+}
+
+// starts is the number of Start calls so far.
+func (f *fakeTarget) starts() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.started
 }
 
 func (f *fakeTarget) set(fn func()) {
@@ -288,6 +303,7 @@ func (f *fakeTarget) set(fn func()) {
 func (f *fakeTarget) Start(_ context.Context, config string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.started++
 	if f.startFn != nil {
 		return f.startFn(config)
 	}
@@ -331,6 +347,7 @@ func TestRelayControlAPIConformsOnAFakeTarget(t *testing.T) {
 	base := "http://" + srv.Addr()
 
 	c := newConformance(t)
+	c.methods = true
 	call := func(method, path string) reply {
 		t.Helper()
 		req, err := http.NewRequest(method, base+path, nil)
@@ -345,21 +362,51 @@ func TestRelayControlAPIConformsOnAFakeTarget(t *testing.T) {
 		return r
 	}
 
-	// The description has POST (GET for /healthz); the images answer any method, which the GET half checks, though the
-	// description does not validate it.
-	for _, method := range []string{http.MethodPost, http.MethodGet} {
-		require.Equal(t, 200, call(method, "/start").code)
-		require.Equal(t, 200, call(method, "/start?config=default").code)
-		require.Equal(t, 200, call(method, "/stop").code)
-		require.Equal(t, 200, call(method, "/stop").code, "a stop of a stopped backend succeeds")
-		require.Equal(t, 200, call(method, "/start?config=default").code)
-		require.Equal(t, 200, call(method, "/restart?seconds=0").code)
-		require.Equal(t, 200, call(method, "/change").code)
-		require.Equal(t, 200, call(method, "/reset").code)
-		require.Equal(t, 200, call(method, "/healthz").code)
-		require.Equal(t, 400, call(method, "/restart?seconds=-1").code)
-		require.Equal(t, 500, call(method, "/start?config=nope").code)
+	method := http.MethodPost
+	require.Equal(t, 200, call(method, "/start").code)
+	require.Equal(t, 200, call(method, "/start?config=default").code)
+	require.Equal(t, 200, call(method, "/stop").code)
+	require.Equal(t, 200, call(method, "/stop").code, "a stop of a stopped backend succeeds")
+	require.Equal(t, 200, call(method, "/start?config=default").code)
+	require.Equal(t, 200, call(method, "/restart?seconds=0").code)
+	require.Equal(t, 200, call(method, "/change").code)
+	require.Equal(t, 200, call(method, "/reset").code)
+	require.Equal(t, 200, call(http.MethodGet, "/healthz").code)
+	require.Equal(t, 400, call(method, "/restart?seconds=-1").code)
+
+	// an unknown configuration is the 400 of the description, answered without touching the target
+	calls := target.starts()
+	unknown := call(method, "/start?config=nope")
+	require.Equal(t, 400, unknown.code)
+	require.Equal(t, `{"status":"error","message":"Failed to start flagd: unknown configuration \"nope\""}`+"\n", unknown.body)
+	require.Equal(t, calls, target.starts(), "an unknown configuration starts nothing")
+
+	// a start that does not get ready is no answer of the description, and the one listed difference of /start
+	require.Equal(t, 200, call(method, "/stop").code)
+	target.set(func() { target.startFn = func(string) error { return io.ErrUnexpectedEOF } })
+	require.Equal(t, 500, call(method, "/start?config=default").code)
+	target.set(func() { target.startFn = nil })
+	require.Equal(t, 200, call(method, "/start?config=default").code)
+
+	calls = target.starts()
+
+	// a method the description does not have is 405 with an Allow header, and does nothing
+	for path, allow := range map[string]string{"/start": "POST", "/stop": "POST", "/restart": "POST", "/change": "POST", "/reset": "POST", "/healthz": "GET, HEAD"} {
+		for _, other := range []string{http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodPost} {
+			if strings.Contains(allow, other) {
+				continue
+			}
+			req, err := http.NewRequest(other, base+path, nil)
+			require.NoError(t, err)
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			resp.Body.Close()
+			require.Equal(t, 405, resp.StatusCode, "%s %s", other, path)
+			require.Equal(t, allow, resp.Header.Get("Allow"), "%s %s", other, path)
+			c.check(t, other, path, reply{code: resp.StatusCode, ctype: resp.Header.Get("Content-Type")})
+		}
 	}
+	require.Equal(t, calls, target.starts(), "a refused method starts nothing")
 	health := call(http.MethodGet, "/healthz")
 	require.Equal(t, `{"status":"ok"}`+"\n", health.body)
 
@@ -384,11 +431,13 @@ func TestRelayControlAPIConformsOnAFakeTarget(t *testing.T) {
 // The check itself: it flags what the description lacks, and passes what it has and the listed differences.
 func TestConformanceFlagsAnAnswerTheDescriptionLacks(t *testing.T) {
 	c := newConformance(t)
+	c.methods = true
 	for _, tc := range []struct {
 		name, method, path string
 		answer             reply
 		ok                 bool
 	}{
+		{"a method the description lacks answered 200", http.MethodPut, "/stop", reply{200, "application/json", `{}`}, false},
 		{"described", http.MethodPost, "/stop", reply{200, "text/plain", "stopped"}, true},
 		{"unlisted status", http.MethodPost, "/stop", reply{418, "application/json", `{}`}, false},
 		{"an undescribed path", http.MethodPost, "/nope", reply{200, "application/json", `{}`}, false},
@@ -400,6 +449,8 @@ func TestConformanceFlagsAnAnswerTheDescriptionLacks(t *testing.T) {
 		{"a listed difference with the wrong shape", http.MethodPost, "/stop", reply{500, "application/json", `{"oops":1}`}, false},
 		{"a text difference as json", http.MethodPost, "/change", reply{500, "application/json", `{"status":"error","message":"x"}`}, false},
 		{"a text difference", http.MethodPost, "/change", reply{500, "text/plain; charset=utf-8", "Failed to toggle changing flag: x\n"}, true},
+		{"a method of its own answered 405", http.MethodPut, "/stop", reply{405, "text/plain; charset=utf-8", "Method Not Allowed\n"}, true},
+		{"an unknown configuration answered 400", http.MethodPost, "/start?config=nope", reply{400, "application/json", `{"status":"error","message":"x"}`}, true},
 		{"an invalid request answered 200", http.MethodPost, "/restart?seconds=x", reply{200, "application/json", `{}`}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

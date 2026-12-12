@@ -32,7 +32,7 @@ func TestServe(t *testing.T) {
 
 	require.Eventually(t, func() bool { return s.Addr() != "" }, 5*time.Second, 10*time.Millisecond)
 	require.Equal(t, 1, target.count("start-end:default"), "the default configuration started before the API listened")
-	resp, err := http.Get("http://" + s.Addr() + "/change")
+	resp, err := http.Post("http://"+s.Addr()+"/change", "", nil)
 	require.NoError(t, err)
 	body, err := io.ReadAll(resp.Body)
 	resp.Body.Close()

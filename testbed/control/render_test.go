@@ -29,11 +29,11 @@ func TestRenderMatchesLaunchpad(t *testing.T) {
 
 	require.Equal(t, golden(t, "start"), ts.rendered(t), "at start")
 
-	code, _ := ts.get(t, "/change")
+	code, _ := ts.send(t, "/change")
 	require.Equal(t, 200, code)
 	require.Equal(t, golden(t, "change1"), ts.rendered(t), "after one change")
 
-	code, _ = ts.get(t, "/change")
+	code, _ = ts.send(t, "/change")
 	require.Equal(t, 200, code)
 	require.Equal(t, golden(t, "change2"), ts.rendered(t), "after two changes")
 
@@ -74,7 +74,7 @@ func TestRenderLifecycle(t *testing.T) {
 	})
 	changed := make(chan int, 1)
 	go func() {
-		code, _ := ts.get(t, "/change")
+		code, _ := ts.send(t, "/change")
 		changed <- code
 	}()
 	<-loadStarted
@@ -85,7 +85,7 @@ func TestRenderLifecycle(t *testing.T) {
 	target.setLoad(nil)
 
 	// /restart: removed while the target is closed, back after the delayed start
-	code, _ := ts.get(t, "/restart?seconds=1")
+	code, _ := ts.send(t, "/restart?seconds=1")
 	require.Equal(t, 200, code)
 	_, err := os.Stat(ts.render)
 	require.True(t, os.IsNotExist(err), "removed during /restart")
@@ -96,12 +96,12 @@ func TestRenderLifecycle(t *testing.T) {
 
 	// a start renders it again, even if it was removed, and restores the baseline flags
 	require.NoError(t, os.Remove(ts.render))
-	code, _ = ts.get(t, "/start")
+	code, _ = ts.send(t, "/start")
 	require.Equal(t, 200, code)
 	require.Equal(t, atStart, ts.rendered(t), "rendered after a start: the baseline, not the change")
 
 	// /stop does not remove it, as the launchpad does not
-	ts.get(t, "/stop")
+	ts.send(t, "/stop")
 	require.Equal(t, atStart, ts.rendered(t))
 }
 
@@ -112,8 +112,8 @@ func TestNoRenderTurnsTheFileOff(t *testing.T) {
 		c.Render = filepath.Join(dir, "never.json")
 	})
 
-	ts.get(t, "/change")
-	ts.get(t, "/start")
+	ts.send(t, "/change")
+	ts.send(t, "/start")
 
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
@@ -260,9 +260,9 @@ func TestRawFlagsAreNeverWritten(t *testing.T) {
 	before := snapshot(t, raw)
 	ts := newTestServer(t, &fakeTarget{}, func(c *Config) { c.RawFlags = raw })
 
-	ts.get(t, "/change")
-	ts.get(t, "/change")
-	ts.get(t, "/restart?seconds=0")
+	ts.send(t, "/change")
+	ts.send(t, "/change")
+	ts.send(t, "/restart?seconds=0")
 
 	require.Equal(t, before, snapshot(t, raw), "no raw flag file changes, by content and modification time")
 }
@@ -309,8 +309,8 @@ func TestRenderBeforeOpen(t *testing.T) {
 		return nil
 	})
 
-	ts.get(t, "/change") // the document that has to survive
-	ts.get(t, "/restart?seconds=0")
+	ts.send(t, "/change") // the document that has to survive
+	ts.send(t, "/restart?seconds=0")
 	require.Eventually(t, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -330,7 +330,7 @@ func TestOpenFailureClosesTheTarget(t *testing.T) {
 	target.setOpen(func(context.Context) error { return errors.New("port in use") })
 	stops := target.count("stop")
 
-	code, body := ts.get(t, "/start?config=ssl")
+	code, body := ts.send(t, "/start?config=ssl")
 
 	require.Equal(t, 500, code)
 	require.Equal(t, `{"status":"error","message":"Failed to start flagd: port in use"}`+"\n", body)

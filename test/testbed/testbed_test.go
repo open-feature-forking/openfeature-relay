@@ -138,6 +138,7 @@ func startBed(t *testing.T) *bed {
 	}
 	b := runTestbed(t, image, t.TempDir())
 	b.spec = newConformance(t)
+	b.spec.methods = kind(t) == kindRelay
 	b.waitReady(60 * time.Second)
 	// the launchpad serves its control port only after flagd is ready
 	require.Eventually(t, func() bool { return !b.refused(portControl) }, 30*time.Second, 100*time.Millisecond, "the control port opens")
@@ -176,6 +177,15 @@ func (b *bed) do(method, path string) (reply, error) {
 	return reply{code: resp.StatusCode, ctype: resp.Header.Get("Content-Type"), body: string(body)}, nil
 }
 
+// verb is the method the contract tests call the control API with: the launchpad answers any method, and the tests keep
+// calling it with GET; the relay testbed answers the methods of the description only (POST, GET for /healthz).
+func (b *bed) verb() string {
+	if kind(b.t) == kindRelay {
+		return http.MethodPost
+	}
+	return http.MethodGet
+}
+
 // call sends one request to the control port. The launchpad answers any HTTP method. Every exchange is checked
 // against the provider TCK's description: a request it describes must get an answer it describes.
 func (b *bed) call(method, path string) reply {
@@ -191,7 +201,7 @@ func (b *bed) call(method, path string) reply {
 // requireOK sends the request to the control port and fails with the reply body when it is not a 200.
 func (b *bed) requireOK(t *testing.T, path string) {
 	t.Helper()
-	r := b.call(http.MethodGet, path)
+	r := b.call(b.verb(), path)
 	require.Equal(t, 200, r.code, "GET %s: %s", path, r.body)
 }
 
@@ -445,7 +455,11 @@ func testAPI(t *testing.T) {
 	b := startBed(t)
 	const typ = "application/json"
 
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
+	methods := []string{http.MethodGet, http.MethodPost}
+	if kind(t) == kindRelay {
+		methods = []string{http.MethodPost}
+	}
+	for _, method := range methods {
 		require.Equal(t, reply{200, typ, ok("flagd started successfully")}, b.call(method, "/start?config=default"), method)
 		require.Equal(t, reply{200, typ, ok("flagd started successfully")}, b.call(method, "/start"), method+" without a configuration")
 		require.Equal(t, reply{200, typ, ok("flagd stopped successfully")}, b.call(method, "/stop"), method)
@@ -457,14 +471,14 @@ func testAPI(t *testing.T) {
 
 	// the default delay is 5 seconds, and the answer does not wait for it
 	started := time.Now()
-	require.Equal(t, reply{200, typ, ok("flagd will restart in 5 seconds")}, b.call(http.MethodGet, "/restart"))
+	require.Equal(t, reply{200, typ, ok("flagd will restart in 5 seconds")}, b.call(b.verb(), "/restart"))
 	require.Less(t, time.Since(started), 2*time.Second, "the answer comes at once")
 	b.requireRefused(portEvaluation)
 	b.waitReady(30 * time.Second)
 
 	invalid := reply{400, typ, `{"status":"error","message":"'seconds' must be a non-negative integer"}` + "\n"}
 	for _, seconds := range []string{"x", "-1", "1.5"} {
-		require.Equal(t, invalid, b.call(http.MethodGet, "/restart?seconds="+seconds), seconds)
+		require.Equal(t, invalid, b.call(b.verb(), "/restart?seconds="+seconds), seconds)
 	}
 
 	// a later call cancels a pending restart: the restart that is 4 s away never happens, so 8013 is not refused again
@@ -491,7 +505,7 @@ func testAPI(t *testing.T) {
 	})
 
 	// the three changes toggle the flag, whatever the method
-	for i, step := range []struct{ method, variant string }{{http.MethodGet, "bar"}, {http.MethodPost, "foo"}, {http.MethodGet, "bar"}} {
+	for i, step := range []struct{ method, variant string }{{b.verb(), "bar"}, {http.MethodPost, "foo"}, {b.verb(), "bar"}} {
 		require.Equal(t, reply{200, typ, ok("Default variant successfully changed to '" + step.variant + `'\n`)},
 			b.call(step.method, "/change"), "change %d", i+1)
 	}
@@ -500,8 +514,8 @@ func testAPI(t *testing.T) {
 		if kind(t) == kindRelay {
 			// quirk 2 fixed: the answer is at once, and names the configuration
 			started := time.Now()
-			failed := b.call(http.MethodGet, "/start?config=nope")
-			require.Equal(t, 500, failed.code)
+			failed := b.call(b.verb(), "/start?config=nope")
+			require.Equal(t, 400, failed.code, "the description has 400 for an unknown configuration")
 			require.Equal(t, typ, failed.ctype)
 			var answer struct{ Status, Message string }
 			require.NoError(t, json.Unmarshal([]byte(failed.body), &answer))
@@ -516,13 +530,13 @@ func testAPI(t *testing.T) {
 			// quirk 1 fixed: the failed name is not remembered
 			b.requireOK(t, "/restart?seconds=0")
 			b.waitReady(20 * time.Second)
-			require.Equal(t, reply{200, typ, ok("flagd started successfully")}, b.call(http.MethodGet, "/start"))
+			require.Equal(t, reply{200, typ, ok("flagd started successfully")}, b.call(b.verb(), "/start"))
 			return
 		}
 
 		const timedOut = `{"status":"error","message":"Failed to start flagd: flagd health check timed out"}` + "\n"
 		started := time.Now()
-		require.Equal(t, reply{500, typ, timedOut}, b.call(http.MethodGet, "/start?config=nope"))
+		require.Equal(t, reply{500, typ, timedOut}, b.call(b.verb(), "/start?config=nope"))
 		require.GreaterOrEqual(t, time.Since(started), 10*time.Second, "an unknown configuration answers after the readiness timeout")
 		b.requireRefused(portEvaluation, portManagement, portSync) // quirk 4: the failed start leaves nothing listening
 
@@ -530,9 +544,9 @@ func testAPI(t *testing.T) {
 		b.requireOK(t, "/restart?seconds=0")
 		time.Sleep(3 * time.Second)
 		require.False(t, b.ready(), "the restart started the remembered configuration")
-		require.Equal(t, reply{500, typ, timedOut}, b.call(http.MethodGet, "/start"))
+		require.Equal(t, reply{500, typ, timedOut}, b.call(b.verb(), "/start"))
 
-		require.Equal(t, reply{200, typ, ok("flagd started successfully")}, b.call(http.MethodGet, "/start?config=default"))
+		require.Equal(t, reply{200, typ, ok("flagd started successfully")}, b.call(b.verb(), "/start?config=default"))
 	})
 }
 
@@ -548,7 +562,7 @@ func testOutage(t *testing.T) {
 
 	b.requireOK(t, "/stop")
 	b.requireRefused(portEvaluation, portManagement, portSync)
-	require.Equal(t, 400, b.call(http.MethodGet, "/restart?seconds=x").code, "the control port answers during the outage")
+	require.Equal(t, 400, b.call(b.verb(), "/restart?seconds=x").code, "the control port answers during the outage")
 
 	// the launchpad's observed end of each stream is recorded, and the relay testbed must end them the same way
 	var ends bytes.Buffer
@@ -570,7 +584,7 @@ func testOutage(t *testing.T) {
 
 	b.requireOK(t, "/restart?seconds=3")
 	b.requireRefused(portEvaluation, portManagement, portSync)
-	require.Equal(t, 400, b.call(http.MethodGet, "/restart?seconds=x").code)
+	require.Equal(t, 400, b.call(b.verb(), "/restart?seconds=x").code)
 	b.waitReady(20 * time.Second)
 
 	events = b.openStream(portEvaluation, evaluationPath+"EventStream")
@@ -626,7 +640,7 @@ func testConfigs(t *testing.T) {
 	const started = `{"status":"success","message":"flagd started successfully"}` + "\n"
 
 	t.Run("ssl", func(t *testing.T) {
-		require.Equal(t, started, b.call(http.MethodGet, "/start?config=ssl").body)
+		require.Equal(t, started, b.call(b.verb(), "/start?config=ssl").body)
 		ca := filepath.Join(t.TempDir(), "ca.crt")
 		docker(t, "cp", b.id+":/ssl/custom-root-cert.crt", ca)
 		pem, err := os.ReadFile(ca)
@@ -661,11 +675,11 @@ func testConfigs(t *testing.T) {
 	}
 
 	t.Run("sync-payload", func(t *testing.T) {
-		require.Equal(t, started, b.call(http.MethodGet, "/start?config=default").body)
+		require.Equal(t, started, b.call(b.verb(), "/start?config=default").body)
 		code, body := syncMetadata()
 		require.Equal(t, 200, code)
 		require.Contains(t, body, "injectedmetadata", "the default configuration serves the sync metadata")
-		require.Equal(t, started, b.call(http.MethodGet, "/start?config=sync-payload").body)
+		require.Equal(t, started, b.call(b.verb(), "/start?config=sync-payload").body)
 		code, body = syncMetadata()
 		require.Equal(t, 501, code, "sync-payload disables the metadata endpoint")
 		require.Contains(t, body, "metadata endpoint disabled")
@@ -673,13 +687,13 @@ func testConfigs(t *testing.T) {
 	})
 
 	t.Run("metadata", func(t *testing.T) {
-		require.Equal(t, started, b.call(http.MethodGet, "/start?config=metadata").body)
+		require.Equal(t, started, b.call(b.verb(), "/start?config=metadata").body)
 		message := firstSync(t)
 		require.Contains(t, message, "combined-metadata-flag")
 		require.NotContains(t, message, "changing-flag", "only the metadata flag set is served")
 		_, code := b.resolveString(nil, "changing-flag")
 		require.NotEqual(t, 200, code)
-		require.Equal(t, started, b.call(http.MethodGet, "/start?config=default").body)
+		require.Equal(t, started, b.call(b.verb(), "/start?config=default").body)
 	})
 }
 

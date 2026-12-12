@@ -103,12 +103,14 @@ func (s *Server) Addr() string {
 // Handler returns the control API without a listener of its own.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/start", s.handleStart)
-	mux.HandleFunc("/stop", s.handleStop)
-	mux.HandleFunc("/restart", s.handleRestart)
-	mux.HandleFunc("/change", s.handleChange)
-	mux.HandleFunc("/reset", s.handleReset)
-	mux.HandleFunc("/healthz", s.handleHealthz)
+	// The methods are those of the description: POST, and GET for /healthz. The mux answers any other method with 405
+	// and an Allow header; the launchpad answers every method.
+	mux.HandleFunc("POST /start", s.handleStart)
+	mux.HandleFunc("POST /stop", s.handleStop)
+	mux.HandleFunc("POST /restart", s.handleRestart)
+	mux.HandleFunc("POST /change", s.handleChange)
+	mux.HandleFunc("POST /reset", s.handleReset)
+	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	return mux
 }
 
@@ -254,6 +256,12 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	if config == "" {
 		config = s.current
 	}
+	// The description has 400 for an unknown configuration. Nothing is started, stopped or restored, and a pending
+	// restart goes on.
+	if !s.known(config) {
+		respond(w, http.StatusBadRequest, "error", fmt.Sprintf("Failed to start flagd: %v", fmt.Errorf("%w %q", ErrUnknownConfiguration, config)))
+		return
+	}
 	ctx := context.WithoutCancel(r.Context())
 	err := s.resume(ctx, config)
 	if err != nil {
@@ -268,6 +276,10 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	// configuration is the exception: it changes nothing, so the outage that the restart is going to end goes on.
 	if !errors.Is(err, ErrUnknownConfiguration) {
 		s.cancelRestartLocked()
+	}
+	if errors.Is(err, ErrUnknownConfiguration) { // a target without a configs directory decides itself
+		respond(w, http.StatusBadRequest, "error", fmt.Sprintf("Failed to start flagd: %v", err))
+		return
 	}
 	if err != nil {
 		respond(w, http.StatusInternalServerError, "error", fmt.Sprintf("Failed to start flagd: %v", err))

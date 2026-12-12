@@ -53,7 +53,8 @@ func testOptionalOperations(t *testing.T) {
 	require.Equal(t, "application/json", health.ctype)
 }
 
-// testUnknownPaths: a path the description lacks is a plain 404, whatever the method; the paths it has answer any method.
+// testUnknownPaths: a path the description lacks is a plain 404, whatever the method. A path it has answers any method on the launchpad,
+// and its own methods only on the relay testbed (405 with an Allow header).
 func testUnknownPaths(t *testing.T) {
 	b := startBed(t)
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
@@ -65,12 +66,34 @@ func testUnknownPaths(t *testing.T) {
 			require.Equal(t, "404 page not found\n", r.body, "%s %s", method, path)
 		}
 	}
-	// the images answer any method, though the description has POST (and GET for /healthz)
-	for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodGet} {
-		r := b.call(method, "/stop")
-		require.Equal(t, 200, r.code, method)
-		require.Equal(t, 200, b.call(http.MethodPost, "/start").code)
+	if kind(t) == kindLaunchpad {
+		// the launchpad answers any method, though the description has POST (and GET for /healthz)
+		for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodGet} {
+			r := b.call(method, "/stop")
+			require.Equal(t, 200, r.code, method)
+			require.Equal(t, 200, b.call(http.MethodPost, "/start").code)
+		}
+		return
 	}
+	// the relay testbed answers a method the description does not have with 405 and an Allow header, and does nothing
+	for path, allow := range map[string]string{
+		"/start": "POST", "/stop": "POST", "/restart": "POST", "/change": "POST", "/reset": "POST", "/healthz": "GET, HEAD",
+	} {
+		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodPost, http.MethodHead} {
+			if allow == "POST" && method == http.MethodPost || strings.Contains(allow, method) {
+				continue
+			}
+			req, err := http.NewRequest(method, "http://"+b.addr(portControl)+path, nil)
+			require.NoError(t, err)
+			resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+			require.NoError(t, err)
+			resp.Body.Close()
+			require.Equal(t, 405, resp.StatusCode, "%s %s", method, path)
+			require.Equal(t, allow, resp.Header.Get("Allow"), "%s %s", method, path)
+		}
+	}
+	b.waitReady(5 * time.Second)
+	b.requireNeverRefused(portEvaluation, time.Second) // a refused method stops nothing
 }
 
 // resolved evaluates changing-flag once, with no wait.

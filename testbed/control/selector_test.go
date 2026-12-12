@@ -93,7 +93,7 @@ func TestSelectorFilesRenderedAsTheyAre(t *testing.T) {
 	_, _, ok := ts.Selector("changing-flag.json")
 	require.False(t, ok, "a combined flag file is no selector file")
 
-	code, _ := ts.get(t, "/restart?seconds=60")
+	code, _ := ts.send(t, "/restart?seconds=60")
 	require.Equal(t, 200, code)
 	_, err := os.Stat(ts.render)
 	require.ErrorIs(t, err, os.ErrNotExist)
@@ -107,7 +107,7 @@ func TestSelectorFilesRenderedAsTheyAre(t *testing.T) {
 func TestChangeTogglesTheMetadataChangeFile(t *testing.T) {
 	ts, target := newSelectorServer(t)
 	for i, want := range []string{"metadata-change1", "metadata-change2"} {
-		code, body := ts.get(t, "/change")
+		code, body := ts.send(t, "/change")
 		require.Equal(t, 200, code, body)
 		require.Equal(t, golden(t, want), ts.renderedSelector(t, metadataChangeFile), "after change %d", i+1)
 		require.Equal(t, golden(t, want), target.held(metadataChangeFile), "the target holds what is rendered")
@@ -126,9 +126,9 @@ func TestStartRestoresTheMetadataChangeFile(t *testing.T) {
 	ts, target := newSelectorServer(t)
 	baseline, baselineVersion, _ := ts.Selector(metadataChangeFile)
 
-	code, _ := ts.get(t, "/change")
+	code, _ := ts.send(t, "/change")
 	require.Equal(t, 200, code)
-	code, _ = ts.get(t, "/start")
+	code, _ = ts.send(t, "/start")
 	require.Equal(t, 200, code)
 	data, version, _ := ts.Selector(metadataChangeFile)
 	require.Equal(t, baseline, data)
@@ -137,13 +137,13 @@ func TestStartRestoresTheMetadataChangeFile(t *testing.T) {
 	require.Equal(t, baseline, ts.renderedSelector(t, metadataChangeFile))
 
 	before := target.count("load-selector:")
-	code, _ = ts.get(t, "/start")
+	code, _ = ts.send(t, "/start")
 	require.Equal(t, 200, code)
 	require.Equal(t, before, target.count("load-selector:"), "nothing to restore, nothing loaded")
 
-	code, _ = ts.get(t, "/change")
+	code, _ = ts.send(t, "/change")
 	require.Equal(t, 200, code)
-	code, _ = ts.get(t, "/start?config=ssl")
+	code, _ = ts.send(t, "/start?config=ssl")
 	require.Equal(t, 200, code)
 	data, _, _ = ts.Selector(metadataChangeFile)
 	require.Equal(t, baseline, data, "a full start restores it as well")
@@ -156,7 +156,7 @@ func TestMetadataChangeRefusedOrLate(t *testing.T) {
 	baseline, _, _ := ts.Selector(metadataChangeFile)
 
 	target.setLoadSelector(func(context.Context, string) error { return errors.New("refused") })
-	code, body := ts.get(t, "/change")
+	code, body := ts.send(t, "/change")
 	require.Equal(t, 500, code)
 	require.Contains(t, body, "refused")
 	data, _, _ := ts.Selector(metadataChangeFile)
@@ -165,7 +165,7 @@ func TestMetadataChangeRefusedOrLate(t *testing.T) {
 
 	ts.cfg.ChangeTimeout = 50 * time.Millisecond
 	target.setLoadSelector(func(ctx context.Context, _ string) error { <-ctx.Done(); return ctx.Err() })
-	code, body = ts.get(t, "/change")
+	code, body = ts.send(t, "/change")
 	require.Equal(t, 500, code)
 	require.Contains(t, body, "Flags were not updated in time")
 	data, _, _ = ts.Selector(metadataChangeFile)
@@ -176,7 +176,7 @@ func TestMetadataChangeRefusedOrLate(t *testing.T) {
 // TestChangeWithoutSelectorLoader: a target that reads the selector files itself gets the rendered file only.
 func TestChangeWithoutSelectorLoader(t *testing.T) {
 	ts := newTestServer(t, &fakeTarget{}, nil)
-	code, _ := ts.get(t, "/change")
+	code, _ := ts.send(t, "/change")
 	require.Equal(t, 200, code)
 	require.Equal(t, golden(t, "metadata-change1"), ts.renderedSelector(t, metadataChangeFile))
 }
@@ -195,7 +195,7 @@ func TestChangeWithoutMetadataChangeFile(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(raw, entry.Name()), data, 0o644))
 	}
 	ts := newTestServer(t, &fakeTarget{}, func(c *Config) { c.RawFlags = raw })
-	code, _ := ts.get(t, "/change")
+	code, _ := ts.send(t, "/change")
 	require.Equal(t, 200, code)
 	require.Equal(t, golden(t, "change1"), ts.rendered(t))
 }
@@ -215,10 +215,10 @@ func TestResetRestoresTheMetadataChangeFile(t *testing.T) {
 	ts, target := newSelectorServer(t)
 	baseline, _, _ := ts.Selector(metadataChangeFile)
 
-	code, _ := ts.get(t, "/change")
+	code, _ := ts.send(t, "/change")
 	require.Equal(t, 200, code)
 	starts := target.count("start-begin:")
-	code, body := ts.get(t, "/reset")
+	code, body := ts.send(t, "/reset")
 	require.Equal(t, 200, code, body)
 	require.Equal(t, starts, target.count("start-begin:"), "a reset starts nothing")
 	data, _, _ := ts.Selector(metadataChangeFile)
@@ -226,10 +226,10 @@ func TestResetRestoresTheMetadataChangeFile(t *testing.T) {
 	require.Equal(t, baseline, target.held(metadataChangeFile))
 	require.Equal(t, baseline, ts.renderedSelector(t, metadataChangeFile))
 
-	code, _ = ts.get(t, "/change")
+	code, _ = ts.send(t, "/change")
 	require.Equal(t, 200, code)
 	target.setLoadSelector(func(context.Context, string) error { return errors.New("refused") })
-	code, _ = ts.get(t, "/reset")
+	code, _ = ts.send(t, "/reset")
 	require.Equal(t, 500, code)
 	data, _, _ = ts.Selector(metadataChangeFile)
 	require.Equal(t, golden(t, "metadata-change1"), data, "a refusal keeps the changed file")
@@ -244,13 +244,13 @@ func timeout(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
 // not handed over, so the server keeps the toggled file the target holds, and the next /change toggles it back.
 func TestResetCombinedTimeoutKeepsTheSelectorFiles(t *testing.T) {
 	ts, target := newSelectorServer(t)
-	code, _ := ts.get(t, "/change")
+	code, _ := ts.send(t, "/change")
 	require.Equal(t, 200, code)
 	ts.cfg.ChangeTimeout = 50 * time.Millisecond
 	target.setLoad(func(ctx context.Context, _ []byte, _ string) error { return timeout(ctx) })
 	selectorLoads := target.count("load-selector:")
 
-	code, body := ts.get(t, "/reset")
+	code, body := ts.send(t, "/reset")
 	require.Equal(t, 500, code)
 	require.Contains(t, body, "Flags were not updated in time")
 	require.Equal(t, selectorLoads, target.count("load-selector:"), "nothing is handed over after the timeout")
@@ -258,7 +258,7 @@ func TestResetCombinedTimeoutKeepsTheSelectorFiles(t *testing.T) {
 	require.Equal(t, golden(t, "metadata-change1"), data, "the server keeps what the target holds")
 
 	target.setLoad(nil)
-	code, _ = ts.get(t, "/change")
+	code, _ = ts.send(t, "/change")
 	require.Equal(t, 200, code)
 	require.Equal(t, golden(t, "metadata-change2"), target.held(metadataChangeFile), "the toggle is not inverted")
 }
@@ -266,12 +266,12 @@ func TestResetCombinedTimeoutKeepsTheSelectorFiles(t *testing.T) {
 // TestResetCombinedRefusalRestoresEverything: a refused combined load puts back the flags and the selector files.
 func TestResetCombinedRefusalRestoresEverything(t *testing.T) {
 	ts, target := newSelectorServer(t)
-	code, _ := ts.get(t, "/change")
+	code, _ := ts.send(t, "/change")
 	require.Equal(t, 200, code)
 	changed, _ := ts.Document()
 	target.setLoad(func(context.Context, []byte, string) error { return errors.New("refused") })
 
-	code, _ = ts.get(t, "/reset")
+	code, _ = ts.send(t, "/reset")
 	require.Equal(t, 500, code)
 	document, _ := ts.Document()
 	require.Equal(t, changed, document)
@@ -322,7 +322,7 @@ func TestResetSelectorFailureKeepsEachFile(t *testing.T) {
 				}
 				return nil
 			})
-			code, _ := ts.get(t, "/reset")
+			code, _ := ts.send(t, "/reset")
 			require.Equal(t, 500, code)
 			for _, name := range []string{"selector-flags.json", metadataChangeFile} {
 				data, _, _ := ts.Selector(name)
@@ -349,12 +349,12 @@ func TestStartInPlaceSelectorFailureStartsInFull(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ts, target := newSelectorServer(t)
 			ts.cfg.ChangeTimeout = 50 * time.Millisecond
-			code, _ := ts.get(t, "/change")
+			code, _ := ts.send(t, "/change")
 			require.Equal(t, 200, code)
 			target.setLoadSelector(func(ctx context.Context, _ string) error { return tc.fail(ctx) })
 			starts := target.count("start-begin:")
 
-			code, body := ts.get(t, "/start")
+			code, body := ts.send(t, "/start")
 			require.Equal(t, 200, code, body)
 			require.Equal(t, starts+1, target.count("start-begin:"), "a full start follows")
 			data, _, _ := ts.Selector(metadataChangeFile)
