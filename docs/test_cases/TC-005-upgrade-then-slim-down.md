@@ -43,7 +43,9 @@
 ## Validation
 
 1. **Drop-in upgrade**: Every difference between the released baseline flagd and flagd-full is listed in `test/upgrade/accepted.yaml`.
-2. **Rollback**: The released baseline flagd, started on the file, ports and command flagd-full ran with, answers as it did before the upgrade and serves the flag state flagd-full left (step 6a). Not covered, because UC-009 defines no state beyond the configuration: sources that hold state elsewhere, event streams across the switch, and a configuration that uses a feature newer than the release (`$resolve`, a `null` resolve variant and the HTTP sync authorization header file are in this repository and not in flagd v0.19.0; they do not roll back unchanged, and the upgrade guide says so).
+2. **Rollback**: The released baseline flagd, started on the file, ports and command flagd-full ran with, answers as it did before the upgrade and serves the flag state flagd-full left (step 6a).
+   Not covered, because UC-009 defines no state beyond the configuration: sources that hold state elsewhere, event streams across the switch, and a configuration that uses a feature newer than the release.
+   `$resolve`, a `null` resolve variant and the HTTP sync authorization header file are in this repository and not in flagd v0.19.0; they do not roll back unchanged, and the upgrade guide says so.
 3. **Smaller distribution, same answers**: The selected standard distribution resolves every flag of the configuration as flagd-full does, and contains only the components its manifest lists, and answers the deprecated evaluation services as the manifest says (FR-063).
 
 ## Postconditions
