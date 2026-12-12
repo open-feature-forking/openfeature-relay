@@ -653,9 +653,9 @@ func TestOutageJobComparesBothImages(t *testing.T) { // test_outage_job_compares
 }
 
 func TestTestbedJobsRequireDirectAddresses(t *testing.T) { // test_testbed_jobs_require_direct_addresses
-	// The contract and the grpc source suite dial the containers by address on docker; without the switch they would
-	// fall back to published ports unnoticed (the fallback is for podman).
-	for _, name := range []string{"testbed", "testbed-grpc-sync"} {
+	// The contracts and the grpc source suite dial the containers by address on docker; without the switch they would
+	// fall back to published ports unnoticed (the fallback is for podman). testbed-control is the one that runs on pull requests.
+	for _, name := range []string{"testbed", "testbed-grpc-sync", "testbed-control"} {
 		assertIn(t, job(t, build(t), name), "TESTBED_REQUIRE_DIRECT: \"1\"")
 	}
 }
