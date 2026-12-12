@@ -87,6 +87,13 @@ The relay's releases publish none of them, for flagd-full or any other distribut
 If you run the FIPS build, build flagd-full, or the distribution you need, as a FIPS binary or image with the relay builder, as [Build a FIPS distribution](../relay/fips.md) shows, and verify it there before you upgrade.
 The crypto boundary and the TLS restrictions are those of today's FIPS build; CI does not verify a FIPS build.
 
+#### `$ref`s that expand the document beyond 64 MiB are rejected
+
+Today's flagd expands references without bound: a chain of evaluators that each refer to the previous one twice grows the document by a factor of two per level.
+The relay rejects references that expand the document beyond 64 MiB, measured as marshalled, as a broken `$evaluators`, with a reason that names the limit; the source keeps its previous flags.
+Reference a shared evaluator fewer times.
+A `$ref` to an evaluator that does not exist, and a cycle of references, are still accepted and left in the targeting, as in flagd; the flags that use them fail at evaluation, and the relay logs one warning that names each.
+
 ### Visible to clients, unlikely to break them
 
 #### Flag sync's `Last-Modified` moves only on a configuration change
@@ -172,6 +179,13 @@ When a SyncFlags stream ends, by its server-side deadline or because the client 
 A client still connected at the deadline could receive it and drop its flags until the next stream delivered them again.
 The `reason` of `feature_flag_flagd_sync_server_stream_duration_seconds` is now always `normal_close` for a stream the client ends, where it was sometimes `client_disconnect`.
 When the store cannot read the flags, the stream ends with `DataLoss` instead of sending empty configurations in a loop.
+
+#### Nested `$ref`s (an evaluator that refers to another) always resolve
+
+Today's flagd replaces each `$ref` once, in the random order of the `$evaluators` map, so an evaluator that refers to another evaluator resolved only in some runs and otherwise failed at evaluation with a parse error.
+The relay resolves references in dependency order: a nested `$ref` always resolves, and the same configuration always gives the same flags and the same document version, so repeated identical deliveries cause no change events.
+An evaluator whose name contains a character that JSON escapes (`<`, `>`, `&` or a quotation mark) did not resolve in flagd and now does.
+A configuration that worked only by luck now works every time; one that never used nested references behaves as before.
 
 ## Known breaks
 
