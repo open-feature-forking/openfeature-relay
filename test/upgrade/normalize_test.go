@@ -61,3 +61,10 @@ func TestHeadersMasksOnlyTheVariableOnes(t *testing.T) {
 	b.Set("Content-Type", "text/plain")
 	require.NotEqual(t, Headers(a), Headers(b))
 }
+
+func TestTextMasksOnlyTheBuildIdentity(t *testing.T) {
+	released := "flagd: v0.19.0 (11037220611eab982261d2348b13147b4450b562), built at: 2026-11-17"
+	built := "flagd: v0.0.0-upgrade (0000000), built at: 2026-01-01T00:00:00Z"
+	require.Equal(t, Text(released), Text(built))
+	require.NotEqual(t, Text(released), Text("flagd-proxy: v0.0.0-upgrade (0000000), built at: 2026-01-01T00:00:00Z"))
+}

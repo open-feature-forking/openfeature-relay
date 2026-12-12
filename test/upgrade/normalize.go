@@ -13,10 +13,12 @@ import (
 // A rule that would hide a difference between the two flagds does not belong here; that is accepted.yaml's job.
 //
 // The rules, each with what it masks:
-//   - Text: clocks (a date and time of day) and the host ports the containers are published on.
+//   - Text: the version, commit and date of the build (the baseline is a release, the candidate is built by the test),
+//     clocks (a date and time of day) and the host ports the containers are published on.
 //   - JSON: key order, and the value of flagConfigEtag and etag (opaque validators; #78). Numbers keep their literal.
 //   - Headers: the Date header, and the values of ETag and Last-Modified (opaque validators and a clock).
-//   - MetricSeries: the sample values, the values of the labels listed in variableLabels, and the host name inside
+//   - MetricSeries: the sample values, the values of the labels listed in variableLabels (service_version, the build
+//     identity, included), and the host name inside
 //     os_description.
 //   - the span attributes in otlp_test.go: the keys listed in volatile, by exact name.
 
@@ -25,12 +27,16 @@ var (
 	timestamp = regexp.MustCompile(`\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?`)
 	// the ephemeral ports of the two containers: the mapped ones differ, the container ports do not
 	hostPort = regexp.MustCompile(`127\.0\.0\.1:\d{4,5}`)
+	// the build identity line of `flagd version`: the released image carries its release, the candidate the build
+	// arguments of the test
+	buildIdentity = regexp.MustCompile(`(flagd(?:-proxy)?): v\S+ \([0-9a-f]+\), built at: \S+`)
 	// the opaque validators of the flag configuration
 	etag = regexp.MustCompile(`"?(flagConfigEtag|etag)"?\s*[:=]\s*"?[0-9a-f]{16,}"?`)
 )
 
 // Text removes the clocks and ports from a line of output.
 func Text(s string) string {
+	s = buildIdentity.ReplaceAllString(s, "$1: <version>")
 	s = timestamp.ReplaceAllString(s, "<time>")
 	s = hostPort.ReplaceAllString(s, "<addr>")
 	return strings.TrimSpace(s)
@@ -89,7 +95,7 @@ var label = regexp.MustCompile(`([a-zA-Z_][a-zA-Z0-9_]*)="((?:[^"\\]|\\.)*)"`)
 // variableLabels are the metric labels whose value differs between two runs of the same flagd: the identity of the
 // process and of the container that the telemetry resource carries. The host name also appears inside os_description,
 // where it is replaced by <host>; the rest of the description is compared.
-var variableLabels = map[string]bool{"service_instance_id": true, "host_name": true}
+var variableLabels = map[string]bool{"service_instance_id": true, "host_name": true, "service_version": true}
 
 // labelPairs returns the sorted name="value" pairs of a sample's labels.
 func labelPairs(labels string) []string {

@@ -61,7 +61,7 @@ func scenarioVersion(t *testing.T, image string) Transcript {
 	for _, args := range [][]string{{"version"}, {"--help"}} {
 		code, out := once(t, image, args, nil, nil)
 		tr.add(strings.Join(args, " ")+"/exit-code", fmt.Sprint(code))
-		tr.add(strings.Join(args, " ")+"/output", strings.TrimSpace(out))
+		tr.add(strings.Join(args, " ")+"/output", Text(out)) // the build identity differs by design: a release against a test build
 	}
 	return tr
 }

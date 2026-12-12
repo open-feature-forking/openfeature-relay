@@ -2,7 +2,7 @@
 // by side, with the same start command, configuration file, environment, sources and requests, and every difference
 // they show is either listed in accepted.yaml or fails the run.
 //
-// The baseline is flagd built from the upstream merge-base of this repository with upstream's own
-// flagd/build.Dockerfile; the candidate is built from this working tree with the same Dockerfile. Both images get the
-// same build arguments, so their version output is identical on purpose.
+// The baseline is a released flagd, the image pinned by tag and digest in baseline/flagd/Dockerfile (and
+// baseline/flagd-proxy/Dockerfile) and bumped by dependabot; the candidate is built from this working tree with
+// flagd/build.Dockerfile. Both images get the same environment, so what differs is the code, not the setup.
 package upgrade

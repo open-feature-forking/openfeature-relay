@@ -14,7 +14,7 @@
 
 ## Preconditions
 
-- The baseline flagd is today's flagd at commit `8d368009`, built as the image `flagd-upgrade-baseline` by `test/upgrade`.
+- The baseline flagd is a released flagd: the image `ghcr.io/open-feature/flagd`, pinned by tag and digest in `test/upgrade/baseline/flagd/Dockerfile` (flagd-proxy likewise in `baseline/flagd-proxy/`) and tagged `flagd-upgrade-baseline` by `test/upgrade`. Dependabot's docker ecosystem bumps the pin (`.github/dependabot.yml`); the differential on that pull request shows whether the new release differs from flagd-full.
 - flagd-full built from this repository (`flagd-upgrade-candidate`, from `flagd/build.Dockerfile`) stands in for the flagd-full release, whose publication UC-012 delivers.
 - The flag configuration `/data/flags.json` with the flags `bool-flag`, `string-flag`, `int-flag`, `float-flag`, `object-flag` and `disabled-flag` is written by the test (`test/upgrade`, `test/distributions/parity_test.go`).
 - The standard distribution manifests exist under `distributions/` and are built by the Builder in `test/distributions`.
@@ -30,6 +30,7 @@
 | 4 | Verify ready | The management port reports readiness once every source delivered an accepted flag configuration, with no staleness limit | `/readyz` | - | `TestUpgrade` scenarios `management`, `no-staleness-default` |
 | 5 | Verify identity | `flagd version --verbose` names flagd-full and its manifest version | `flagd version --verbose` | [UC-009](../use_cases/UC-009-upgrade-to-flagd-full.md) | `TestVersionVerboseNamesEachDistribution` (`test/distributions`), `TestVersionVerboseNamesDistribution` (`runtime/cmd`) |
 | 6 | Verify same results | Requests the previous deployment answered get the same results | `string-flag` with `{"tier":"gold"}` → `beta` | [UC-009](../use_cases/UC-009-upgrade-to-flagd-full.md) | `TestUpgrade` scenarios `resolve`, `streams`; `TestRPC`, `TestInProcess` (`test/integration`, `integration-test` job) |
+| 6a | Roll back | After the Operator ran flagd-full, the previous release starts with the unchanged start command and configuration and serves the flags as before (A5) | `start --uri file:/data/flags.json`, then `bool-flag` → `true` | [UC-009](../use_cases/UC-009-upgrade-to-flagd-full.md) | `TestRollback` (`test/upgrade`: flagd-full first, then the pinned release on the same configuration) |
 | 7 | Inspect distributions | The Operator lists the components of each standard distribution | `flagd-minimal components --output json` | [UC-011](../use_cases/UC-011-inspect-distribution-components.md) | `TestComponentsMatchesManifest` (`test/distributions`, every manifest); `TestComponentsListsInventory` (`runtime/cmd`) |
 | 8 | Select standard distribution | The Operator compares the deployment's needs with the listings and selects the smallest standard distribution that covers them | `flagd-minimal` | [UC-010](../use_cases/UC-010-adopt-standard-distribution.md) | `TestStandardModuleGraphs`, `TestMinimalOtelLinksTheSDK` (`test/distributions`) pin what each manifest contains |
 | 9 | Start standard distribution | The Operator starts it with the unchanged start command; it checks every setting and scheme against its components and starts its sources and endpoints | `flagd-minimal start --uri s3://bucket/flags.json` rejected with `run "flagd components"` | [UC-010](../use_cases/UC-010-adopt-standard-distribution.md) | `TestStartsWithFlagdFullDefaults`, `TestAbsentComponentSettingStopsStartup`, `TestUnknownSchemeListsSchemes`, `TestNoEvaluationEndpoint` (`test/distributions`) |
@@ -41,8 +42,9 @@
 
 ## Validation
 
-1. **Drop-in upgrade**: Every difference between the baseline flagd and flagd-full is listed in `test/upgrade/accepted.yaml`.
-2. **Smaller distribution, same answers**: The selected standard distribution resolves every flag of the configuration as flagd-full does, and contains only the components its manifest lists, and answers the deprecated evaluation services as the manifest says (FR-063).
+1. **Drop-in upgrade**: Every difference between the released baseline flagd and flagd-full is listed in `test/upgrade/accepted.yaml`.
+2. **Rollback**: The released baseline flagd starts with the configuration flagd-full ran with and resolves its flags (step 6a).
+3. **Smaller distribution, same answers**: The selected standard distribution resolves every flag of the configuration as flagd-full does, and contains only the components its manifest lists, and answers the deprecated evaluation services as the manifest says (FR-063).
 
 ## Postconditions
 

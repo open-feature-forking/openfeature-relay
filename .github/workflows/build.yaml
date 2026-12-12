@@ -340,7 +340,7 @@ jobs:
 
   upgrade-test:
     name: Upgrade differential
-    # The job builds two images (today's flagd and the flagd-full the Builder makes). It runs nightly, with FULL_CI=true
+    # The job pulls the pinned flagd release and builds the flagd-full the Builder makes. It runs nightly, with FULL_CI=true
     # and from a manual run (every flag is true there). A pull request runs it only when it touches what the job is built
     # from: a Dockerfile, distributions/, builder/, flagd/, test/upgrade/ or this workflow (the `upgrade` flag of the
     # changes job).
@@ -352,9 +352,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
-        with:
-          # the baseline is built from the upstream merge-base, which the shallow default does not fetch
-          fetch-depth: 0
       - name: Setup go
         uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5
         with:

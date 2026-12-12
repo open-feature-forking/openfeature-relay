@@ -19,12 +19,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// baselineCommit is the upstream merge-base of this repository: the last commit of upstream flagd that the branch
-// carries (UC-009 Q1). Behaviour is compared against flagd built from it with upstream's own Dockerfile. When upstream
-// is merged in, this moves with the merge.
-const baselineCommit = "8d368009"
-
-// The same build arguments for both images, so that flagd version prints the same line.
+// The baseline is a released flagd, pinned by tag and digest in baseline/<module>/Dockerfile, which dependabot bumps
+// (.github/dependabot.yml). The candidate is built from this working tree with the module's own build.Dockerfile and
+// these build arguments.
 var buildArgs = []string{"VERSION=v0.0.0-upgrade", "COMMIT=0000000", "DATE=2026-01-01T00:00:00Z"}
 
 // The ports flagd listens on by default.
@@ -86,45 +83,26 @@ func proxyImages(t *testing.T, flagdImage string) string {
 	return "flagd-proxy-upgrade-candidate"
 }
 
-// buildPair builds the image of module (the directory of its build.Dockerfile) from the baseline commit and from this
-// tree.
+// buildPair builds the baseline image of module from its pinned release (baseline/<module>/Dockerfile) and the
+// candidate image from this tree (the module's build.Dockerfile).
 func buildPair(t *testing.T, module, baselineTag, candidateTag string) error {
 	t.Helper()
-	var buildErr error
-	func() {
-		root := repoRoot(t)
-		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
-		defer cancel()
+	root := repoRoot(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
+	defer cancel()
 
-		// the baseline's context is the merge-base, exported from this repository's history: nothing is fetched
-		// UPGRADE_BASELINE_DIR names a tree that is exported already, for a checkout git cannot read from where the test
-		// runs, such as a Windows worktree seen from WSL
-		context := os.Getenv("UPGRADE_BASELINE_DIR")
-		if context == "" {
-			var err error
-			if context, err = os.MkdirTemp("", "upgrade-baseline-"); err != nil {
-				buildErr = err
-				return
-			}
-			defer os.RemoveAll(context)
-			archive := exec.CommandContext(ctx, "sh", "-c", fmt.Sprintf("git -C %q archive %s | tar -x -C %q", root, baselineCommit, context))
-			if out, err := archive.CombinedOutput(); err != nil {
-				buildErr = fmt.Errorf("exporting %s: %w: %s", baselineCommit, err, out)
-				return
-			}
-		}
-		for tag, dir := range map[string]string{baselineTag: context, candidateTag: root} {
-			args := []string{"build", "--progress=plain", "-f", filepath.Join(dir, module, "build.Dockerfile"), "-t", tag}
-			for _, a := range buildArgs {
-				args = append(args, "--build-arg", a)
-			}
-			if err := buildWithRetry(ctx, append(args, dir)); err != nil {
-				buildErr = fmt.Errorf("building %s: %w", tag, err)
-				return
-			}
-		}
-	}()
-	return buildErr
+	pin := filepath.Join(root, "test", "upgrade", "baseline", module)
+	if err := buildWithRetry(ctx, []string{"build", "--progress=plain", "-f", filepath.Join(pin, "Dockerfile"), "-t", baselineTag, pin}); err != nil {
+		return fmt.Errorf("pulling the released %s as %s: %w", module, baselineTag, err)
+	}
+	args := []string{"build", "--progress=plain", "-f", filepath.Join(root, module, "build.Dockerfile"), "-t", candidateTag}
+	for _, a := range buildArgs {
+		args = append(args, "--build-arg", a)
+	}
+	if err := buildWithRetry(ctx, append(args, root)); err != nil {
+		return fmt.Errorf("building %s: %w", candidateTag, err)
+	}
+	return nil
 }
 
 // transient matches the output of a build that failed because the module proxy or the network dropped a request.
