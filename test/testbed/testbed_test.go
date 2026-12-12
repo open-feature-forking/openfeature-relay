@@ -31,6 +31,9 @@ import (
 const (
 	kindLaunchpad = "launchpad"
 	kindRelay     = "relay"
+	// kindLaunchpadV4 is the published testbed 4.x launchpad image. It shares the launchpad's quirks (every `kind(t) != kindRelay`
+	// branch), uses the same goldens, and its 4.x behaviours are asserted in testLaunchpadV4.
+	kindLaunchpadV4 = "launchpad-v4"
 
 	portEvaluation = 8013
 	portManagement = 8014
@@ -48,8 +51,10 @@ func kind(t *testing.T) string {
 		return kindLaunchpad
 	case kindRelay:
 		return kindRelay
+	case kindLaunchpadV4:
+		return kindLaunchpadV4
 	default:
-		t.Fatalf("TESTBED_KIND is %q, want %q or %q", k, kindLaunchpad, kindRelay)
+		t.Fatalf("TESTBED_KIND is %q, want %q, %q or %q", k, kindLaunchpad, kindLaunchpadV4, kindRelay)
 		return ""
 	}
 }

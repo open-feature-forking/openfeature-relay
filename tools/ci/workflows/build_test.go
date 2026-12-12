@@ -177,7 +177,7 @@ func TestMoveMainAnywayInput(t *testing.T) { // test_move_main_anyway_input
 func TestJobs(t *testing.T) { // test_jobs
 	assertEqualStrings(t, []string{"changes", "lint", "benchmark", "test", "docker-local", "integration-test", "upgrade-test",
 		"image-test", "testbed-control", "publish-gate", "release-dry-run", "image-build", "testbed", "publish-images", "move-main",
-		"testbed-rpc-outages", "testbed-grpc-sync", "load-smoke", "load-test", "report-scheduled"}, jobNames(t, build(t)))
+		"testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "load-smoke", "load-test", "report-scheduled"}, jobNames(t, build(t)))
 }
 
 func flagNames() []string {
@@ -407,7 +407,7 @@ func TestLintRunsTheModuleTableTests(t *testing.T) { // test_lint_runs_the_modul
 func TestGatedJobs(t *testing.T) { // test_gated_jobs
 	text := build(t)
 	gate := "if: vars.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'"
-	for _, name := range []string{"testbed-rpc-outages", "testbed-grpc-sync"} {
+	for _, name := range []string{"testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract"} {
 		t.Run(name, func(t *testing.T) { assertIn(t, job(t, text, name), gate) })
 	}
 	assertIn(t, job(t, text, "benchmark"), nightlyOnly)
@@ -510,7 +510,7 @@ func TestEveryJobThatMovedToTheNightlyRunAcceptsTheScheduleEvent(t *testing.T) {
 	// A job whose condition lacks `schedule` silently skips there. The jobs behind a flag run because every flag is
 	// true without a diff, and the cache of the nightly run is saved.
 	text := build(t)
-	for _, name := range []string{"release-dry-run", "load-test", "testbed-rpc-outages", "testbed-grpc-sync", "testbed"} {
+	for _, name := range []string{"release-dry-run", "load-test", "testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "testbed"} {
 		t.Run(name, func(t *testing.T) { assertIn(t, job(t, text, name), nightly) })
 	}
 	assertIn(t, job(t, text, "benchmark"), nightlyOnly)
@@ -628,6 +628,21 @@ func TestCoverageProfilesAreKept(t *testing.T) { // test_coverage_profiles_are_k
 	assertNotIn(t, strings.ToLower(text), "codecov")
 	assertIn(t, job(t, text, "test"), "name: coverage-profiles\n          path: \"*-coverage.out\"")
 	assertNotIn(t, text, "compare-coverage")
+}
+
+func TestTestbed4xContractIsNotRequired(t *testing.T) { // test_testbed_4x_contract_is_not_required
+	// #330: the contract against the 4.x beta image is a nightly job whose failure stays out of the verdict, and nothing
+	// waits on it.
+	text := build(t)
+	j := job(t, text, "testbed-v4-contract")
+	assertIn(t, j, "    continue-on-error: true\n")
+	assertIn(t, j, "make testbed-contract-v4")
+	for n, other := range allJobs(t, text) {
+		if n != "report-scheduled" && regexp.MustCompile(`needs:.*testbed-v4-contract`).MatchString(other) {
+			t.Errorf("job %s needs testbed-v4-contract", n)
+		}
+	}
+	assertMatch(t, read(t, "test", "testbed", "launchpad-v4.image"), `^ghcr\.io/open-feature/flagd-testbed:v4\.0\.0-beta\.3@sha256:[0-9a-f]{64}\n$`)
 }
 
 func TestOutageJobComparesBothImages(t *testing.T) { // test_outage_job_compares_both_images
@@ -801,8 +816,8 @@ func TestEveryContinueOnErrorStepSaysWhy(t *testing.T) { // #309
 			t.Errorf("line %d: continue-on-error: true has no comment line above it giving its reason", i+1)
 		}
 	}
-	if found != 2 {
-		t.Errorf("found %d continue-on-error steps, want 2: a new one needs a reason and a decision", found)
+	if found != 3 {
+		t.Errorf("found %d continue-on-error steps, want 3: a new one needs a reason and a decision", found)
 	}
 }
 
