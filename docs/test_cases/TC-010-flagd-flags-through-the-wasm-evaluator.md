@@ -5,7 +5,7 @@
 **ID:** TC-010  
 **Goal:** The WASM evaluator, created from its factory for the configuration format `flagd`, serves the flags flagd's configuration format keeps in the store with the answers of the JsonLogic evaluator, apart from the listed differences; it prepares each flag once per definition, forgets changed and removed flags, and refuses to run next to the JsonLogic evaluator.  
 **Priority:** Low  
-**Status:** Draft
+**Status:** Implemented
 
 ## Roles
 
@@ -48,6 +48,5 @@ The `evaluator/flagd-wasm`, `core`, `test/distributions` and `test/evaluator-tes
 
 ## Gaps
 
-This test case stays `Draft` until the `test` job of the pull request that adds it is green.
 `flagd-testbed-wasm` is built but not started by these tests; the provider test suites (RPC and in-process) against its image run manually ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338)).
 Step 10 writes its flag to the store directly: flagd-evaluator's permissive mode prepares every flag flagd's configuration format accepted in the tests.
