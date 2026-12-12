@@ -144,6 +144,10 @@ flagd's configuration format rejects exactly the flag configurations today's fla
 
 A source that names a configuration format the distribution does not contain is skipped: System logs an error naming the source and the configuration formats the distribution contains, reads nothing from the source and leaves it out of readiness, so that the distribution becomes ready with its other sources.
 
+### BR-012: References Resolve in Dependency Order
+
+A `{"$ref":"<name>"}` object anywhere outside `$evaluators` is replaced by the evaluator of that name, and an evaluator may itself refer to other evaluators; the result does not depend on the order in which the evaluators are read, so the same document always yields the same flags and the same document version. A reference stays in place, as in today's flagd, when it names no evaluator, and when its evaluator is part of a cycle of references; the flags that use it fail at evaluation as they do today, flags that do not use it are unaffected, and System logs one warning for each missing evaluator and for each cycle, naming it. Only references that expand the document beyond 64 MiB, measured as marshalled, are rejected, as a broken `$evaluators` with a reason that names the limit. Today's flagd resolves nested references only when its map order allows it, and does not resolve an evaluator whose name JSON escapes (such as `<`); the relay resolves both, which are differences accepted in issue #78.
+
 ## Accepted Test Gaps
 
 - A2: a client receiving evaluation results of the paired evaluator is tested with UC-007. The client half for documents through the flag sync endpoint is tested by UC-017's `TestVendorConfigurationProxy`.

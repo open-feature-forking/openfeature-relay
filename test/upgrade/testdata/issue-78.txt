@@ -9,6 +9,7 @@ flagd built from this repository is a drop-in replacement for today's flagd: int
 - [ ] flagd-full links two more modules and the `event-collector` key is no longer ignored: `eventsink/webhook` and `service/event-collector` appear in `go version -m` and in the SBOM, and `event-collector: {port: N}` in the configuration file opens the event collector's port, which stays closed without it (UC-021 Q15, Q16, E4). A configuration file that used the key for nothing must drop it.
 - [ ] A `grpc` object on a source is read and validated: a key named `grpc` on a source used to be ignored, and now configures the source's opt-in gRPC sync settings; an unknown key or a value of the wrong type inside it, an invalid setting, or the object on a source whose provider is not `grpc` stops startup. Keys named as in the provider docs, set directly on a source, stay ignored (UC-023 Q16, #158).
 - [ ] FIPS archives and images are not published; build one with the builder: the release ships no `flagd-fips_<version>_<OS>_<arch>` or `flagd-proxy-fips_<version>_<OS>_<arch>` archive and no `-fips` image tag; `docs/relay/fips.md` shows how to build and verify one with the relay builder (C-009, #245).
+- [ ] `$ref`s that expand the document beyond 64 MiB are rejected as a broken `$evaluators`; flagd expands without bound. A cycle of references and a missing evaluator are still accepted and left unresolved, with a warning (UC-018 BR-012, #361).
 
 **Visible to clients, unlikely to break them**
 - [ ] Flag sync's `Last-Modified` moves only on a configuration change (UC-004 Q10, #71).
@@ -27,10 +28,14 @@ flagd built from this repository is a drop-in replacement for today's flagd: int
 - [ ] Telemetry is flushed on shutdown (step 6 T3).
 - [ ] A failed start stops at once: when an endpoint cannot open its port or another startup step fails, flag sync no longer holds the exit for up to 5 s and no longer logs its initial-sync timeout first (#175).
 - [ ] A SyncFlags stream sends no empty configuration at its end: when the stream's server-side deadline or the client ends it, flag sync no longer sends `{"flags":{}}` first, and the stream's duration metric records `normal_close` for a stream the client ends, where it was sometimes `client_disconnect`; when the store cannot read the flags, the stream ends with `DataLoss` instead of sending empty configurations in a loop (#226, #233).
+- [ ] Nested `$ref`s (an evaluator that refers to another) always resolve and the document version stays the same for identical deliveries; flagd resolves them only when its map order allows it. An evaluator name that JSON escapes (such as `<`) now resolves too (UC-018 BR-012, #361).
 
 **Unchanged and pinned by tests:** CLI flags, ports, endpoints, management paths and status codes, payloads, metric and span names. Tick an item once the migration guide covers it.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 Provider migration is a follow-up (#156); this list stays the input for its migration guide.
+
+
+
 
