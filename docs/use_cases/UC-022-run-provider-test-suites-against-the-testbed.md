@@ -8,7 +8,7 @@
 **Secondary Actors:** GitHub Actions, flagd Test Harness  
 **Goal:** Run a provider's Gherkin suite against the flagd being released, with the outages the suite controls, without changing the suite.  
 **Trigger:** A provider suite starts the testbed through the flagd-testbed compose file  
-**Status:** Tested  
+**Status:** Implemented  
 
 **Requirements:** [FR-056, FR-057, NFR-014, NFR-015](../requirements.md)
 
@@ -190,10 +190,11 @@ A completeness check compares the paths and statuses that the sources of the tes
 
 ## Accepted Test Gaps
 
-This use case is `Tested`: the main success scenario, every alternative flow and every business rule have an automated test, and both the flagd-testbed image and the relay testbed pass the RPC and in-process suites with the same scenarios in CI (`testbed` job).
+This use case is `Implemented`: the main success scenario, every alternative flow and every business rule have an automated test, and both the flagd-testbed image and the relay testbed pass the RPC and in-process suites with the same scenarios in CI (`testbed` job).
 TC-008 is `Implemented`: its full run 48970972151 of `build` on `ce94fc52`, which contains #326, is green, and every step names a test that exists and whose package or job passed in it.
 These parts are accepted gaps:
 
+- The OFREP service on port 8016 of the upstream flagd-testbed compose file: NFR-014 and BR-005 disagree, and the spec's position is pending in #314; no use case delivers it yet.
 - Fault injection and `/faults`: #194.
 - A public `/fetch` call: #195.
 - An event sink that records evaluation events for tests to query: #196.
