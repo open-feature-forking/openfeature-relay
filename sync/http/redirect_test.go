@@ -178,3 +178,15 @@ func TestSyncLogsHoldNoCredentialOfTheURI(t *testing.T) {
 		require.False(t, strings.Contains(shown.String(), value), "%q reached the log:\n%s", value, shown.String())
 	}
 }
+
+// TestRequestCreationErrorHoldsNoQueryToken covers the *url.Error that http.NewRequestWithContext returns for a URI it
+// cannot parse: it embeds the raw URI, query included.
+func TestRequestCreationErrorHoldsNoQueryToken(t *testing.T) {
+	f := NewFetcher(sync.SourceConfig{URI: "http://user:pa55word@host.example/%zz/flags.json?token=tok3n"}, logger.NewLogger(nil, false))
+
+	_, err := f.Fetch(context.Background(), "")
+	require.Error(t, err)
+	for _, value := range []string{"pa55word", "tok3n"} {
+		require.False(t, strings.Contains(err.Error(), value), "%q in the error %q", value, err)
+	}
+}
