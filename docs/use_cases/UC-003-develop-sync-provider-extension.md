@@ -148,7 +148,7 @@ A deleted file is an empty flag configuration: the sync provider delivers `{}`, 
 
 ## Delivered by Later Use Cases
 
-This use case is `Implemented` for the sync provider side: the factory interfaces, the fetching sync provider, the fetch triggers and the contract tests are in the core module, the official sync providers are created through their factories, and `test/sync-example` shows an Extension Author's module. These parts are delivered by the use cases named here, and are accepted gaps of this one:
+This use case is `Tested` for the sync provider side: the factory interfaces, the fetching sync provider, the fetch triggers and the contract tests are in the core module, the official sync providers are created through their factories, and `test/sync-example` shows an Extension Author's module. These parts are delivered by the use cases named here, and are accepted gaps of this one:
 
 - Steps 7–8 (publishing, and selecting the extension in a manifest): the `test/release` simulation serves the component modules from a module proxy and builds a distribution that selects them by module path and version (`TestPublishedComponentModulesBuildADistribution`); only real tags remain, with UC-012. A5, BR-011 and the scheme clash of BR-002 at build time: UC-001.
 - Telemetry injected generically: the gRPC dial options and the stream recorder stay fields of the `flagd-grpc` factory until UC-006 supplies them through the telemetry provider.

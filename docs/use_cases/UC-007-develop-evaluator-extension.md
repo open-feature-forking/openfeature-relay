@@ -151,7 +151,7 @@ An extension is referenced in a manifest by Go module path and version in the sa
 
 ## Delivered by Later Use Cases
 
-This use case is `Implemented` for the evaluator side: the untyped evaluator interface and factory, the shared typed adapter, the evaluator contract, the evaluation router in flagd's evaluator constructor, the JsonLogic evaluator on the new interface and an example engine module in the configuration format example. These parts are delivered by the use cases named here, and are accepted gaps of this one:
+This use case is `Tested` for the evaluator side: the untyped evaluator interface and factory, the shared typed adapter, the evaluator contract, the evaluation router in flagd's evaluator constructor, the JsonLogic evaluator on the new interface and an example engine module in the configuration format example. These parts are delivered by the use cases named here, and are accepted gaps of this one:
 
 - Main scenario steps 7–8, BR-012, FR-003, FR-008, FR-018's builder check and A5's manifest and `replace` part (tag and publish the module, select it in a manifest by module path and version, build a distribution that names the evaluator and replaces its module locally): UC-001 and UC-012. A5 is tested without a builder: `FromConfig` given the engine's factories, a file source in the paired format, and the flag evaluation and OFREP endpoints on local ports.
 - FR-047 and A3's middleware half (middleware attaches the request attributes the evaluator reads): UC-005.

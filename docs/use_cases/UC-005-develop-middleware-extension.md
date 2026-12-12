@@ -133,7 +133,7 @@ An extension is referenced in a manifest by Go module path and version in the sa
 
 ## Delivered by Later Use Cases
 
-This use case is `Implemented` for the middleware side: the middleware factory interface and the chain in the core module, the middleware contract tests, the official service endpoints wrapped by the configured middleware and honouring the selector it binds, the runtime that stops on an invalid middleware configuration, and `test/middleware-example`, an API key middleware that binds each key to a selector and answers unknown keys with 401 in front of a flagd-full distribution. These parts are delivered by the use cases named here, and are accepted gaps of this one:
+This use case is `Tested` for the middleware side: the middleware factory interface and the chain in the core module, the middleware contract tests, the official service endpoints wrapped by the configured middleware and honouring the selector it binds, the runtime that stops on an invalid middleware configuration, and `test/middleware-example`, an API key middleware that binds each key to a selector and answers unknown keys with 401 in front of a flagd-full distribution. These parts are delivered by the use cases named here, and are accepted gaps of this one:
 
 | Gap | Delivered by |
 |-----|--------------|

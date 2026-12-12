@@ -90,7 +90,7 @@ The distribution name and version in the listing are the ones `flagd version` re
 
 ## Delivered by Later Use Cases
 
-This use case is `Implemented`: the hidden `flagd components` command lists the components of any distribution as text and as JSON with the distribution's identity, the schemes of its sync providers and the module versions, reads no configuration and opens no port. This part is delivered by the use case named here, and is an accepted gap of this one:
+This use case is `Tested`: the hidden `flagd components` command lists the components of any distribution as text and as JSON with the distribution's identity, the schemes of its sync providers and the module versions, reads no configuration and opens no port. This part is delivered by the use case named here, and is an accepted gap of this one:
 
 | Gap | Delivered by |
 |-----|--------------|

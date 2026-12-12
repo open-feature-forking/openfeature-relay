@@ -123,7 +123,7 @@ A component type's optional feature, such as a service endpoint's documents or a
 
 ## Delivered by Later Use Cases
 
-This use case is `Implemented`: every component type has a contract runner in the core module with the same entry point and report, the example modules run them, and `make test-contract-external` runs them from the module cache outside the repository. These parts are delivered by the use cases named here, and are accepted gaps of this one:
+This use case is `Tested`: every component type has a contract runner in the core module with the same entry point and report, the example modules run them, and `make test-contract-external` runs them from the module cache outside the repository. These parts are delivered by the use cases named here, and are accepted gaps of this one:
 
 - The evaluator contract for flagd's configuration format, the testbed's evaluator suite, from a module outside this repository: the suite is a pinned submodule of the testbed, which carries no licence to redistribute it, so `test/evaluator-testkit` runs only inside this repository. UC-012, together with releasing the modules, or an upstream change of the testbed that the project lead decides.
 - Release tags of the core module, behind BR-001's "a release of the core module that contains the contract tests": UC-012. Until then the external run fetches the core module at a commit.

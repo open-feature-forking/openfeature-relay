@@ -34,7 +34,7 @@ The object is read strictly: an unknown key, a value of the wrong type, or the o
 
 ## Timing
 
-With either `retryBackoff` key set, the connection retries a call up to four times on `UNKNOWN` and `UNAVAILABLE`, doubling from `retryBackoffMs` up to `retryBackoffMaxMs`.
+With either `retryBackoff` key set, the connection makes up to four attempts of a call (three retries) on `UNKNOWN` and `UNAVAILABLE`, doubling from `retryBackoffMs` up to `retryBackoffMaxMs`.
 `SyncFlags` then waits for the connection to be ready.
 After an error the source waits `retryBackoffMaxMs` before it re-opens the stream.
 The layers add up, so read the timings as at least these.

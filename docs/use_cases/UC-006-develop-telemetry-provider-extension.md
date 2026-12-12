@@ -112,7 +112,7 @@ An extension is referenced in a manifest by Go module path and version in the sa
 
 ## Delivered by Later Use Cases
 
-This use case is `Implemented` for the telemetry provider side: the telemetry factory interface and the noop telemetry provider in the core module, the telemetry provider contract tests, the OpenTelemetry telemetry provider in its own component module, the runtime that hands the selected telemetry provider to the runtime, sync providers, service endpoints, middleware and event sinks and stops when its configuration is invalid, and `test/telemetry-example`, which reports the evaluation spans and request metrics of a flagd-full distribution. These parts are delivered by the use cases named here, and are accepted gaps of this one:
+This use case is `Tested` for the telemetry provider side: the telemetry factory interface and the noop telemetry provider in the core module, the telemetry provider contract tests, the OpenTelemetry telemetry provider in its own component module, the runtime that hands the selected telemetry provider to the runtime, sync providers, service endpoints, middleware and event sinks and stops when its configuration is invalid, and `test/telemetry-example`, which reports the evaluation spans and request metrics of a flagd-full distribution. These parts are delivered by the use cases named here, and are accepted gaps of this one:
 
 | Gap | Delivered by |
 |-----|--------------|

@@ -38,7 +38,7 @@
 | 11 | Verify same results as flagd-full | Evaluation requests get the same results from the standard distribution as from flagd-full | flags of step 6 | [UC-010](../use_cases/UC-010-adopt-standard-distribution.md) | `TestStandardDistributionParity` (`test/distributions`) |
 | 12 | Meet a deprecated evaluation service | A client of the deprecated flagd-web provider or an old RPC provider calls `schema.v1` or `flagd.evaluation.v1`: the slim distributions answer HTTP 404 (`Unimplemented` to gRPC and ConnectRPC clients) while flagd-full serves it, so the Operator keeps flagd-full for that client or moves it to v2 or OFREP | `schema.v1.Service/ResolveBoolean`, `flagd.evaluation.v1.Service/ResolveAll` | [UC-010](../use_cases/UC-010-adopt-standard-distribution.md) | `TestSlimDistributionsDoNotServeDeprecatedServices`, `TestFlagdFullServesDeprecatedServices`, `TestComponentsListsTheHostOfTheLegacyEndpoint` (`test/distributions`) |
 
-`test/upgrade` runs in the `upgrade-test` job (`make upgrade-test`) when a change touches a Dockerfile, `distributions/`, `builder/`, `flagd/` or the build, and on every `FULL_CI` or manual run; the other tests run in the `test` job on every pull request.
+`test/upgrade` runs in the `upgrade-test` job (`make upgrade-test`) when a change touches a Dockerfile, `distributions/`, `builder/`, `flagd/`, `test/upgrade/` or the build, and on every `FULL_CI` or manual run; the other tests run in the `test` job on every pull request.
 
 ## Validation
 
