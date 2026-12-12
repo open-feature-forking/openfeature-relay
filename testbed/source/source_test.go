@@ -197,3 +197,46 @@ func TestFetcherRefusesOtherProviders(t *testing.T) {
 		require.Error(t, err, provider)
 	}
 }
+
+func TestLoadURIServesOneSource(t *testing.T) {
+	s := New()
+	selector := sync.SourceConfig{URI: "rawflags/selector-a.json", Provider: Provider}
+	combined, err := s.Factory().CreateFetcher(sync.Settings{Source: testSource()})
+	require.NoError(t, err)
+	own, err := s.Factory().CreateFetcher(sync.Settings{Source: selector})
+	require.NoError(t, err)
+
+	require.NoError(t, s.Load([]byte(`{"all":1}`), "c1"))
+	res, err := own.Fetch(context.Background(), "")
+	require.NoError(t, err)
+	require.Equal(t, `{"all":1}`, string(res.Data), "a source without a document of its own serves Load's")
+
+	require.NoError(t, s.LoadURI(selector.URI, []byte(`{"sel":1}`), "s1"))
+	res, err = own.Fetch(context.Background(), "")
+	require.NoError(t, err)
+	require.Equal(t, `{"sel":1}`, string(res.Data))
+	require.Equal(t, "s1", res.Version)
+	res, err = combined.Fetch(context.Background(), "c1")
+	require.NoError(t, err)
+	require.True(t, res.Unchanged, "LoadURI leaves the other sources as they were")
+
+	require.NoError(t, s.Load([]byte(`{"all":2}`), "c2"))
+	res, err = own.Fetch(context.Background(), "s1")
+	require.NoError(t, err)
+	require.True(t, res.Unchanged, "Load does not replace a document of LoadURI")
+
+	require.Error(t, s.LoadURI(selector.URI, []byte("{}"), ""))
+	s.Unload()
+	_, err = own.Fetch(context.Background(), "")
+	require.ErrorIs(t, err, ErrNothingLoaded)
+}
+
+func TestLoadURIFetchesNow(t *testing.T) {
+	s := New()
+	selector := sync.SourceConfig{URI: "rawflags/selector-a.json", Provider: Provider}
+	require.NoError(t, s.LoadURI(selector.URI, []byte(`{"v":1}`), "s1"))
+	out := run(t, s, selector)
+	require.JSONEq(t, `{"v":1}`, receive(t, out).FlagData)
+	require.NoError(t, s.LoadURI(selector.URI, []byte(`{"v":2}`), "s2"))
+	require.JSONEq(t, `{"v":2}`, receive(t, out).FlagData)
+}
