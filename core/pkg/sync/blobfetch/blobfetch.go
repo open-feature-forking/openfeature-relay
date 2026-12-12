@@ -26,8 +26,10 @@ type Store interface {
 	// Identity says which version of the object the store holds now: its ETag or generation, or when it has none,
 	// the time it was modified.
 	Identity(ctx context.Context) (etag string, modified time.Time, err error)
-	// Read returns the object's content and, when the store knows it, its content type.
-	Read(ctx context.Context) (data []byte, contentType string, err error)
+	// Read opens the object's content, which the caller reads and closes, and returns, when the store knows it, its
+	// content type and its size (negative when unknown). The caller bounds how much it reads: a store must not read
+	// the object into memory itself.
+	Read(ctx context.Context) (body io.ReadCloser, contentType string, size int64, err error)
 }
 
 // Fetcher reads a flag configuration from an object of a blob store. Its source version holds what identifies the
@@ -38,6 +40,8 @@ type Fetcher struct {
 	object string
 	store  Store
 	logger *logger.Logger
+	// maxBytes is the largest object accepted, as sync.SourceConfig.MaxBytes
+	maxBytes int64
 }
 
 var (
@@ -49,11 +53,19 @@ var (
 // source URI. kind names the cloud in logs. A nil store fails Init, and so does a source without bucket or object.
 func New(kind, bucket, object string, store Store, log *logger.Logger) *Fetcher {
 	return &Fetcher{
-		bucket: bucket,
-		object: object,
-		store:  store,
-		logger: log.WithFields(zap.String("component", "sync"), zap.String("sync", kind)),
+		bucket:   bucket,
+		object:   object,
+		store:    store,
+		logger:   log.WithFields(zap.String("component", "sync"), zap.String("sync", kind)),
+		maxBytes: sync.DefaultMaxBytes,
 	}
+}
+
+// WithMaxBytes sets the largest object the fetcher accepts, as sync.SourceConfig.MaxBytes does: an object above it
+// fails the fetch. New starts with sync.DefaultMaxBytes, and a negative limit accepts any size.
+func (f *Fetcher) WithMaxBytes(limit int64) *Fetcher {
+	f.maxBytes = limit
+	return f
 }
 
 // Bucket is the URL of the bucket, with the options of the source's URI.
@@ -99,7 +111,7 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 		return sync.FetchResult{Unchanged: true}, nil
 	}
 
-	data, contentType, err := f.store.Read(ctx)
+	data, contentType, err := f.read(ctx)
 	if err != nil {
 		return sync.FetchResult{}, fmt.Errorf("couldn't get object: error downloading object %s/%s: %w", f.bucket, f.object, err)
 	}
@@ -113,6 +125,20 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 	return sync.FetchResult{
 		Data: data, Extension: filepath.Ext(f.object), ContentType: contentType, Version: version,
 	}, nil
+}
+
+// read reads the object, up to the limit.
+func (f *Fetcher) read(ctx context.Context) ([]byte, string, error) {
+	body, contentType, size, err := f.store.Read(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	defer body.Close()
+	data, err := sync.ReadAllLimited(body, f.maxBytes, size)
+	if err != nil {
+		return nil, "", err
+	}
+	return data, contentType, nil
 }
 
 // Factory creates the fetchers of the blob sources of one cloud.
@@ -160,7 +186,7 @@ func (f Factory) CreateFetcher(settings sync.Settings) (sync.Fetcher, error) {
 			return nil, err
 		}
 	}
-	return New(f.Kind, bucket, object, store, settings.Logger), nil
+	return New(f.Kind, bucket, object, store, settings.Logger).WithMaxBytes(sync.MaxBytesOf(settings.Source)), nil
 }
 
 // Close closes the store when it is an io.Closer, which the fetching sync provider calls on shutdown.

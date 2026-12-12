@@ -22,6 +22,7 @@ func TestSourceConfigJSONRoundTripWithoutHeadersFrom(t *testing.T) {
 		TLS:          true,
 		CertPath:     "/etc/ca.pem",
 		MaxMsgSize:   1024,
+		MaxBytes:     2048,
 		IntervalSeed: "seed",
 	}
 
