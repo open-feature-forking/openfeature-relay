@@ -103,21 +103,31 @@ Four launchpad quirks are fixed (UC-022 BR-001): a failed start keeps the last g
 `test/testbed/java-dropin.sh` runs the Java flagd provider's TCK (`tck`) or its legacy e2e suites (`e2e`) from a
 java-sdk-contrib checkout against one image, and writes a per-scenario `cases.tsv` that diffs across images (#307). It
 is not in CI. Check out the checkout's `providers/flagd/test-harness` submodule at the version of the image's data,
-and commit that bump locally, because the e2e profile runs `git submodule update` itself.
+and commit that bump locally, because the e2e profile runs `git submodule update` itself. The script deletes the
+checkout's `providers/flagd/target/surefire-reports` before each run.
 
-Testcontainers' compose support starts a socat ambassador with container links, which podman refuses
-(`link is not supported`). Under rootless podman, a Docker daemon in a container works; the published range carries
-the ports the suites map:
+Read the exit statuses and `summary.txt` of both runs before the diff. Exit 3 means a test class is missing or ran
+no scenario. Exit 4 means a container did not start. Either way that run's `cases.tsv` compares nothing. Exit 1 only
+says that some scenario failed: the e2e suites at a harness newer than the provider's steps fail some scenarios on
+every image, so both runs may exit 1 and still compare.
+
+With a local Docker engine, the script needs no setup. Testcontainers' compose support starts a socat ambassador
+with container links, which podman refuses (`link is not supported`). Under rootless podman, a Docker daemon in a
+container works instead. Its API port and the published port range are free choices; the range carries the ports the
+suites map, so pick ones no other service uses:
 
 ```bash
-podman run -d --name dind --privileged -p 127.0.0.1:23707:23707 -p 127.0.0.1:47000-47999:47000-47999 \
-  --sysctl net.ipv4.ip_local_port_range="47000 47999" -v "$JAVA_DIR:$JAVA_DIR" \
-  docker.io/library/docker:29-dind dockerd --host=tcp://0.0.0.0:23707 --tls=false
-export DOCKER_HOST=tcp://127.0.0.1:23707
+DIND=dind-java API=23707 LO=47000 HI=47999
+podman run -d --name "$DIND" --privileged -p 127.0.0.1:$API:$API -p 127.0.0.1:$LO-$HI:$LO-$HI \
+  --sysctl net.ipv4.ip_local_port_range="$LO $HI" -v "$JAVA_DIR:$JAVA_DIR" \
+  docker.io/library/docker:29-dind dockerd --host=tcp://0.0.0.0:$API --tls=false
+export DOCKER_HOST=tcp://127.0.0.1:$API
 podman save localhost/flagd-testbed:local | docker load
-test/testbed/java-dropin.sh "$JAVA_DIR" tck localhost/flagd-testbed local out/relay-tck
-test/testbed/java-dropin.sh "$JAVA_DIR" tck ghcr.io/open-feature/flagd-testbed v3.12.0 out/upstream-tck
+test/testbed/java-dropin.sh "$JAVA_DIR" tck localhost/flagd-testbed local out/relay-tck; echo "relay: $?"
+test/testbed/java-dropin.sh "$JAVA_DIR" tck ghcr.io/open-feature/flagd-testbed v3.12.0 out/upstream-tck; echo "upstream: $?"
+cat out/upstream-tck/summary.txt out/relay-tck/summary.txt
 diff out/upstream-tck/cases.tsv out/relay-tck/cases.tsv
+podman rm -f "$DIND"
 ```
 
 ## Not in the testbed yet
