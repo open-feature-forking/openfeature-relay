@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"sync"
+	"sync/atomic"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
@@ -28,6 +29,7 @@ type Evaluator struct {
 
 	cancel    context.CancelFunc
 	swept     chan struct{} // closed when the sweep loop has stopped
+	closed    atomic.Bool
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -67,6 +69,7 @@ func newEvaluator(log *logger.Logger, st *store.Store, onForget func(...fe.Prepa
 // Close stops the store watch and closes flagd-evaluator. Evaluations after Close are GENERAL errors.
 func (e *Evaluator) Close() error {
 	e.closeOnce.Do(func() {
+		e.closed.Store(true)
 		e.cancel()
 		<-e.swept
 		e.closeErr = e.engine.Close()
@@ -108,7 +111,10 @@ func (e *Evaluator) sweep() {
 func (e *Evaluator) Evaluate(
 	ctx context.Context, req evaluator.Request, dst []evaluator.Result,
 ) ([]evaluator.Result, model.Metadata, error) {
-	view := e.store.View()
+	// the memo generation is read before the view, so that a prepared flag of a view a sweep has already passed is
+	// not kept (memo.put)
+	gen := e.memo.generation()
+	view := snapshot{View: e.store.View(), gen: gen}
 	if req.Bulk {
 		return e.evaluateBulk(ctx, view, req, dst)
 	}
@@ -121,8 +127,14 @@ func (e *Evaluator) Evaluate(
 	return e.evaluateSingle(view, req, req.FlagKey, dst), nil, nil
 }
 
+// snapshot is the store view of one evaluation and the memo generation read before it.
+type snapshot struct {
+	store.View
+	gen uint64
+}
+
 func (e *Evaluator) evaluateSingle(
-	view store.View, req evaluator.Request, key string, dst []evaluator.Result,
+	view snapshot, req evaluator.Request, key string, dst []evaluator.Result,
 ) []evaluator.Result {
 	flag, metadata, err := view.Get(key, &req.Selector)
 	if err != nil {
@@ -132,7 +144,7 @@ func (e *Evaluator) evaluateSingle(
 }
 
 func (e *Evaluator) evaluateBulk(
-	ctx context.Context, view store.View, req evaluator.Request, dst []evaluator.Result,
+	ctx context.Context, view snapshot, req evaluator.Request, dst []evaluator.Result,
 ) ([]evaluator.Result, model.Metadata, error) {
 	allFlags, flagSetMetadata, err := view.GetAll(&req.Selector)
 	if err != nil {
@@ -174,28 +186,33 @@ func notFound(key string, metadata model.Metadata) evaluator.Result {
 // and results that carry no value keep its zero value. The relay answers disabled flags; flagd-evaluator picks the
 // variant, reason and flag metadata of every other flag, and the value is the record's value of that variant.
 func (e *Evaluator) resolveFlag(
-	view store.View, flag, typed model.Flag, metadata model.Metadata, evalCtx map[string]any, bulk bool,
+	view snapshot, flag, typed model.Flag, metadata model.Metadata, evalCtx map[string]any, bulk bool,
 ) evaluator.Result {
 	result := evaluator.Result{FlagKey: flag.Key, FlagSet: store.FlagSetID(typed, nil)}
 	if bulk {
 		result.Value, _ = zeroOfDefault(typed)
 	}
+	// the host adds the flag's metadata, as evaluator/flagd does: flagd-evaluator's error results carry none
 	md := make(model.Metadata, len(metadata)+len(flag.Metadata))
 	maps.Copy(md, metadata)
+	for key, value := range flag.Metadata {
+		if value != nil {
+			md[key] = value
+		}
+	}
 	result.Metadata = md
 
 	if flag.State == disabled {
-		for key, value := range flag.Metadata {
-			if value != nil {
-				md[key] = value
-			}
-		}
 		result.Reason = model.DisabledReason
 		return result
 	}
 
 	prepared, err := e.prepared(view, flag)
 	if err != nil {
+		if e.closed.Load() {
+			// as EvaluatePrepared answers after Close
+			return withError(result, model.GeneralErrorCode)
+		}
 		e.log.Error(fmt.Sprintf("flag %s could not be prepared: %v", flag.Key, err))
 		return withError(result, model.ParseErrorCode)
 	}
@@ -230,8 +247,8 @@ func withError(result evaluator.Result, code string) evaluator.Result {
 }
 
 // prepared returns the prepared form of the flag: the memo's under the flag's fingerprint, or a new one.
-func (e *Evaluator) prepared(view store.View, flag model.Flag) (fe.PreparedFlag, error) {
-	fp := fingerprintOf(view, flag)
+func (e *Evaluator) prepared(view snapshot, flag model.Flag) (fe.PreparedFlag, error) {
+	fp := fingerprintOf(view.View, flag)
 	if p, ok := e.memo.get(fp); ok {
 		return p, nil
 	}
@@ -247,11 +264,13 @@ func (e *Evaluator) prepared(view store.View, flag model.Flag) (fe.PreparedFlag,
 	if !ok {
 		return fe.PreparedFlag{}, fmt.Errorf("flagd-evaluator returned no prepared flag for %q", flag.Key)
 	}
-	return e.memo.put(fp, p), nil
+	return e.memo.put(fp, p, view.gen), nil
 }
 
 // fingerprintOf returns the fingerprint flagd's configuration format stored for the flag, or, for a flag without a
-// flagd document, one computed here (the sweep drops those, and they are prepared again on their next use).
+// flagd document, one computed here. No document lists a computed fingerprint, so every sweep drops those entries and
+// such a flag is prepared again on its next use; flags reach the store through flagd's format, which always writes
+// documents, so only a store filled otherwise has them.
 func fingerprintOf(view store.View, flag model.Flag) string {
 	set := store.FlagSetID(flag, nil)
 	for _, d := range view.Documents(formatType, flag.Source) {

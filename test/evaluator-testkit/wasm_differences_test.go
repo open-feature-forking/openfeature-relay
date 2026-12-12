@@ -1,6 +1,7 @@
 package evaluatortestkit_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -154,5 +155,6 @@ func TestWASMEvaluatorDifferences(t *testing.T) {
 	}
 	want, err := os.ReadFile(differencesFile)
 	require.NoError(t, err)
+	want = bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n"))
 	require.Equal(t, string(want), got, "record the differences with -update-differences and update docs/relay/flagd-wasm.md")
 }

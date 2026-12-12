@@ -36,7 +36,9 @@ func deliverTo(f *flagdformat.Format, source, data string, incremental bool) err
 	return err
 }
 
-// samples are the flags of evaluator/flagd's contract samples, delivered through flagd's configuration format.
+// samples are the flags of evaluator/flagd's contract samples, delivered through flagd's configuration format, and
+// two flags whose targeting rule picks a variant other than the default without any context, so that the static
+// values the contract checks include values flagd-evaluator's rules chose.
 func samples() evaluatortest.Samples {
 	formatOf := formats()
 	flags := func(round int) string {
@@ -44,6 +46,10 @@ func samples() evaluatortest.Samples {
 		  "static-bool": {"state": "ENABLED", "defaultVariant": "on", "variants": {"on": true, "off": false}},
 		  "static-int": {"state": "ENABLED", "defaultVariant": "v", "variants": {"v": 10}},
 		  "static-string": {"state": "ENABLED", "defaultVariant": "v", "variants": {"v": "s"}},
+		  "rule-string": {"state": "ENABLED", "defaultVariant": "a", "variants": {"a": "alpha", "b": "beta"},
+		    "targeting": {"if": [{"==": [{"var": "absent"}, null]}, "b", "a"]}},
+		  "rule-bool": {"state": "ENABLED", "defaultVariant": "off", "variants": {"on": true, "off": false},
+		    "targeting": {"if": [{"!": [{"var": "absent"}]}, "on", "off"]}},
 		  "disabled": {"state": "DISABLED", "defaultVariant": "on", "variants": {"on": true, "off": false}},
 		  "absent": {"state": "ENABLED", "variants": {"on": true, "off": false}},
 		  "pair-a": {"state": "ENABLED", "defaultVariant": "v", "variants": {"v": %d}},
@@ -71,6 +77,8 @@ func samples() evaluatortest.Samples {
 			{Key: "static-bool", Hint: evaluator.TypeBool, Value: true},
 			{Key: "static-int", Hint: evaluator.TypeInt, Value: 10.0},
 			{Key: "static-string", Hint: evaluator.TypeString, Value: "s"},
+			{Key: "rule-string", Hint: evaluator.TypeString, Value: "beta"},
+			{Key: "rule-bool", Hint: evaluator.TypeBool, Value: true},
 		},
 		Disabled:      "disabled",
 		AbsentDefault: "absent",

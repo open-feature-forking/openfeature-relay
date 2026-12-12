@@ -3,6 +3,7 @@ package flagdwasm
 import (
 	"context"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -42,12 +43,17 @@ func newRig(t *testing.T, sources ...string) *rig {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, r.ev.Close()) })
+	// the watch's first result is swept once
+	require.Eventually(t, func() bool { return r.ev.memo.generation() > 0 }, 5*time.Second, time.Millisecond)
 	return r
 }
 
+// deliver applies the configuration and waits for the sweep that follows the change of the flags.
 func (r *rig) deliver(t *testing.T, source, data string, incremental bool) {
 	t.Helper()
+	gen := r.ev.memo.generation()
 	require.NoError(t, deliverTo(r.format, source, data, incremental))
+	require.Eventually(t, func() bool { return r.ev.memo.generation() > gen }, 5*time.Second, time.Millisecond)
 }
 
 func (r *rig) forgottenKeys() []string {
@@ -202,13 +208,78 @@ func TestEvaluatesWhileTheFlagsChange(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 }
 
-func TestEvaluationsAfterCloseAreErrors(t *testing.T) {
+// After Close every evaluation is GENERAL, as flagd-evaluator answers a closed evaluator: for a flag prepared before
+// and for one never prepared.
+func TestEvaluationsAfterCloseAreGeneralErrors(t *testing.T) {
 	r := newRig(t, "a.json")
-	r.deliver(t, "a.json", `{"flags": {`+targeted("t", "v")+`}}`, false)
+	r.deliver(t, "a.json", `{"flags": {`+targeted("hit", "v")+`, `+targeted("miss", "v")+`}}`, false)
+	require.Equal(t, "v", r.eval(t, "hit", "", map[string]any{"user": "alice"}).Value)
 	require.NoError(t, r.ev.Close())
-	res := r.eval(t, "t", "", map[string]any{"user": "alice"})
-	require.Equal(t, model.ErrorReason, res.Reason)
-	require.NotEmpty(t, res.ErrorCode)
+	for _, key := range []string{"hit", "miss"} {
+		res := r.eval(t, key, "", map[string]any{"user": "alice"})
+		require.Equal(t, model.ErrorReason, res.Reason, key)
+		require.Equal(t, model.GeneralErrorCode, res.ErrorCode, key)
+	}
+}
+
+// An evaluation whose store view predates a sweep keeps no memo entry: its fingerprint may be one the sweep dropped,
+// and it would stay until the next change of the flags.
+func TestAStaleViewAddsNoEntryAfterTheSweep(t *testing.T) {
+	r := newRig(t, "a.json")
+	r.deliver(t, "a.json", `{"flags": {`+targeted("t", "v1")+`}}`, false)
+	view := snapshot{gen: r.ev.memo.generation()}
+	view.View = r.st.View()
+	stale, _, err := view.Get("t", nil)
+	require.NoError(t, err)
+
+	r.deliver(t, "a.json", `{"flags": {`+targeted("t", "v2")+`}}`, false)
+	r.ev.sweep()
+	_, err = r.ev.prepared(view, stale)
+	require.NoError(t, err)
+	require.Zero(t, r.ev.memo.len(), "the stale flag's prepared form is not kept")
+
+	require.Equal(t, "v2", r.eval(t, "t", "", map[string]any{"user": "alice"}).Value)
+	require.Equal(t, 1, r.ev.memo.len())
+}
+
+// Evaluations racing with changes leave only live entries once the flags stop changing and the last sweep ran.
+func TestRacingEvaluationsLeaveOnlyLiveEntries(t *testing.T) {
+	r := newRig(t, "a.json")
+	config := func(round int) string {
+		return fmt.Sprintf(`{"flags": {%s}}`, targeted("t", fmt.Sprintf("r%d", round)))
+	}
+	r.deliver(t, "a.json", config(0), false)
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for !stop.Load() {
+				_, _, _ = r.ev.Evaluate(context.Background(),
+					evaluator.Request{FlagKey: "t", Context: map[string]any{"user": "alice"}}, nil)
+			}
+		}()
+	}
+	for round := 1; round <= 50; round++ {
+		r.deliver(t, "a.json", config(round), false)
+		r.ev.sweep()
+	}
+	stop.Store(true)
+	wg.Wait()
+	r.ev.sweep()
+	require.LessOrEqual(t, r.ev.memo.len(), 1)
+	r.ev.memo.mu.RLock()
+	defer r.ev.memo.mu.RUnlock()
+	live := map[string]struct{}{}
+	for _, d := range r.st.View().Documents("flagd", "a.json") {
+		for _, fp := range d.Value.(map[string]string) {
+			live[fp] = struct{}{}
+		}
+	}
+	for fp := range r.ev.memo.byFP {
+		require.Contains(t, live, fp)
+	}
 }
 
 // Dropping an entry forgets its compiled form only when no kept entry is the same prepared flag.
@@ -224,12 +295,30 @@ func TestRetainKeepsACompiledFormAKeptEntryShares(t *testing.T) {
 	var forgotten []fe.PreparedFlag
 	m := newMemo(func(flags ...fe.PreparedFlag) { forgotten = append(forgotten, flags...) })
 	shared, other := prepare("v1"), prepare("v2")
-	m.put("fp-a", shared)
-	m.put("fp-b", shared)
-	m.put("fp-c", other)
+	m.put("fp-a", shared, 0)
+	m.put("fp-b", shared, 0)
+	m.put("fp-c", other, 0)
 
 	m.retain(map[string]struct{}{"fp-a": {}})
 	require.Equal(t, 1, m.len())
 	require.Len(t, forgotten, 1, "fp-b shares fp-a's compiled form; only fp-c's is forgotten")
 	require.True(t, forgotten[0].Same(other))
+}
+
+// UC-024 A2: a flag the evaluator cannot prepare resolves to PARSE_ERROR, and the other flags still resolve. flagd's
+// format hands over only flags flagd-evaluator's permissive mode accepts, so the store record here is written directly:
+// a variant JSON cannot encode.
+func TestAFlagThatCannotBePreparedIsAParseError(t *testing.T) {
+	r := newRig(t, "a.json", "b.json")
+	r.deliver(t, "a.json", `{"flags": {`+targeted("t", "v")+`}}`, false)
+	require.NoError(t, r.st.Apply(store.ApplyRequest{
+		Format: "flagd", Source: "b.json",
+		Flags: []model.Flag{{Key: "nan", State: "ENABLED", DefaultVariant: "x", Source: "b.json",
+			Variants:  map[string]any{"x": math.NaN()},
+			Targeting: []byte(`{"if": [true, "x", "x"]}`)}},
+	}))
+	res := r.eval(t, "nan", "", nil)
+	require.Equal(t, model.ErrorReason, res.Reason)
+	require.Equal(t, model.ParseErrorCode, res.ErrorCode)
+	require.Equal(t, "v", r.eval(t, "t", "", map[string]any{"user": "alice"}).Value)
 }
