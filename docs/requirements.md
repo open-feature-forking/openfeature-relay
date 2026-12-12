@@ -68,6 +68,7 @@ Derived from [vision.md](vision.md). Terms follow [glossary.md](glossary.md).
 | FR-061 | Send Selector as Header          | As an Operator, I want a `grpc` source to opt into sending its selector as the `flagd-selector` header so that an upstream that prefers the header sees the selector. | Medium | Verified |
 | FR-062 | Resolve Headers From Secrets     | As an Operator, I want a `grpc` source to resolve `headersFrom` like every other source so that its credentials come from the environment or a file. | Medium | Verified |
 | FR-063 | Select Deprecated Flag Evaluation Services | As a Distribution Builder, I want the deprecated `schema.v1` and `flagd.evaluation.v1` flag evaluation services as their own component that the flag evaluation endpoint serves on its port, so that a distribution serves them only when its manifest lists it. | Medium | Verified |
+| FR-064 | Evaluate flagd Flags With WebAssembly | As a Distribution Builder, I want an experimental evaluator for flagd's configuration format that evaluates each flag with flagd-evaluator, flagd's evaluation core compiled to WebAssembly, in place of the JsonLogic evaluator, while flagd's configuration format, the store, selectors and flag sync stay unchanged, so that I can serve flagd flags through the flag evaluation and OFREP service endpoints with flagd-evaluator and compare its answers with the JsonLogic evaluator's. | Low | Implemented |
 
 ## Non-Functional Requirements
 

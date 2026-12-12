@@ -40,6 +40,9 @@ A test case is `Draft` while it is written, and `Implemented` once every step of
     flagd-full and flagd-testbed list it and stay drop-in replacements.
     The standard distributions without it, the slim `:main` images included, serve only `flagd.evaluation.v2` and OFREP: the paths of the deprecated services answer HTTP 404, which gRPC and ConnectRPC clients report as `Unimplemented`.
     A client of the deprecated flagd-web provider needs flagd-full, a custom manifest that lists the component, or OFREP.
+- **An experimental WASM evaluator**: `evaluator/flagd-wasm` evaluates flagd flags with flagd-evaluator, flagd's evaluation core compiled to WebAssembly, in place of the JsonLogic evaluator; flagd's configuration format, the store, selectors and flag sync stay as they are ([UC-024](../use_cases/UC-024-evaluate-flagd-flags-with-webassembly.md), [FR-064](../requirements.md), [the WASM evaluator](flagd-wasm.md)).
+    The experimental manifests `flagd-minimal-wasm` and `flagd-testbed-wasm` differ from flagd-minimal and flagd-testbed only in the evaluator; no standard distribution lists it and nothing is released for them.
+    Where its answers differ from the JsonLogic evaluator's is listed on [its page](flagd-wasm.md).
 
 ## How a change is verified
 
