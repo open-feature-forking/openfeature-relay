@@ -17,7 +17,12 @@ With default start-up configurations, these probes are exposed on the management
 
 ### gRPC
 
-Flagd exposes a [standard gRPC liveness check](https://github.com/grpc/grpc/blob/master/doc/health-checking.md) on the management port (default: 8014).
+Flagd exposes the [standard gRPC health check](https://github.com/grpc/grpc/blob/master/doc/health-checking.md) on the management port (default: 8014).
+Only the empty service name `""` is known; any other name answers `NOT_FOUND` on `Check` and `SERVICE_UNKNOWN` on `Watch`.
+The status of `""` is the readiness of `/readyz`: `NOT_SERVING` until every source has delivered and while flagd shuts down, `SERVING` in between.
+`Watch` sends the status again when it changes.
+A Kubernetes `grpc` readiness probe therefore agrees with the `httpGet` probe on `/readyz`; use `/healthz` for liveness.
+Released flagd answers `SERVING` in every phase, because its health server is never updated.
 
 ### Definition of Liveness
 

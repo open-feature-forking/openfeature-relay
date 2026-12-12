@@ -8,6 +8,7 @@
 package managementport
 
 import (
+	"context"
 	"fmt"
 	"github.com/open-feature-forking/openfeature-relay/runtime/internal/officialset"
 	"io"
@@ -27,6 +28,9 @@ import (
 	"github.com/open-feature-forking/openfeature-relay/runtime/internal/porttest"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/health/grpc_health_v1"
 )
 
 const flags = `{"flags":{"f1":{"state":"ENABLED","defaultVariant":"on","variants":{"on":true,"off":false}}}}`
@@ -45,6 +49,19 @@ func get(t *testing.T, url string) (*http.Response, string) {
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	return resp, string(body)
+}
+
+// grpcHealth asks the gRPC health service of the management port for the status of the whole server.
+func grpcHealth(t *testing.T, port uint16) grpc_health_v1.HealthCheckResponse_ServingStatus {
+	t.Helper()
+	conn, err := grpc.NewClient(fmt.Sprintf("127.0.0.1:%d", port), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resp, err := grpc_health_v1.NewHealthClient(conn).Check(ctx, &grpc_health_v1.HealthCheckRequest{})
+	require.NoError(t, err)
+	return resp.GetStatus()
 }
 
 // TestManagementPort builds one runtime through FromConfig with a file source and an HTTP source whose
@@ -112,6 +129,7 @@ func TestManagementPort(t *testing.T) {
 
 	resp, _ := get(t, management+"/readyz")
 	require.Equal(t, http.StatusPreconditionFailed, resp.StatusCode, "not ready while a source has not delivered")
+	require.Equal(t, grpc_health_v1.HealthCheckResponse_NOT_SERVING, grpcHealth(t, managementPort), "gRPC health follows /readyz")
 
 	close(release)
 	require.Eventually(t, func() bool {
@@ -122,6 +140,8 @@ func TestManagementPort(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode == http.StatusOK
 	}, 20*time.Second, 50*time.Millisecond, "ready once every source has delivered")
+
+	require.Equal(t, grpc_health_v1.HealthCheckResponse_SERVING, grpcHealth(t, managementPort), "gRPC health follows /readyz")
 
 	resp, _ = get(t, management+"/healthz")
 	require.Equal(t, http.StatusOK, resp.StatusCode)
