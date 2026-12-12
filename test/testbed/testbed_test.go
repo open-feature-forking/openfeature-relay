@@ -61,6 +61,8 @@ type bed struct {
 	ip    string         // the container's address; empty where the engine gives containers none (rootless podman with pasta)
 	ports map[int]string // the host address each published port is reachable on
 	flags string         // the host directory mounted as /flags
+	// spec, when set, validates every exchange of call against the provider TCK's description of the control API.
+	spec *conformance
 }
 
 // engine is the container engine binary: CONTAINER_ENGINE, docker by default.
@@ -135,6 +137,7 @@ func startBed(t *testing.T) *bed {
 		t.Skip("the testbed contract needs a testbed image; make testbed-contract IMAGE=<image> sets TESTBED_IMAGE")
 	}
 	b := runTestbed(t, image, t.TempDir())
+	b.spec = newConformance(t)
 	b.waitReady(60 * time.Second)
 	// the launchpad serves its control port only after flagd is ready
 	require.Eventually(t, func() bool { return !b.refused(portControl) }, 30*time.Second, 100*time.Millisecond, "the control port opens")
@@ -154,18 +157,35 @@ type reply struct {
 	body  string
 }
 
-// call sends one request to the control port. The launchpad answers any HTTP method.
-func (b *bed) call(method, path string) reply {
-	b.t.Helper()
+// do sends one request to the control port and returns the answer, without validating it. It may run on any goroutine.
+func (b *bed) do(method, path string) (reply, error) {
 	client := &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 	req, err := http.NewRequest(method, "http://"+b.addr(portControl)+path, nil)
-	require.NoError(b.t, err)
+	if err != nil {
+		return reply{}, err
+	}
 	resp, err := client.Do(req)
-	require.NoError(b.t, err, "%s %s", method, path)
+	if err != nil {
+		return reply{}, fmt.Errorf("%s %s: %w", method, path, err)
+	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return reply{}, err
+	}
+	return reply{code: resp.StatusCode, ctype: resp.Header.Get("Content-Type"), body: string(body)}, nil
+}
+
+// call sends one request to the control port. The launchpad answers any HTTP method. Every exchange is checked
+// against the provider TCK's description: a request it describes must get an answer it describes.
+func (b *bed) call(method, path string) reply {
+	b.t.Helper()
+	r, err := b.do(method, path)
 	require.NoError(b.t, err)
-	return reply{code: resp.StatusCode, ctype: resp.Header.Get("Content-Type"), body: string(body)}
+	if b.spec != nil {
+		b.spec.check(b.t, method, path, r)
+	}
+	return r
 }
 
 // requireOK sends the request to the control port and fails with the reply body when it is not a 200.

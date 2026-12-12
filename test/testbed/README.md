@@ -34,3 +34,22 @@ The goldens in `testdata/` are the bytes of `/flags/allFlags.json` at start and 
 `TESTBED_UPDATE_GOLDEN=1` rewrites them from the image under test; review the diff before committing.
 
 The test runs the image with the engine in `CONTAINER_ENGINE` (`docker` by default, `podman` works too) on the same host (Linux, or WSL). It dials the container's address. Where the host cannot reach one (rootless podman with pasta) it dials the ports published on 127.0.0.1 and reads the listening sockets from `/proc/net/tcp` inside the container; it logs which path it uses, and `TESTBED_REQUIRE_DIRECT=1` (set in CI) turns the fallback into a failure. The `/flags` mount has `:z` for SELinux.
+
+## The control API description
+
+The contract of the control port is the OpenFeature provider TCK's description of it, `specification/assets/provider-tck/openapi/control-api.yaml` of open-feature/spec (version 0.0.1). This repository does not carry a copy: `go.mod` pins the Go module that embeds it, `github.com/open-feature/spec/specification/assets/provider-tck`, at v0.1.0, and the test reads the file from there.
+(The `spec` submodule is at v0.9.0, which has no provider-tck assets, and moving it would move the specification that the other suites read.)
+A new release of the description arrives as a bump of that module.
+
+- `openapi_test.go`: the description is valid; every request and response of the control port is validated against it (`bed.call` does it for the whole contract, for both kinds); the control API runs on a fake target with no container (`TestRelayControlAPIConformsOnAFakeTarget`);
+  a completeness check reads the routes and statuses of the sources of the relay testbed and of the launchpad (the `test-harness` submodule) and compares them with the description (`TestDescriptionIsCompleteForTheServers`).
+- `openapi_image_test.go` (`TestTestbedDescription`): the optional operations, unknown paths and methods, the promises of the description (served when the answer comes, the baseline of `/start`, state across a restart), `/reset`, the health endpoints of flagd, the TLS certificate, the configurations of the image against the launchpad's `configs` directory, concurrent calls and a failing `/change`.
+
+An answer the description lacks is listed in `undescribed` in `openapi_test.go`, with the reason; the test fails on an unlisted one and on a listed one that no source gives any more. Where the launchpad does not keep a promise of the description, the test logs `DISAGREEMENT (launchpad)` and the relay testbed must keep it.
+
+With podman, point `DOCKER_HOST` at its socket and run the test where the container addresses are routable:
+
+```bash
+export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
+cd test/testbed && podman unshare --rootless-netns env TESTBED_IMAGE=<image> TESTBED_KIND=<kind> go test -count=1 -v ./...
+```

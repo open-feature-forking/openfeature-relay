@@ -5,7 +5,7 @@
 **ID:** TC-002  
 **Goal:** An Extension Author develops a sync provider, a service endpoint, a middleware and a telemetry provider in their own component modules, proves each against its contract, publishes them, and a Distribution Builder compiles them into a distribution like official components.  
 **Priority:** High  
-**Status:** Draft
+**Status:** Implemented
 
 ## Roles
 

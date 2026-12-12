@@ -5,7 +5,7 @@
 **ID:** TC-001  
 **Goal:** A Distribution Builder turns a manifest into a stamped custom distribution, confirms its components with `flagd components`, and packages it as a multi-platform image that runs as a non-root user.  
 **Priority:** Critical  
-**Status:** Draft
+**Status:** Implemented
 
 ## Roles
 

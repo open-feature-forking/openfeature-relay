@@ -28,9 +28,11 @@ disabled_tags=(@resolve)
 disabled="$(IFS=,; echo "${disabled_tags[*]-}")"
 
 run='TestRPC|TestInProcess'
+suites=(TestRPC TestInProcess)
 env_extra=()
 if [ "${mode}" = outages ]; then
   run='TestRPC'
+  suites=(TestRPC)
   env_extra=(TESTBED_RPC_OUTAGES=true)
 fi
 
@@ -50,4 +52,4 @@ for side in launchpad relay; do
     }
 done
 
-python3 .github/scripts/compare-pass-sets.py "${out}/launchpad.json" "${out}/relay.json"
+python3 .github/scripts/compare-pass-sets.py "${out}/launchpad.json" "${out}/relay.json" "${suites[@]}"

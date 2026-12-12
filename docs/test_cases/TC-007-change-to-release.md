@@ -5,7 +5,7 @@
 **ID:** TC-007  
 **Goal:** A Maintainer verifies a change against every standard distribution on its pull request and, once it is merged, releases the six standard distributions and the changed component modules.  
 **Priority:** Critical  
-**Status:** Draft
+**Status:** Implemented
 
 ## Roles
 

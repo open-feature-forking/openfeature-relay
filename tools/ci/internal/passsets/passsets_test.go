@@ -205,6 +205,7 @@ func TestParity(t *testing.T) {
 		{"lower case fields", `{"action":"pass","test":"a"}` + "\n", events([]string{"a"}, nil)},
 		{"no final newline", strings.TrimSuffix(events([]string{"a"}, nil), "\n"), events([]string{"a"}, nil)},
 		{"unicode names", events([]string{"TestÄ/ü", "Test/日本"}, nil), events([]string{"Test/日本"}, nil)},
+		{"guard stopped a suite", events([]string{"TestInProcess/a", "TestInProcess"}, []string{"TestRPC"}), events([]string{"TestInProcess/a", "TestInProcess"}, []string{"TestRPC"})},
 		{"percent in a name", events([]string{"a%0Ab"}, nil), events(nil, nil)},
 	}
 	for _, c := range cases {
@@ -274,5 +275,25 @@ func TestASkipIsNotAPass(t *testing.T) {
 	code, out := compare(t, events([]string{"TestRPC/a"}, nil), skip+events([]string{"TestRPC/b"}, nil))
 	if code != 1 || !strings.Contains(out, "passes on the launchpad and not on the relay testbed: TestRPC/a") {
 		t.Errorf("exit code = %d\n%s", code, out)
+	}
+}
+
+// The scenario guard of test/integration stops a suite on both images alike, which leaves the pass sets equal.
+func TestASuiteThatDidNotRunFails(t *testing.T) {
+	stopped := events([]string{"TestInProcess/a", "TestInProcess"}, []string{"TestRPC"})
+	_, problems := Compare(stopped, stopped)
+	want := "TestRPC passed no scenario on the launchpad run\nTestRPC passed no scenario on the relay testbed run"
+	if strings.Join(problems, "\n") != want {
+		t.Errorf("problems = %q", problems)
+	}
+	both := events([]string{"TestInProcess/a", "TestInProcess"}, nil)
+	_, problems = Compare(both, both, "TestRPC", "TestInProcess")
+	want = "the launchpad run did not run TestRPC\nthe relay testbed run did not run TestRPC"
+	if strings.Join(problems, "\n") != want {
+		t.Errorf("named suite: problems = %q", problems)
+	}
+	ran := events([]string{"TestRPC/a", "TestRPC", "TestInProcess/a", "TestInProcess"}, nil)
+	if _, problems = Compare(ran, ran, "TestRPC", "TestInProcess"); len(problems) != 0 {
+		t.Errorf("suites that ran: problems = %q", problems)
 	}
 }

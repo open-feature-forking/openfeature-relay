@@ -5,7 +5,7 @@
 **ID:** TC-005  
 **Goal:** An Operator replaces today's flagd with flagd-full under the unchanged start command and gets the same results, then inspects the standard distributions and moves the deployment to the smallest one that covers it.  
 **Priority:** Critical  
-**Status:** Draft
+**Status:** Implemented
 
 ## Roles
 
