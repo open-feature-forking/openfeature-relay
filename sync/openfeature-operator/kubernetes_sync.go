@@ -72,9 +72,21 @@ func (k *Sync) ReSync(ctx context.Context, dataSync chan<- sync.DataSync) error 
 	if err != nil {
 		return fmt.Errorf("unable to fetch flag configuration: %w", err)
 	}
-	dataSync <- sync.DataSync{FlagData: fetch, Source: k.URI}
+	if !deliver(ctx, dataSync, sync.DataSync{FlagData: fetch, Source: k.URI}) {
+		return ctx.Err()
+	}
 	sync.RecordFlagConfigReceived(ctx, k.SyncMetricsRecorder, sync.SourceKubernetes, k.URI, "")
 	return nil
+}
+
+// deliver hands d to the runtime, or gives up when ctx ends: the runtime stops reading once it shuts down.
+func deliver(ctx context.Context, dataSync chan<- sync.DataSync, d sync.DataSync) bool {
+	select {
+	case dataSync <- d:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func (k *Sync) Init(_ context.Context) error {
@@ -117,7 +129,9 @@ func (k *Sync) Sync(ctx context.Context, dataSync chan<- sync.DataSync) error {
 		return nil
 	}
 
-	dataSync <- sync.DataSync{FlagData: fetch, Source: k.URI}
+	if !deliver(ctx, dataSync, sync.DataSync{FlagData: fetch, Source: k.URI}) {
+		return nil
+	}
 	sync.RecordFlagConfigReceived(ctx, k.SyncMetricsRecorder, sync.SourceKubernetes, k.URI, "")
 
 	k.logger.Debug(fmt.Sprintf("watching %s for changes", k.URI))
@@ -161,7 +175,9 @@ func (k *Sync) watcher(ctx context.Context, notifies chan INotify, dataSync chan
 					continue
 				}
 
-				dataSync <- sync.DataSync{FlagData: msg, Source: k.URI}
+				if !deliver(ctx, dataSync, sync.DataSync{FlagData: msg, Source: k.URI}) {
+					return
+				}
 				sync.RecordFlagConfigReceived(ctx, k.SyncMetricsRecorder, sync.SourceKubernetes, k.URI, "")
 			case DefaultEventTypeModify:
 				k.logger.Debug("Configuration modified")
@@ -171,7 +187,9 @@ func (k *Sync) watcher(ctx context.Context, notifies chan INotify, dataSync chan
 					continue
 				}
 
-				dataSync <- sync.DataSync{FlagData: msg, Source: k.URI}
+				if !deliver(ctx, dataSync, sync.DataSync{FlagData: msg, Source: k.URI}) {
+					return
+				}
 				sync.RecordFlagConfigReceived(ctx, k.SyncMetricsRecorder, sync.SourceKubernetes, k.URI, "")
 			case DefaultEventTypeDelete:
 				k.logger.Debug("configuration deleted")

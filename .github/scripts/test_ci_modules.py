@@ -81,7 +81,8 @@ class TestTableCoversModules(unittest.TestCase):
     FLAGD = ["flagd", "runtime", "service/transport", "service/flag-evaluation", "service/flag-evaluation-legacy", "service/ofrep",
              "service/flag-sync",
              "service/event-collector"]
-    CONTRIB = ["contrib/flagsmith/engine", "contrib/flagsmith/middleware", "contrib/flagsmith/sync", "testbed/control",
+    CONTRIB = ["contrib/flagsmith/engine", "contrib/flagsmith/middleware", "contrib/flagsmith/sync", "evaluator/flagd-wasm",
+               "testbed/control",
                "testbed/source", "testbed/cmd"]
 
     def test_every_module_has_an_entry(self):
