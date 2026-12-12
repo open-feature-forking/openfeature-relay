@@ -486,6 +486,9 @@ func TestConformanceFlagsAnAnswerTheDescriptionLacks(t *testing.T) {
 		{"GET on /reset is not", http.MethodGet, "/reset", reply{200, "application/json", `{}`}, false},
 		{"a method of its own answered 405", http.MethodPut, "/stop", reply{405, "text/plain; charset=utf-8", "Method Not Allowed\n"}, true},
 		{"an unknown configuration answered 400", http.MethodPost, "/start?config=nope", reply{400, "application/json", `{"status":"error","message":"x"}`}, true},
+		{"HEAD on /healthz is the listed exception", http.MethodHead, "/healthz", reply{200, "application/json", ""}, true},
+		{"HEAD on /healthz answered 405", http.MethodHead, "/healthz", reply{405, "text/plain; charset=utf-8", ""}, false},
+		{"HEAD on /healthz answered with a body", http.MethodHead, "/healthz", reply{200, "application/json", `{"status":"ok"}`}, false},
 		{"an invalid request answered 200", http.MethodPost, "/restart?seconds=x", reply{200, "application/json", `{}`}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
