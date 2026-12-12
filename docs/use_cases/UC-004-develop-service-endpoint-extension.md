@@ -174,7 +174,7 @@ A service endpoint records traces and metrics only through the injected telemetr
 
 The service endpoint stops accepting clients when the distribution shuts down, ends its open client connections and returns without an error. An error that prevents it from serving, such as a port already in use, stops the whole distribution.
 
-The endpoint returns within its budget of 5 s even when a client has stopped reading: what it still sends on shutdown, such as `provider_shutdown` on an event stream, waits for that client no longer than the budget and does not hold back the other clients (`TestServeReturnsWithinItsBudgetWhileAnEventStreamClientStopsReading`). The runtime waits for its endpoints, sync providers and management port the same 5 s once it stops; a member that has not returned by then is logged by name and left behind, and the event bus and the shutdown hooks still run (`TestStartReturnsWhenAnEndpointDoesNotStop`).
+The endpoint returns within its budget of 5 s even when a client has stopped reading: what it still sends on shutdown, such as `provider_shutdown` on an event stream, waits for that client no longer than the budget and does not hold back the other clients (`TestServeReturnsWithinItsBudgetWhileAnEventStreamClientStopsReading`). The runtime waits for its endpoints, sync providers and management port that budget plus 1 s once it stops, so that a member that uses its whole budget reports its own error (`TestStartReportsTheEndpointsOwnErrorAtItsBudget`); a member that has not returned by then is logged by name and left behind, and the event bus and the shutdown hooks still run (`TestStartReturnsWhenAnEndpointDoesNotStop`).
 
 ### BR-011: Same Selection as Official Components
 

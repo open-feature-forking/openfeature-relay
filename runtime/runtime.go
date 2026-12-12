@@ -192,9 +192,13 @@ func (r *Runtime) start(ctx context.Context) error {
 	return nil
 }
 
+// memberBudget is how long a service endpoint has to return from Serve once the runtime stops (the service endpoint
+// contract's budget); the management port uses the same.
+const memberBudget = 5 * time.Second
+
 // stopBudget is how long the runtime waits, once it stops, for its sync providers, endpoints and management port to
-// return: the budget a service endpoint has to return from Serve.
-const stopBudget = 5 * time.Second
+// return. The margin over memberBudget lets a member that uses its whole budget report its own error.
+const stopBudget = memberBudget + time.Second
 
 // stop waits for the members of g, at most stopBudget once gCtx has ended, then closes the event bus and runs the
 // shutdown hooks. A member that did not return is logged by name and left behind.

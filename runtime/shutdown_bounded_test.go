@@ -113,7 +113,7 @@ func TestStartReturnsWhenAnEndpointDoesNotStop(t *testing.T) {
 
 	select {
 	case err := <-done:
-		require.ErrorContains(t, err, `not stopped within 5s: service endpoint "stuck"`)
+		require.ErrorContains(t, err, `not stopped within 6s: service endpoint "stuck"`)
 	case <-time.After(stopBudget + hookBudget):
 		t.Fatal("start did not return")
 	}
@@ -122,6 +122,44 @@ func TestStartReturnsWhenAnEndpointDoesNotStop(t *testing.T) {
 	default:
 		t.Fatal("the shutdown hooks did not run")
 	}
-	require.Equal(t, 1, logs.FilterMessage(`shutdown: not stopped within 5s: service endpoint "stuck"`).Len(),
+	require.Equal(t, 1, logs.FilterMessage(`shutdown: not stopped within 6s: service endpoint "stuck"`).Len(),
 		"the endpoint that did not stop is logged by name: %v", logs.All())
+}
+
+// budgetEndpoint returns its own error once the end of its context is a memberBudget old, as an endpoint whose graceful
+// shutdown runs out does.
+type budgetEndpoint struct{}
+
+var errOwnBudget = errors.New("error shutting down server: context deadline exceeded")
+
+func (budgetEndpoint) Serve(ctx context.Context) error {
+	<-ctx.Done()
+	<-time.After(memberBudget)
+	return errOwnBudget
+}
+
+// An endpoint that uses its whole budget reports its own error, not the runtime's bound (#373 review).
+func TestStartReportsTheEndpointsOwnErrorAtItsBudget(t *testing.T) {
+	core, logs := observer.New(zap.ErrorLevel)
+	rt := &Runtime{
+		Logger:        logger.NewLogger(zap.New(core), false),
+		Syncs:         []coresync.ISync{idleSync{}},
+		DefaultFormat: nopFormat{},
+		Bus:           events.NewBus(),
+		Endpoints:     []NamedEndpoint{{Type: "slow", Endpoint: budgetEndpoint{}}},
+		Listen:        func(string, string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- rt.start(ctx) }()
+	cancel()
+
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, errOwnBudget)
+		require.NotContains(t, err.Error(), "not stopped within")
+	case <-time.After(stopBudget + hookBudget):
+		t.Fatal("start did not return")
+	}
+	require.Zero(t, logs.FilterMessageSnippet("not stopped within").Len(), "no member is reported as stuck")
 }
