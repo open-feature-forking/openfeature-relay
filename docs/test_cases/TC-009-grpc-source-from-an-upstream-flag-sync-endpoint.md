@@ -45,4 +45,8 @@ The `sync/flagd-grpc`, `sync/builder`, `core`, `runtime` and `runtime/cmd` tests
 
 ## Gaps
 
-UC-023 A3 ("the source keeps its last accepted flags" during an upstream outage) is not asserted: `TestGRPCSourceReconnects` resolves only before the restart and after the source is ready again, not while the gate is closed. Apart from that, every step is covered on every pull request at the level of the sync provider and the runtime. The end-to-end run of flagd-full against the relay testbed is gated (`FULL_CI` or a manual run), and the keepalive pings themselves are left to the gRPC library; the tests check the parameters reach the dial.
+UC-023 A3 ("the source keeps its last accepted flags" during an upstream outage) is not asserted.
+`TestGRPCSourceReconnects` resolves only before the restart and after the source is ready again, not while the gate is closed.
+Apart from that, every step is covered on every pull request at the level of the sync provider and the runtime.
+The end-to-end run of flagd-full against the relay testbed is gated (`FULL_CI` or a manual run).
+The keepalive pings themselves are left to the gRPC library; the tests check the parameters reach the dial.
