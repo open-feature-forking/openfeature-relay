@@ -95,6 +95,8 @@ type Runtime struct {
 	acceptChanged chan struct{}
 
 	mu msync.Mutex
+	// sharedMu serializes the deliveries that reach the default format or the evaluator, which several sources share.
+	sharedMu msync.Mutex
 }
 
 func (r *Runtime) Start() error {
@@ -132,18 +134,7 @@ func (r *Runtime) start(ctx context.Context) error {
 	}()
 	// Initialize DataSync channel watcher
 	running.Go(g, "flag configuration deliveries", func() error {
-		for {
-			select {
-			case data := <-dataSync:
-				if data.Source == barrierSource {
-					r.passBarrier()
-					continue
-				}
-				r.updateAndEmit(data)
-			case <-gCtx.Done():
-				return nil
-			}
-		}
+		return r.deliver(gCtx, g, running, dataSync)
 	})
 	// Init sync providers
 	for _, s := range r.Syncs {
@@ -292,31 +283,43 @@ func (r *Runtime) isReady() bool {
 
 // updateAndEmit helps to update state, notify changes and trigger sync updates
 func (r *Runtime) updateAndEmit(payload sync.DataSync) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	_, span := telemetry.OrNoop(r.Telemetry).Tracer("jsonEvaluator").Start(
 		context.Background(),
 		"flagSync",
 		telemetry.WithAttributes(telemetry.String("feature_flag.source", secret.SourceName(payload.Source))))
 	var err error
+	var result configformat.Result
+	var accepting configformat.ConfigurationFormat
 	if format, ok := r.Formats[payload.Source]; ok {
-		err = r.accept(format, payload)
+		// the source's own format: its deliveries are in order, and no other source reaches it
+		accepting = format
+		result, err = r.callFormat(format, payload)
 	} else if r.DefaultFormat != nil {
-		err = r.accept(r.DefaultFormat, payload)
+		accepting = r.DefaultFormat
+		r.sharedMu.Lock()
+		result, err = r.callFormat(r.DefaultFormat, payload)
+		r.sharedMu.Unlock()
 		// flagd's log text stays what the evaluator wrote; the span and the debug line name the source
 		var rejection configformat.Rejection
 		if errors.As(err, &rejection) {
 			err = errors.New(rejection.Reason)
 		}
 	} else {
+		r.sharedMu.Lock()
 		err = r.Evaluator.SetState(payload)
+		r.sharedMu.Unlock()
 	}
 	if err != nil {
 		span.SetError("flagSync error")
 		span.RecordError(err)
 	}
 	span.End()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err == nil && accepting != nil {
+		r.reportAccepted(accepting, payload, result)
+	}
 	r.noteDelivery(payload, err)
 	if err != nil {
 		r.Logger.Error(fmt.Sprintf("error setting state: %v", err))
@@ -343,15 +346,16 @@ func (r *Runtime) updateAndEmit(payload sync.DataSync) {
 	}
 }
 
-// accept hands a payload to the configuration format of its source. A rejection names source and entry.
-func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.DataSync) error {
-	result, err := format.Accept(context.Background(), configformat.Input{
+// callFormat hands a payload to the configuration format of its source. A rejection names source and entry.
+func (r *Runtime) callFormat(format configformat.ConfigurationFormat, payload sync.DataSync) (configformat.Result, error) {
+	return format.Accept(context.Background(), configformat.Input{
 		Source: payload.Source, Data: payload.FlagData, Selector: payload.Selector,
 		IncrementalUpdate: payload.IncrementalUpdates,
 	})
-	if err != nil {
-		return err
-	}
+}
+
+// reportAccepted logs and publishes what a format accepted. The lock is held.
+func (r *Runtime) reportAccepted(format configformat.ConfigurationFormat, payload sync.DataSync, result configformat.Result) {
 	for _, d := range result.Documents {
 		r.Logger.Debug(fmt.Sprintf(
 			"source %q, format %q, flag set %q, version %s: %d flags, %d added, %d updated, %d removed",
@@ -361,7 +365,6 @@ func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.D
 	for _, dropped := range result.Dropped {
 		r.Logger.Warn(fmt.Sprintf("dropped: %v", dropped))
 	}
-	return nil
 }
 
 // anyStale reports whether a source with a staleAfter setting has not been in contact within it. A source that has
