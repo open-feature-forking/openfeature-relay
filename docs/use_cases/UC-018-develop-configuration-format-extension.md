@@ -9,7 +9,7 @@
 **Trigger:** Extension Author needs flagd to accept flag configurations in a format flagd's own configuration format does not support  
 **Status:** Tested  
 
-**Requirements:** [FR-019, FR-015, FR-018, FR-029, FR-044, FR-048, FR-049, FR-003, FR-008](../requirements.md)
+**Requirements:** [FR-019, FR-015, FR-018, FR-029, FR-044, FR-048, FR-049, FR-003, FR-008, NFR-019](../requirements.md)
 
 ## Preconditions
 
@@ -147,6 +147,14 @@ A source that names a configuration format the distribution does not contain is 
 ### BR-012: References Resolve in Dependency Order
 
 A `{"$ref":"<name>"}` object anywhere outside `$evaluators` is replaced by the evaluator of that name, and an evaluator may itself refer to other evaluators; the result does not depend on the order in which the evaluators are read, so the same document always yields the same flags and the same document version. A reference stays in place, as in today's flagd, when it names no evaluator, and when its evaluator is part of a cycle of references; the flags that use it fail at evaluation as they do today, flags that do not use it are unaffected, and System logs one warning for each missing evaluator and for each cycle, naming it. Only references that expand the document beyond 64 MiB, measured as marshalled, are rejected, as a broken `$evaluators` with a reason that names the limit. Today's flagd resolves nested references only when its map order allows it, and does not resolve an evaluator whose name JSON escapes (such as `<`); the relay resolves both, which are differences accepted in issue #78.
+
+### BR-013: A Panic of Accept Ends the Process
+
+A panic in a configuration format's `Accept` is not contained (NFR-019): the format may have committed to the store before it panicked, or hold a lock of its own that every later delivery waits for, and the runtime cannot tell. The runtime logs one line that names the format and the source (without userinfo and query), the type and redacted message of the panic and the stack, and exits with code 2, without the shutdown hooks and the drain of the endpoints. Whatever supervises flagd starts it again.
+
+### BR-014: Calls of Accept Are Serialized per Source
+
+The runtime serializes the calls of Accept for one source, and calls for different sources may run concurrently; a factory that returns the same instance for several sources must make that instance safe for concurrent use.
 
 ## Accepted Test Gaps
 

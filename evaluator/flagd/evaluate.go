@@ -229,7 +229,7 @@ func (je *Resolver) evaluateFlag(ctx context.Context, flag model.Flag, metadata 
 	if targeting != nil && string(targeting) != "{}" {
 		targetingBytes, err := targeting.MarshalJSON()
 		if err != nil {
-			je.Logger.Error(fmt.Sprintf("Error parsing rules for flag: %s, %s", flagKey, err))
+			je.Logger.Debug(fmt.Sprintf("Error parsing rules for flag: %s, %s", flagKey, err))
 			return "", flag.Variants, model.ErrorReason, metadata, errors.New(model.ParseErrorCode)
 		}
 
