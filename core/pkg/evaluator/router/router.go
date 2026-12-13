@@ -192,6 +192,7 @@ func fillNotFound(req evaluator.Request, results []evaluator.Result, meta model.
 		for _, key := range req.FlagKeys {
 			if _, ok := has[key]; !ok {
 				results = append(results, notFound(key, meta))
+				has[key] = struct{}{}
 			}
 		}
 	}
