@@ -20,24 +20,27 @@ import (
 // A keep-alive connection between two requests outlives the server's ReadTimeout (#370, item 1): clients idle
 // between evaluations must not be sent away every 5 s.
 func TestIdleKeepAliveConnectionOutlivesReadTimeout(t *testing.T) {
-	const port = 18283
 	eval := mock.NewMockIEvaluator(gomock.NewController(t))
 	eval.EXPECT().ResolveAllValues(gomock.Any(), gomock.Any(), gomock.Any()).
 		Return([]evaluator.AnyValue{}, model.Metadata{}, nil).AnyTimes()
 
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
 	svc, err := NewOfrepService(eval, nil, []string{"*"}, SvcConfiguration{
-		Logger: logger.NewLogger(nil, false), Port: port, ServiceName: testServiceName,
+		Logger: logger.NewLogger(nil, false), ServiceName: testServiceName,
+		Listen: func(string, string) (net.Listener, error) { return lis, nil },
 	}, nil, nil)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = svc.Start(ctx) }()
+	started := make(chan error, 1)
+	go func() { started <- svc.Start(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, <-started)
+	})
 
-	var conn net.Conn
-	require.Eventually(t, func() bool {
-		conn, err = net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		return err == nil
-	}, 5*time.Second, 50*time.Millisecond)
+	conn, err := net.Dial("tcp", lis.Addr().String())
+	require.NoError(t, err)
 	defer conn.Close()
 	reader := bufio.NewReader(conn)
 

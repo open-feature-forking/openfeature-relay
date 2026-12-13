@@ -152,10 +152,10 @@ func NewConnectService(
 	return cs
 }
 
-// Serve serves services with provided configuration options
 // idleTimeout only bounds connections holding no streams, so it can be generous.
 const idleTimeout = 5 * time.Minute
 
+// Serve serves services with provided configuration options
 func (s *ConnectService) Serve(ctx context.Context, svcConf service.Configuration) error {
 	g, gCtx := errgroup.WithContext(ctx)
 	s.readinessEnabled = true
