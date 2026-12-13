@@ -52,6 +52,9 @@ type SvcConfiguration struct {
 	Listen service.ListenFunc
 }
 
+// idleTimeout only bounds connections holding no request, so it can be generous.
+const idleTimeout = 5 * time.Minute
+
 type Service struct {
 	logger *logger.Logger
 	port   uint16
@@ -129,7 +132,9 @@ func NewOfrepService(
 		Handler:           h,
 		ReadHeaderTimeout: 3 * time.Second,
 		// slowloris/slow-client DoS protection; safe for server streams
-		ReadTimeout:    5 * time.Second,
+		ReadTimeout: 5 * time.Second,
+		// Otherwise ReadTimeout also ends idle keep-alive connections (#370).
+		IdleTimeout:    idleTimeout,
 		MaxHeaderBytes: int(cfg.MaxRequestHeaderBytes),
 	}
 
