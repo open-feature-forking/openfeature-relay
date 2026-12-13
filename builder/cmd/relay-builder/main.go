@@ -55,7 +55,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	fs.BoolVar(&o.validateOnly, "validate-only", false, "check the manifest and stop")
 	fs.StringVar(&o.distVersion, "dist-version", "", "stamp this `version` into the binary instead of the manifest's dist.version")
 	fs.StringVar(&o.commit, "commit", "", "stamp this source `revision` into the binary instead of the short revision of the manifest's directory")
-	fs.StringVar(&o.date, "date", "", "stamp this build `date` into the binary instead of the current time (RFC 3339, UTC)")
+	fs.StringVar(&o.date, "date", "", "stamp this build `date` into the binary instead of SOURCE_DATE_EPOCH or the commit time (RFC 3339, UTC)")
 	fs.StringVar(&o.output, "output", "", "write the source to this `directory` instead of the manifest's output_path")
 	fs.StringVar(&o.probeOutput, "probe-output", "", "write what the probe printed, the factories of the components with their schemes and needs, to this `file`")
 	fs.Usage = func() {

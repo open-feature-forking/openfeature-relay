@@ -26,6 +26,11 @@ ARG DATE
 # Cryptographic Module v1.0.0 (certificate #5247).
 ARG FIPS=off
 
+# Go build flags for every build of this image, empty by default: flagd's own build keeps the build directory in the
+# binary, as released. GOFLAGS="-trimpath -buildvcs=false" makes the binary reproducible: no build directory, and no
+# version control stamp, which a copy without .git would lack.
+ARG GOFLAGS=
+
 # Download dependencies as a separate step to take advantage of Docker's caching.
 RUN --mount=type=cache,target=/go/pkg/mod/ \
     --mount=type=bind,target=/src \

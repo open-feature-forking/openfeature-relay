@@ -10,6 +10,8 @@
 # narrows the targets to the listed <goos>/<goarch> pairs; it defaults to everything.
 #
 # Needs cyclonedx-gomod and the Go toolchain on PATH, and runs from the root of the repository.
+# GOFLAGS, read by the Go toolchain, adds build flags to every binary: GOFLAGS="-trimpath -buildvcs=false" makes the
+# binaries reproducible (no build directory in them, no version control stamp). Unset, they keep both, as released.
 set -euo pipefail
 
 item="${1:?item: flagd or flagd-proxy}"
