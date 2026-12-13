@@ -101,6 +101,8 @@ type Runtime struct {
 	exit func(int)
 
 	mu msync.Mutex
+	// sourceLocks holds a mutex per source, made on first use.
+	sourceLocks msync.Map
 	// sharedMu serializes the deliveries that reach the default format or the evaluator, which several sources share.
 	sharedMu msync.Mutex
 }
@@ -296,6 +298,12 @@ func (r *Runtime) isReady() bool {
 
 // updateAndEmit helps to update state, notify changes and trigger sync updates
 func (r *Runtime) updateAndEmit(payload sync.DataSync) {
+	// The deliveries of one source are handled one at a time, from the format call to the bookkeeping after it, as
+	// on one delivery loop, although two providers can deliver the same source. Different sources are independent.
+	lock := r.sourceLock(payload.Source)
+	lock.Lock()
+	defer lock.Unlock()
+
 	_, span := telemetry.OrNoop(r.Telemetry).Tracer("jsonEvaluator").Start(
 		context.Background(),
 		"flagSync",
@@ -304,7 +312,7 @@ func (r *Runtime) updateAndEmit(payload sync.DataSync) {
 	var result configformat.Result
 	var accepting configformat.ConfigurationFormat
 	if format, ok := r.Formats[payload.Source]; ok {
-		// the source's own format: its deliveries are in order, and no other source reaches it
+		// the source's own format: only the deliveries of this source reach it, one at a time
 		accepting = format
 		result, err = r.callFormat(format, payload)
 	} else if r.DefaultFormat != nil {
@@ -424,4 +432,10 @@ func (r *Runtime) anyStale() bool {
 		}
 	}
 	return false
+}
+
+// sourceLock returns the mutex that serializes the deliveries of source.
+func (r *Runtime) sourceLock(source string) *msync.Mutex {
+	lock, _ := r.sourceLocks.LoadOrStore(source, &msync.Mutex{})
+	return lock.(*msync.Mutex)
 }

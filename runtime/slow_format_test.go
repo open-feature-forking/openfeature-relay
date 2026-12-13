@@ -3,6 +3,8 @@ package runtime
 import (
 	"context"
 	"fmt"
+	gosync "sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -136,4 +138,90 @@ func TestDeliveriesOfASourceStayInOrder(t *testing.T) {
 	require.NoError(t, r.rt.WaitAccepted(context.Background(), "a", "v50"))
 	require.NoError(t, r.rt.WaitAccepted(context.Background(), "b", "v50"))
 	require.ElementsMatch(t, []string{"f50", "g50"}, r.flagKeys(t))
+}
+
+// slowApplyFormat wraps a format and counts the Accept calls that run at once.
+type slowApplyFormat struct {
+	configformat.ConfigurationFormat
+	active, maxActive atomic.Int32
+}
+
+func (f *slowApplyFormat) Accept(ctx context.Context, in configformat.Input) (configformat.Result, error) {
+	n := f.active.Add(1)
+	defer f.active.Add(-1)
+	for {
+		m := f.maxActive.Load()
+		if n <= m || f.maxActive.CompareAndSwap(m, n) {
+			break
+		}
+	}
+	res, err := f.ConfigurationFormat.Accept(ctx, in)
+	time.Sleep(time.Millisecond)
+	return res, err
+}
+
+// Two providers can deliver the same source (the same URI listed twice). Its deliveries reach its format one at a
+// time, as on one delivery loop, and the version WaitAccepted reports is the one the store holds.
+func TestProvidersOfOneSourceAreSerialized(t *testing.T) {
+	log := logger.NewLogger(nil, false)
+	one := newFakeSource("a", flagsJSON("f0"), "v0")
+	two := newFakeSource("a", flagsJSON("f0"), "v0")
+	st, err := store.NewStore(log, []string{"a"})
+	require.NoError(t, err)
+	format := &slowApplyFormat{ConfigurationFormat: flagdformat.NewFormat(st, log)}
+	rt := &Runtime{
+		Logger:          log,
+		Formats:         map[string]configformat.ConfigurationFormat{"a": format},
+		DefaultFormat:   flagdformat.NewFormat(st, log),
+		Syncs:           []coresync.ISync{one, two},
+		Endpoints:       []NamedEndpoint{{Type: "blocking", Endpoint: blockingEndpoint{stop: make(chan struct{})}}},
+		sourceReadiness: map[string]bool{"a": false},
+		store:           st,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- rt.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(resetTimeout):
+			t.Error("Run did not return")
+		}
+	})
+	waitCtx, waitCancel := context.WithTimeout(ctx, 4*resetTimeout)
+	defer waitCancel()
+	require.NoError(t, rt.WaitAccepted(waitCtx, "a", "v0"))
+	require.Eventually(t, func() bool {
+		one.mu.Lock()
+		defer one.mu.Unlock()
+		two.mu.Lock()
+		defer two.mu.Unlock()
+		return one.data != nil && two.data != nil
+	}, resetTimeout, time.Millisecond)
+
+	for i := 1; i <= 100; i++ {
+		v, key := fmt.Sprint("v", i), fmt.Sprint("f", i)
+		for _, s := range []*fakeSource{one, two} {
+			s.set(flagsJSON(key), v)
+		}
+		var wg gosync.WaitGroup
+		for _, s := range []*fakeSource{one, two} {
+			wg.Add(1)
+			go func() { defer wg.Done(); s.push(waitCtx) }()
+		}
+		wg.Wait()
+		require.NoError(t, rt.WaitAccepted(waitCtx, "a", v))
+		// both deliveries carry the same content; the last one accepted is the one WaitAccepted names
+		require.Eventually(t, func() bool {
+			rt.mu.Lock()
+			defer rt.mu.Unlock()
+			return rt.accepted["a"] == v
+		}, resetTimeout, time.Millisecond)
+		flags, _, err := st.GetAll(context.Background(), &store.Selector{})
+		require.NoError(t, err)
+		require.Len(t, flags, 1)
+		require.Equal(t, key, flags[0].Key, "WaitAccepted names version %s, the store holds another", v)
+	}
+	require.Equal(t, int32(1), format.maxActive.Load(), "Accept ran twice at once for one source")
 }
