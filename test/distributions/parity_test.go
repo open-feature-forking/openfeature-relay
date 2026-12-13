@@ -165,3 +165,17 @@ func TestUnknownSchemeListsSchemes(t *testing.T) {
 	}
 	require.Contains(t, out, `run "flagd components" to list the components of this distribution`)
 }
+
+// TestUnknownSourceProviderInConfigurationFileNamesDistribution pins UC-010 A2 for the configuration file (#370, item 5):
+// a source whose provider the distribution lacks stops startup with the error the --uri path gives, which names the
+// distribution and points to the components command.
+func TestUnknownSourceProviderInConfigurationFileNamesDistribution(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "flagd.yaml")
+	require.NoError(t, os.WriteFile(file, []byte("sources:\n  - uri: s3://bucket/flags.json\n    provider: s3\n"), 0o600))
+
+	exit, out := runBinary(t, builtBinary(t, "flagd-minimal"), "start", "--config", file)
+	require.Equal(t, 1, exit, out)
+	require.Contains(t, out, "invalid sync provider: s3")
+	require.Contains(t, out, "the distribution flagd-minimal has no sync provider")
+	require.Contains(t, out, `run "flagd components" to list the components of this distribution`)
+}

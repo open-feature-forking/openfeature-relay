@@ -44,7 +44,7 @@
 **Trigger:** A source uses a scheme for which the distribution contains no sync provider (step 5)  
 **Flow:**
 
-1. System refuses to start and names the source, its scheme and the schemes the distribution supports.
+1. System refuses to start and names the source, its scheme and the schemes the distribution supports. For a source of the configuration file that names a provider the distribution lacks, it names the provider and the distribution.
 2. Operator selects a standard distribution that contains a sync provider for the scheme.
 3. Use case continues at step 4.
 
