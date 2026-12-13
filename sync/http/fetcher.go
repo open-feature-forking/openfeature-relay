@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -29,6 +28,7 @@ type Fetcher struct {
 	authHeaderPath string
 	headers        map[string]string
 	timeoutS       time.Duration
+	maxBytes       int64
 
 	client          Client
 	oauthCredential *oauthCredentialHandler
@@ -71,6 +71,7 @@ func NewFetcher(config sync.SourceConfig, log *logger.Logger) *Fetcher {
 		authHeaderPath:  config.AuthHeaderPath,
 		headers:         canonicalHeaders,
 		timeoutS:        time.Duration(config.TimeoutS),
+		maxBytes:        sync.MaxBytesOf(config),
 		oauthCredential: oauthCredential,
 	}
 }
@@ -150,8 +151,11 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 	if etag == "" {
 		etag = previousETag
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := sync.ReadAllLimited(resp.Body, f.maxBytes, resp.ContentLength)
 	if err != nil {
+		if errors.Is(err, sync.ErrPayloadTooLarge) {
+			return sync.FetchResult{}, fmt.Errorf("the body of %s is too large: %w", f.uri, err)
+		}
 		return sync.FetchResult{}, fmt.Errorf("unable to read body to bytes: %w", err)
 	}
 	if len(body) == 0 {

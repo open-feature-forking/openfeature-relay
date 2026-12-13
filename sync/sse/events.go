@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"io"
 	"strings"
+
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
 )
 
 // maxLine is the longest line of a stream the trigger reads; a longer one ends the connection.
@@ -21,7 +23,11 @@ type event struct {
 // readEvents reads server-sent events from r and calls dispatch for each event the stream dispatches, in order. It
 // returns nil when r ends, and the read error otherwise. An event the stream ends in the middle of is dropped, as is an
 // event without data: such an event is not dispatched, so a keepalive or a comment never reaches dispatch.
-func readEvents(r io.Reader, dispatch func(event)) error {
+//
+// limit bounds the data fields of one event together, in bytes, and a negative limit removes the bound. An event
+// above it ends the stream with a *sync.PayloadTooLargeError, like a line above maxLine does: the data lines of one
+// event are held until the blank line, so a stream that never sends one would otherwise grow without end.
+func readEvents(r io.Reader, limit int64, dispatch func(event)) error {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 4096), maxLine)
 	scanner.Split(splitLines)
@@ -29,6 +35,7 @@ func readEvents(r io.Reader, dispatch func(event)) error {
 	var (
 		eventType string
 		data      []string
+		size      int64
 		first     = true
 	)
 	for scanner.Scan() {
@@ -45,7 +52,7 @@ func readEvents(r io.Reader, dispatch func(event)) error {
 				}
 				dispatch(event{Type: name, Data: strings.Join(data, "\n")})
 			}
-			eventType, data = "", nil
+			eventType, data, size = "", nil, 0
 			continue
 		}
 		if line[0] == ':' {
@@ -57,6 +64,13 @@ func readEvents(r io.Reader, dispatch func(event)) error {
 		case "event":
 			eventType = value
 		case "data":
+			size += int64(len(value))
+			if len(data) > 0 {
+				size++ // the line feed that joins the data fields
+			}
+			if limit >= 0 && size > limit {
+				return &sync.PayloadTooLargeError{Limit: limit, Seen: size, AtLeast: true}
+			}
 			data = append(data, value)
 		}
 		// id and retry matter to a client that reconnects with Last-Event-ID or waits by the server's advice; the
