@@ -2,6 +2,7 @@ package utils
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -31,7 +32,7 @@ func FuzzConvertToJSON(f *testing.F) {
 			}
 			return
 		}
-		if ext == "json" || ext == "JSON" {
+		if ext != "" && strings.EqualFold(alphanumericRegex.ReplaceAllString(ext, ""), "json") {
 			if first != string(data) {
 				t.Fatalf("a json file is passed through unchanged")
 			}
