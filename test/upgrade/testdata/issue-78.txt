@@ -4,7 +4,7 @@ Each item says why it differs from released flagd: a **correctness fix** (flagd'
 
 **Could break a setup that works today**
 - [ ] **Deliberate deviation.** A failed first fetch or connect no longer exits flagd: it stays up and not ready (UC-003 Q2, #54).
-- [ ] **Correctness fix.** An unbuildable telemetry configuration stops startup instead of being logged (step 6 Q6, T4).
+- [ ] **Deliberate deviation.** An unbuildable telemetry configuration stops startup instead of being logged (step 6 Q6, T4).
 - [ ] **Correctness fix.** Invalid blob URL options or Azure variables stop startup, where flagd used to start and never become ready (#57).
 - [ ] **Deliberate deviation.** `awssdk=v1` on an `s3://` source stops startup; the native client is AWS SDK v2 only (#57).
 - [ ] **Deliberate deviation.** `event-sinks`, `middleware` and `endpoint-settings` in the configuration file are no longer ignored: they configure event sinks, middleware and extension service endpoints, and an entry whose type the distribution lacks stops startup (UC-021 Q12, E1). A configuration file that used them for nothing must drop them.
@@ -22,13 +22,15 @@ Each item says why it differs from released flagd: a **correctness fix** (flagd'
 - [ ] **Correctness fix.** Shutdown: event streams get `provider_shutdown` and end at once; flag sync streams end cleanly in under 2 s (#71, #76). With step 6's hooks, and the 6 s bound on a member that does not stop (#360), shutdown takes up to about 11 s.
 - [ ] **Deliberate deviation.** The operator source delivers `spec.flagSpec` as written (UC-003 Q5, #54).
 - [ ] **Deliberate deviation.** `flagd components` lists the components instead of failing as an unknown command; the command is hidden from `--help` (UC-011 Q6).
+- [ ] **Deliberate deviation.** Released binaries are built reproducibly: with `-trimpath -buildvcs=false`, stack traces name module paths instead of the build host's paths, `go version -m` shows `-trimpath=true` and no longer lists `-ldflags` or the `vcs.*` settings that scanners and SBOM tools read, and `flagd version` shows the day of the release commit as its build date instead of the day of the release run (#369).
 
 **Fixes for failure cases**
 - [ ] **Correctness fix.** A file read or decode error keeps the current flags instead of wiping them (Q4, #54).
 - [ ] **Deliberate deviation.** A closed file watch reconnects instead of stopping flagd (#54).
 - [ ] **Correctness fix.** Unchanged file content is not delivered again. File metrics count an empty file's `{}` and skip unchanged content (#54).
 - [ ] **Deliberate deviation.** An empty blob object is skipped with a warning: zero bytes, whitespace or a byte order mark only, as an empty http body is. Nothing is delivered, so no received-configuration metric and no `flagSync` error span, where released flagd delivered the empty text, recorded the metric and ended the span with an error. The flags stay either way (#363).
-- [ ] **Correctness fix.** Every fetch has a default deadline of `max(interval, 30 s)`, and polling backs off after two failures (Q3, #54).
+- [ ] **Correctness fix.** Every fetch has a default deadline of `max(interval, 30 s)` (Q3, #54).
+- [ ] **Deliberate deviation.** Polling backs off after two failures (Q3, #54).
 - [ ] **Deliberate deviation.** `incrementalUpdates`, which is experimental and opt-in, is honoured for http, file and blob sources (#54).
 - [ ] **Correctness fix.** Telemetry is flushed on shutdown (step 6 T3).
 - [ ] **Correctness fix.** A failed start stops at once: when an endpoint cannot open its port or another startup step fails, flag sync no longer holds the exit for up to 5 s and no longer logs its initial-sync timeout first (#175).
@@ -36,6 +38,9 @@ Each item says why it differs from released flagd: a **correctness fix** (flagd'
 - [ ] **Correctness fix.** Nested `$ref`s (an evaluator that refers to another) always resolve and the document version stays the same for identical deliveries; flagd resolves them only when its map order allows it. An evaluator name that JSON escapes (such as `<`) now resolves too (UC-018 BR-012, #361).
 - [ ] **Correctness fix.** A shutdown that does not finish ends with an error: once flagd stops, a service endpoint, sync provider or the management port that has not returned within 6 s is logged by name and left behind, the shutdown hooks still run, and flagd exits non-zero, where it used to hang until the container was killed (UC-004 BR-010, #360).
 - [ ] **Correctness fix.** Idle evaluation and OFREP connections stay open for up to 5 minutes: flagd closes them after 5 s (HTTP/2 over TLS on the evaluation endpoint, HTTP/1.1 keep-alive on OFREP), and the flag sync endpoint already kept them 5 minutes (#370, #389).
+- [ ] **Correctness fix.** A `file` source reloads a file that was replaced or rewritten without a newer modification time: a rewrite that changes the size, or a rename over the path (a copy with `cp -p` or `rsync -t`), is picked up when flagd polls with its `os.Stat` watcher, where flagd saw no change and kept the old flags (#370, #387).
+- [ ] **Correctness fix.** A configuration format that a source brings of its own, and that does not return, stalls only that source: the other sources, their readiness and their changes go on, where one stuck format held back every source; sources of flagd's configuration format still share one delivery at a time, so flagd-full shows no difference (#370, #392).
+- [ ] **Deliberate deviation.** Under `--debug`, per-request evaluation errors are logged at DEBUG without the request ID, where released flagd logged them at ERROR with it (#379).
 - [ ] **Deliberate deviation.** A panicking HTTP handler answers 500 instead of dropping the connection: the client gets the text `internal server error` and no panic text, where it saw EOF (#370, #382).
 - [ ] **Deliberate deviation.** Panics of event sinks, fetch triggers and fetchers are contained: they no longer end the process; the panic is logged in full with its stack once, then one line a minute with the count, the sink drops its batch, the trigger runs again with backoff and the fetch counts as failed, and flagd keeps serving, where a panic in such a goroutine ended flagd (#370, #382).
 - [ ] **Security fix.** Source names in logs and errors carry no userinfo, query or fragment: the same holds for startup errors, the `feature_flag.source` span attribute, the configuration change event and the webhook body, and the flag sync "documents match" error, where flagd showed the URI as configured; the selector key stays the URI as configured (#362, #380).
@@ -45,6 +50,9 @@ Each item says why it differs from released flagd: a **correctness fix** (flagd'
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 Provider migration is a follow-up (#156); this list stays the input for its migration guide.
+
+
+
 
 
 

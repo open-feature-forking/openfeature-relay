@@ -9,7 +9,7 @@
 **Trigger:** Extension Author decides to make flagd serve flags over a protocol that no official service endpoint supports  
 **Status:** Tested  
 
-**Requirements:** [FR-011, FR-015, FR-016, FR-017, FR-018, FR-025, FR-029, FR-035, FR-037, FR-038, FR-039, FR-044, FR-046, FR-047, FR-063, FR-003, FR-008, NFR-013, C-001](../requirements.md)
+**Requirements:** [FR-011, FR-015, FR-016, FR-017, FR-018, FR-025, FR-029, FR-035, FR-037, FR-038, FR-039, FR-044, FR-046, FR-047, FR-063, FR-003, FR-008, NFR-013, NFR-018, NFR-019, C-001](../requirements.md)
 
 ## Preconditions
 
@@ -174,7 +174,7 @@ A service endpoint records traces and metrics only through the injected telemetr
 
 The service endpoint stops accepting clients when the distribution shuts down, ends its open client connections and returns without an error. An error that prevents it from serving, such as a port already in use, stops the whole distribution.
 
-The endpoint returns within its budget of 5 s even when a client has stopped reading: what it still sends on shutdown, such as `provider_shutdown` on an event stream, waits for that client no longer than the budget and does not hold back the other clients (`TestServeReturnsWithinItsBudgetWhileAnEventStreamClientStopsReading`). The runtime waits for its endpoints, sync providers and management port that budget plus 1 s once it stops, so that a member that uses its whole budget reports its own error (`TestStartReportsTheEndpointsOwnErrorAtItsBudget`); a member that has not returned by then is logged by name and left behind, and the event bus and the shutdown hooks still run (`TestStartReturnsWhenAnEndpointDoesNotStop`).
+The endpoint returns within its budget of 5 s even when a client has stopped reading: what it still sends on shutdown, such as `provider_shutdown` on an event stream, waits for that client no longer than the budget and does not hold back the other clients (`TestServeReturnsWithinItsBudgetWhileAnEventStreamClientStopsReading`). The runtime waits for its endpoints, sync providers and management port that budget plus 1 s once it stops, so that a member that uses its whole budget reports its own error (`TestStartReportsTheEndpointsOwnErrorAtItsBudget`); a member that has not returned by then is logged by name and left behind, and the event bus and the shutdown hooks still run (`TestStartReturnsWhenAnEndpointDoesNotStop`). The management port has the same 5 s budget, the shutdown hooks share another 5 s, and the worst case is about 11 s (NFR-018).
 
 ### BR-011: Same Selection as Official Components
 
@@ -187,6 +187,14 @@ A service endpoint opens every listener it serves on through `Settings.Listen`, 
 ### BR-013: A Hosted Endpoint Serves on Its Host's Listener
 
 A hosted endpoint opens no listener and is never served by the runtime: the hosting endpoint of the type it declares mounts its routes on its own listener. The hosting endpoint opts in; a hosted endpoint whose host type is absent, or whose host does not host, stops the start and names both types. The hosted endpoint's requests run with the host's settings, middleware, telemetry and metric attribution, and its evaluation events keep naming the host's type. Without the hosted endpoint, its paths answer as an unknown path.
+
+### BR-014: gRPC Health Follows Readiness
+
+The management port serves the standard gRPC health check. Only the empty service name is known; another name answers `NOT_FOUND` on `Check` and `SERVICE_UNKNOWN` on `Watch`. The status of the empty name is the readiness of `/readyz`: `NOT_SERVING` until every source has delivered and while flagd shuts down, `SERVING` in between. `Watch` reads the readiness every 100 ms and sends the status again when it changes, and when flagd stops every open `Watch` gets a final `NOT_SERVING` and its stream ends. A Kubernetes `grpc` readiness probe therefore agrees with the `httpGet` probe on `/readyz`. Released flagd answers `SERVING` in every phase.
+
+### BR-015: A Panic of a Handler Is Contained
+
+A panic in a handler of an HTTP endpoint, or of the management port, fails the request with status 500 and a fixed plain text body, without the panic text; when the response has started, the request or stream ends as aborted. It is counted and logged as NFR-019 states. A panic in a handler of a gRPC service is not contained.
 
 ## Delivered by Later Use Cases
 

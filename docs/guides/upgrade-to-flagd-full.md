@@ -40,7 +40,7 @@ If you relied on the exit to restart a container, use the readiness probe instea
 
 #### An unbuildable telemetry configuration stops startup
 
-**Correctness fix.** Released flagd logs the error and runs without the telemetry the operator configured.
+**Deliberate deviation.** Logging the error and running without telemetry is defensible and what flagd does; the relay stops on purpose, so that a typo in an exporter does not leave a flagd that nobody can observe.
 
 When the telemetry configuration cannot be built, flagd stops at startup.
 From flagd's command line that is an unknown value of `OTEL_TRACES_EXPORTER` or `OTEL_METRICS_EXPORTER`.
@@ -154,6 +154,31 @@ Plaintext HTTP/2 on the evaluation endpoint already behaved this way.
 The read timeouts, which protect against slow clients, are unchanged.
 A load balancer or proxy that counts on the server closing idle connections should have its own idle timeout.
 
+#### A `file` source reloads a file that was replaced or rewritten without a newer modification time
+
+**Correctness fix.** Released flagd's polling file watcher reports a change only when the modification time grows or the mode changes, so a rewrite that kept the time was never seen.
+
+When flagd polls a file with `os.Stat` (the `fileinfo` watcher, which the `file` source uses by default everywhere outside Kubernetes, and whenever `fileinfo` is selected), it now also reloads the file when its size changes or when the path points to another file, such as after a rename over it.
+A copy that keeps the modification time (`cp -p`, `rsync -t`) is therefore picked up, where flagd kept serving the old flags.
+An in-place rewrite of the same size that also keeps the modification time is still not seen.
+
+#### A configuration format that a source brings of its own, and that does not return, stalls only that source
+
+**Correctness fix.** Before, every source shared one delivery loop, so one stuck delivery held back all of them.
+
+Each source now delivers on its own goroutine, in order.
+A configuration format that a source brings of its own and that blocks stalls only that source: the other sources, their readiness and their changes go on.
+Sources that use flagd's configuration format, as every source of flagd-full does, still share one delivery at a time, so a flagd-full operator sees no difference.
+The deliveries of one source stay in order.
+
+#### Under `--debug`, per-request evaluation errors are logged at DEBUG without the request ID
+
+**Deliberate deviation.** Released flagd logs a failed evaluation of a request at ERROR with the request ID; the relay logs it at DEBUG on purpose, because a client's bad request is not an error of flagd, and the typed adapter does not carry the request ID.
+
+Without `--debug` such a request writes no line, today and before.
+The response to the client does not change, and a bulk response still reports every failed flag.
+An alert on those ERROR lines no longer fires; count the failed evaluations with the evaluation metrics instead.
+
 #### A panicking HTTP handler answers 500 instead of dropping the connection
 
 **Deliberate deviation.** Dropping the connection is `net/http`'s default and defensible; the relay answers 500 on purpose.
@@ -222,6 +247,16 @@ A Kubernetes source (`core.openfeature.dev/`) delivers the `spec.flagSpec` of th
 It is hidden from `flagd --help`.
 A script that relied on the command failing as an unknown command now sees exit status 0.
 
+#### Released binaries are built reproducibly
+
+**Deliberate deviation.** A build that two people can repeat and compare is worth more to a release than the host's paths in a stack trace; released flagd stamps the run, the relay stamps the commit.
+
+Released binaries, archives and images are built with `-trimpath -buildvcs=false`.
+A stack trace names the module path (`github.com/open-feature/flagd/core/pkg/...`) in place of the path on the build host.
+`go version -m` shows `-trimpath=true` and no longer lists the `-ldflags` setting or the `vcs.*` settings, which scanners and SBOM tools may read from a binary.
+`flagd version` prints the day of the release commit as its build date, in the same format, where it printed the day of the release run.
+Nothing else changes: the version and the commit are still stamped, and a build outside the release keeps today's flags.
+
 ### Fixes for failure cases
 
 #### A file read or decode error keeps the current flags
@@ -258,7 +293,12 @@ Now flagd logs a warning once for the object and records no received-configurati
 **Correctness fix.** Released flagd can wait for a fetch for ever.
 
 Every fetch of a `file:`, `http://`, `https://` or blob source has a deadline of the larger of the polling interval and 30 seconds.
-Polling backs off after two failures.
+
+#### Polling backs off after two failures
+
+**Deliberate deviation.** Released flagd polls at the same interval however often the source fails; the relay slows down on purpose, so that a source that is down is not hit at full rate.
+
+The first failed fetch stays on the schedule. After two failed fetches in a row, the wait doubles with each failure, up to the larger of the interval and 60 seconds, plus up to half of that as random jitter. The first success returns polling to the configured schedule.
 
 #### `incrementalUpdates`, which is experimental and opt-in
 

@@ -12,9 +12,12 @@
 # Needs cyclonedx-gomod and the Go toolchain on PATH, and runs from the root of the repository.
 # The date is the fourth argument when given, else SOURCE_DATE_EPOCH (seconds since 1970, digits only, up to year 9999),
 # else the committer date of the commit. It is never the wall clock. Converting it needs GNU date.
-# GOFLAGS, read by the Go toolchain, adds build flags to every binary: GOFLAGS="-trimpath -buildvcs=false" makes the
-# binaries reproducible (no build directory in them, no version control stamp). Unset, they keep both, as released.
+# GOFLAGS, read by the Go toolchain, adds build flags to every binary. Unset, it is "-trimpath -buildvcs=false": no build
+# directory and no version control stamp in the binaries, so that two builds of one commit are identical (#369). Set to
+# the empty string, the binaries keep both, as releases did before.
 set -euo pipefail
+
+export GOFLAGS="${GOFLAGS--trimpath -buildvcs=false}"
 
 item="${1:?item: flagd or flagd-proxy}"
 version_no_prefix="${2:?version without the v}"

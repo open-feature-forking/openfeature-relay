@@ -42,6 +42,6 @@ On SIGTERM or SIGINT the runtime stops in this order, with fixed bounds that are
 2. The runtime waits for them at most 6 s: the 5 s budget plus 1 s for a member that used its whole budget to report its own error. A member that has not returned by then is logged by name (`shutdown: not stopped within 6s: service endpoint "…"`) and left behind, and flagd exits with an error.
 3. The event bus closes, then the shutdown hooks run in order within 5 s: hosted endpoints, event sinks, evaluators, telemetry.
 
-A clean shutdown is as fast as its slowest member; the worst case is about 11 s, so a termination grace period should stay above that. A sync provider whose initialization fails stops the start, and the same steps still run, so ports are released and telemetry is flushed. The rules are UC-004 BR-010 and UC-003 BR-008 and BR-009.
+A clean shutdown is as fast as its slowest member; the worst case is about 11 s, so a termination grace period should stay above that. A sync provider whose initialization fails stops the start, and the same steps still run, so ports are released and telemetry is flushed. The management port has its own 5 s budget, `managementShutdownBudget`, inside the 6 s. The rules are NFR-018, UC-004 BR-010 and UC-003 BR-008 and BR-009.
 
 flagd's own deployment patterns (RPC and in-process evaluation, flagd-proxy) are described in [flagd's architecture](../architecture.md).

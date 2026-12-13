@@ -7,7 +7,7 @@
 # usage: [DRY_RUN_ITEMS="flagd"] [DRY_RUN_PART=all] [DRY_RUN_SCOPE=full] [DRY_RUN_DISTS="flagd-sync ..."] #          release-dry-run.sh [version without v] [commit] [date]
 #
 # DRY_RUN_PART runs one part of the dry run, so CI can run the parts as parallel jobs: <item>-standard for
-# the archives of flagd and flagd-proxy, images, distributions, or all (the default, every part in order). DRY_RUN_SCOPE=reduced
+# the archives of flagd and flagd-proxy, images, distributions, reproducible (two builds of the commit with identical binaries, release-reproducible-check.sh; run only when named, not by all), or all (the default, every part in order). DRY_RUN_SCOPE=reduced
 # builds the linux/amd64 archives only and, in the distributions part, only the distributions named in DRY_RUN_DISTS (default:
 # every one); the images are built in full either way. full is what a release builds.
 #
@@ -41,6 +41,13 @@ add_size() { # <name> <binary>
 note "### Release dry run: ${part} (version v${version}, commit ${commit})"
 [ "${scope}" != reduced ] || note "Reduced: linux/amd64 archives and the distributions this change touches; the full set runs nightly."
 note ""
+
+if [ "${part}" = reproducible ]; then
+  # no part of its own in `all`: it builds everything twice
+  REPRO_DISTS="${DRY_RUN_DISTS-flagd-minimal flagd-minimal-otel flagd-cloud flagd-kubernetes flagd-sync}"
+  [ "${scope}" != reduced ] || [ -n "${DRY_RUN_DISTS+x}" ] || REPRO_DISTS=flagd-minimal
+  REPRO_DISTS="${REPRO_DISTS}" REPRO_ITEMS="${DRY_RUN_ITEMS:-flagd flagd-proxy}" .github/scripts/release-reproducible-check.sh "${version}" "${commit}" || fail "the binaries are not reproducible"
+fi
 
 for item in ${DRY_RUN_ITEMS:-flagd flagd-proxy}; do
   want "${item}-standard" || continue
