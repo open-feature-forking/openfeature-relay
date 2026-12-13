@@ -4,7 +4,7 @@ description: The experimental WASM evaluator for flagd's configuration format, i
 
 # The WASM evaluator (experimental)
 
-`evaluator/flagd-wasm` is an evaluator for flagd's configuration format that evaluates each flag with [flagd-evaluator](https://github.com/open-feature/flagd-evaluator) `go/v0.2.0`: flagd's evaluation core compiled to WebAssembly and run on wazero, in pure Go, without cgo (FR-064).
+`evaluator/flagd-wasm` is an evaluator for flagd's configuration format that evaluates each flag with [flagd-evaluator](https://github.com/open-feature/flagd-evaluator) `go/v0.3.0`: flagd's evaluation core compiled to WebAssembly and run on wazero, in pure Go, without cgo (FR-064).
 It is experimental: no standard distribution lists it, and nothing is released for it.
 
 ## Two distributions
