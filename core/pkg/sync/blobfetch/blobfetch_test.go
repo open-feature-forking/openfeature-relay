@@ -146,7 +146,7 @@ func TestFetcher(t *testing.T) {
 		store.fail()
 		_, err := fetcher.Fetch(ctx, "")
 		require.EqualError(t, err, "couldn't get object attributes: error fetching attributes for object "+
-			"mock://bucket?region=x/dir/flags.json: the bucket is down")
+			"mock://bucket/dir/flags.json: the bucket is down")
 	})
 
 	t.Run("a source without a bucket or an object fails Init", func(t *testing.T) {
@@ -462,4 +462,13 @@ func TestEmptyObjectDelivery(t *testing.T) {
 	requireNoDelivery()
 	require.True(t, s.IsReady())
 	require.Equal(t, 2, logs.FilterLevelExact(zapcore.WarnLevel).Len(), "the first load's and the update's object")
+}
+
+func TestFetchErrorHoldsNoQueryOfTheBucketURL(t *testing.T) {
+	store := &fakeStore{}
+	store.fail()
+	failing := New("mock", "mock://bucket?sig=MKTK", "dir/flags.json", store, logger.NewLogger(nil, false))
+	_, err := failing.Fetch(context.Background(), "")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "MKTK")
 }

@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"slices"
 	"sort"
 
@@ -85,7 +86,7 @@ func (s *Store) Documents(format, source string) []Document {
 func (s *Store) documents(txn *memdb.Txn, format, source string) []Document {
 	it, err := txn.Get(documentsTable, idIndex+"_prefix", format, source)
 	if err != nil {
-		s.logger.Error(fmt.Sprintf("unable to query documents of format %s and source %s: %v", format, source, err))
+		s.logger.Error(fmt.Sprintf("unable to query documents of format %s and source %s: %v", format, secret.SourceName(source), err))
 		return nil
 	}
 	return collectDocuments(it)
@@ -116,7 +117,7 @@ func applyDocuments(txn *memdb.Txn, req ApplyRequest) error {
 	for _, d := range req.Documents {
 		if d.Format != req.Format || d.Source != req.Source {
 			return fmt.Errorf("document of format %q and source %q in a delivery of format %q and source %q",
-				d.Format, d.Source, req.Format, req.Source)
+				d.Format, secret.SourceName(d.Source), req.Format, secret.SourceName(req.Source))
 		}
 		named[d.FlagSet] = struct{}{}
 	}

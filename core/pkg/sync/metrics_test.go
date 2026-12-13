@@ -2,6 +2,8 @@ package sync
 
 import (
 	"context"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
+	"net/url"
 	"testing"
 	"time"
 
@@ -212,5 +214,51 @@ func TestSanitizeURI(t *testing.T) {
 			// no known secret marker from a malformed input survives into the output
 			require.NotContains(t, got, "hunter2", "userinfo password leaked from %q", tc.in)
 		})
+	}
+}
+
+func TestSourceAttributesGiveOneSeriesPerSourceWhateverItsCredentials(t *testing.T) {
+	first := SourceAttributes(SourceHTTP, "https://u:one@host.example/f.json?token=a&sig=b", "")
+	second := SourceAttributes(SourceHTTP, "https://u:two@host.example/f.json?token=c&sig=d", "")
+	require.Equal(t, first, second, "a rotated token forks no series")
+}
+
+func TestSanitizeURIAgreesWithTheRedactionOfLogsAndSpans(t *testing.T) {
+	for _, raw := range []string{"user:password@host:8013", "dns:///u:p@host:443", "https://u:p@h/f?token=t"} {
+		require.Equal(t, secret.RedactURI(raw), SanitizeURI(raw), raw)
+		require.NotContains(t, SanitizeURI(raw), "password")
+	}
+}
+
+// mainSanitizeURI is SanitizeURI as main has it.
+func mainSanitizeURI(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	u.User = nil
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String()
+}
+
+// TestLabelsAndShownNamesOfPlainURIsAreWhatMainShows pins that a source without credentials, query or fragment has the
+// label it had, and is named in a span or an event exactly as its URI.
+func TestLabelsAndShownNamesOfPlainURIsAreWhatMainShows(t *testing.T) {
+	for _, plain := range []string{
+		"https://host.example/flags.json", "HTTPS://Host.Example/Flags.JSON", "http://127.0.0.1:8015", "host:8013",
+		"file:/etc/flags.json", "file:///etc/flags.json", "ns/name", "dns:///host:443", "https://host.example/a%20b",
+		"grpc://host:8015/", "s3://bucket/key.json", "envoy://host:9211/svc", "core.openfeature.dev/ns/crd",
+	} {
+		require.Equal(t, mainSanitizeURI(plain), SanitizeURI(plain), "label of %q", plain)
+		require.Equal(t, plain, secret.SourceName(plain), "shown name of %q", plain)
+	}
+	for _, withQuery := range []string{
+		"https://u:p@host.example/f.json?token=t", "grpcs://host:8015?x=y", "https://host.example/f#frag",
+	} {
+		require.Equal(t, mainSanitizeURI(withQuery), SanitizeURI(withQuery), "label of %q", withQuery)
 	}
 }

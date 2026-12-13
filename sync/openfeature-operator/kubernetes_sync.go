@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"strings"
 	msync "sync"
 	"sync/atomic"
@@ -94,7 +95,7 @@ func (k *Sync) Init(_ context.Context) error {
 
 	k.namespace, k.crdName, err = parseURI(k.URI)
 	if err != nil {
-		return fmt.Errorf("unable to parse uri %s: %w", k.URI, err)
+		return fmt.Errorf("unable to parse uri %s: %w", secret.SourceName(k.URI), err)
 	}
 
 	// The created informer will not do resyncs if the given defaultEventHandlerResyncPeriod is zero.
@@ -120,10 +121,10 @@ func (k *Sync) IsReady() bool {
 }
 
 func (k *Sync) Sync(ctx context.Context, dataSync chan<- sync.DataSync) error {
-	k.logger.Info(fmt.Sprintf("starting sync from %s", k.URI))
+	k.logger.Info(fmt.Sprintf("starting sync from %s", secret.SourceName(k.URI)))
 
 	// Initial fetch, repeated with a backoff until the resource can be read
-	k.logger.Debug(fmt.Sprintf("initial fetch from %s", k.URI))
+	k.logger.Debug(fmt.Sprintf("initial fetch from %s", secret.SourceName(k.URI)))
 	fetch, ok := k.fetchWithRetry(ctx)
 	if !ok {
 		return nil
@@ -134,7 +135,7 @@ func (k *Sync) Sync(ctx context.Context, dataSync chan<- sync.DataSync) error {
 	}
 	sync.RecordFlagConfigReceived(ctx, k.SyncMetricsRecorder, sync.SourceKubernetes, k.URI, "")
 
-	k.logger.Debug(fmt.Sprintf("watching %s for changes", k.URI))
+	k.logger.Debug(fmt.Sprintf("watching %s for changes", secret.SourceName(k.URI)))
 
 	// Buffer ensures notifier can publish the initial Ready event even if the watcher
 	// goroutine has not started reading yet.
@@ -206,7 +207,7 @@ func (k *Sync) fetch(ctx context.Context) (string, error) {
 	// first check the store - avoid overloading API
 	item, exist, err := k.informer.GetStore().GetByKey(k.URI)
 	if err != nil {
-		return "", fmt.Errorf("unable to get %s from store: %w", k.URI, err)
+		return "", fmt.Errorf("unable to get %s from store: %w", secret.SourceName(k.URI), err)
 	}
 
 	if exist {
@@ -216,7 +217,7 @@ func (k *Sync) fetch(ctx context.Context) (string, error) {
 			return "", err
 		}
 
-		k.logger.Debug(fmt.Sprintf("resource %s served from the informer cache", k.URI))
+		k.logger.Debug(fmt.Sprintf("resource %s served from the informer cache", secret.SourceName(k.URI)))
 		return marshalFlagSpec(item)
 	}
 
@@ -230,7 +231,7 @@ func (k *Sync) fetch(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("unable to fetch FeatureFlag %s/%s: %w", k.namespace, k.crdName, err)
 	}
 
-	k.logger.Debug(fmt.Sprintf("resource %s served from API server", k.URI))
+	k.logger.Debug(fmt.Sprintf("resource %s served from API server", secret.SourceName(k.URI)))
 
 	_, err = toFFCfg(ffObj)
 	if err != nil {

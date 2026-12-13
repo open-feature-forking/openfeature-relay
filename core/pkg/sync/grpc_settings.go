@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 )
 
 // GRPCSourceSettings are the settings a gRPC sync source reads from the `grpc` object of its source. They are all
@@ -74,7 +75,7 @@ func (c *SourceConfig) UnmarshalJSON(data []byte) error {
 	}
 	var settings GRPCSourceSettings
 	if err := json.Unmarshal(aux.GRPC, &settings); err != nil {
-		return fmt.Errorf("source %q: grpc settings: %w", c.URI, err)
+		return fmt.Errorf("source %q: grpc settings: %w", secret.SourceName(c.URI), err)
 	}
 	c.GRPC = &settings
 	return nil

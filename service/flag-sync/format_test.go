@@ -314,3 +314,39 @@ func TestVendorStreamFollowsConfigurationChangeEvents(t *testing.T) {
 	require.True(t, stream.Receive(), "the changed document: %v", stream.Err())
 	require.Equal(t, "second", stream.Msg().GetFlagConfiguration())
 }
+
+// TestAmbiguousDocumentsErrorHoldsNoSourceCredential: the error goes back to the client, and the sources are named by
+// their URIs. The URI stays the selector key a client sends; it is not shown.
+func TestAmbiguousDocumentsErrorHoldsNoSourceCredential(t *testing.T) {
+	const a, b = "https://user:pa55word@a.example/f.json?token=tok3n", "https://b.example/f.json?sig=s1gnature"
+	s := newVendorStore(t, a, b)
+	applyVendor(t, s, a, "a", "v1", "one")
+	applyVendor(t, s, b, "b", "v1", "two")
+	handler := newFormatHandler(s)
+
+	_, err := handler.FetchAllFlags(context.Background(), formatRequest(vendorFormat, ""))
+
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	for _, value := range []string{"pa55word", "tok3n", "s1gnature"} {
+		require.NotContains(t, err.Error(), value)
+	}
+	require.ErrorContains(t, err, "https://a.example/f.json")
+
+	_, err = handler.FetchAllFlags(context.Background(), formatRequest(vendorFormat, "source="+a))
+	require.NoError(t, err, "the selector still takes the URI as configured")
+}
+
+// TestStartupTrackerIsReleasedByTheEventOfACredentialedSource: the tracker waits for the sources as configured, and the
+// event of a source carries the URI as configured, so the first delivery of every source ends the startup wait.
+func TestStartupTrackerIsReleasedByTheEventOfACredentialedSource(t *testing.T) {
+	const source = "https://user:pa55word@host.example/f.json?token=tok3n"
+	tracker := syncTracker{sources: []string{source}, doneChan: make(chan interface{})}
+
+	tracker.trackAndRemove(source)
+
+	select {
+	case <-tracker.getDone():
+	default:
+		t.Fatal("the startup wait is not over although the only source delivered")
+	}
+}

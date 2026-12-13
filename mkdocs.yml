@@ -80,6 +80,7 @@ nav:
   - 'Architecture': 'relay/architecture.md'
   - 'Distributions': 'relay/distributions.md'
   - 'Syncing from an upstream': 'relay/grpc-source.md'
+  - 'Source credentials': 'relay/source-credentials.md'
   - 'Deprecated evaluation services': 'relay/flag-evaluation-legacy.md'
   - 'WASM evaluator (experimental)': 'relay/flagd-wasm.md'
   - 'The testbed': 'relay/testbed.md'

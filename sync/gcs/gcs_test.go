@@ -207,13 +207,13 @@ func TestQueryOptions(t *testing.T) {
 		{query: "private_key_path=" + keyPath},
 		{
 			query:   "anonymous=maybe",
-			wantErr: `open bucket gs://bucket?anonymous=maybe: invalid value "maybe" for query parameter "anonymous": strconv.ParseBool: parsing "maybe": invalid syntax`,
+			wantErr: `open bucket gs://bucket: invalid value "maybe" for query parameter "anonymous": strconv.ParseBool: parsing "maybe": invalid syntax`,
 		},
 		{
 			query:   "private_key_path=/nonexistent",
-			wantErr: "open bucket gs://bucket?private_key_path=/nonexistent: open /nonexistent: no such file or directory",
+			wantErr: "open bucket gs://bucket: open /nonexistent: no such file or directory",
 		},
-		{query: "foo=bar", wantErr: `open bucket gs://bucket?foo=bar: invalid query parameter "foo"`},
+		{query: "foo=bar", wantErr: `open bucket gs://bucket: invalid query parameter "foo"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {

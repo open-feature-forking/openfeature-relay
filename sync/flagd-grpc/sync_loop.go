@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"math"
 	"slices"
 	"time"
@@ -84,7 +85,7 @@ func (g *Sync) deadlineSlack() time.Duration {
 
 func (g *Sync) logStreamEnd(err error, recycled bool) {
 	if recycled {
-		g.Logger.Debug(fmt.Sprintf("stream to %s reached its deadline, opening it again", g.URI))
+		g.Logger.Debug(fmt.Sprintf("stream to %s reached its deadline, opening it again", secret.SourceName(g.URI)))
 		return
 	}
 	g.Logger.Warn(fmt.Sprintf("error with stream listener: %s", err.Error()))
@@ -101,7 +102,7 @@ func (g *Sync) fatalError(ctx context.Context, err error, recycled bool) error {
 	if !slices.Contains(g.Options.FatalStatusCodes, code) {
 		return nil
 	}
-	return fmt.Errorf("sync source %q: status %s before its first payload: %w", g.URI, statusName(code), err)
+	return fmt.Errorf("sync source %q: status %s before its first payload: %w", secret.SourceName(g.URI), statusName(code), err)
 }
 
 // statusName is the name of a gRPC status code as the operator writes it in fatalStatusCodes: PERMISSION_DENIED, not

@@ -213,3 +213,24 @@ func TestTracker_ReleaseAfterCloseIsANoOp(t *testing.T) {
 	assert.Empty(t, tr.Channels())
 	assert.NotPanics(t, release)
 }
+
+// TestTracker_RawSourceSelectorSeesTheChangesOfACredentialedSource: a client selects a source by the URI as configured,
+// and the event of the source carries that URI; a name made for display would never match.
+func TestTracker_RawSourceSelectorSeesTheChangesOfACredentialedSource(t *testing.T) {
+	const source = "https://user:pa55word@host.example/f.json?token=tok3n"
+	st, err := store.NewStore(logger.NewLogger(nil, false), []string{source})
+	require.NoError(t, err)
+	bus := events.NewBus()
+	deliver(t, st, bus, "flagd", source, "fs1", "v1", "a")
+
+	tr := newTracker(t, st, bus)
+	selector := "source=" + source
+	subscribe(t, tr, selector)
+	before, _ := etagOf(t, tr, selector)
+
+	deliver(t, st, bus, "flagd", source, "fs1", "v2", "a")
+	require.Eventually(t, func() bool {
+		etag, _, _ := tr.Version(selector)
+		return etag != before
+	}, 3*time.Second, 5*time.Millisecond, "the ETag must move when the credentialed source delivers")
+}

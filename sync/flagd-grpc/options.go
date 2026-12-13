@@ -2,6 +2,7 @@ package flagdgrpc
 
 import (
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"net/textproto"
 	"strconv"
 	"strings"
@@ -50,7 +51,7 @@ func OptionsFrom(source sync.SourceConfig) (Options, error) {
 		return Options{}, nil
 	}
 	fail := func(key, format string, args ...any) (Options, error) {
-		return Options{}, fmt.Errorf("source %q: grpc.%s %s", source.URI, key, fmt.Sprintf(format, args...))
+		return Options{}, fmt.Errorf("source %q: grpc.%s %s", secret.SourceName(source.URI), key, fmt.Sprintf(format, args...))
 	}
 
 	for _, setting := range []struct {

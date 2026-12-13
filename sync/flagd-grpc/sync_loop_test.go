@@ -3,6 +3,9 @@ package flagdgrpc
 import (
 	"context"
 	"errors"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 	"io"
 	"slices"
 	gosync "sync"
@@ -502,4 +505,17 @@ func TestDeadlineExceededLongBeforeTheDeadlineBacksOff(t *testing.T) {
 	}, time.Hour)
 	require.NotEmpty(t, delays)
 	require.Equal(t, 4*time.Second, delays[0], "the first reopen waits the first step of the schedule")
+}
+
+func TestStreamDeadlineLogHoldsNoURICredential(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	s := defaultSync("grpcs://user:pa55word@host:8013?token=tok3n")
+	s.Logger = logger.NewLogger(zap.New(core), false)
+
+	s.logStreamEnd(nil, true)
+
+	require.Equal(t, 1, logs.Len())
+	require.NotContains(t, logs.All()[0].Message, "pa55word")
+	require.NotContains(t, logs.All()[0].Message, "tok3n")
+	require.Contains(t, logs.All()[0].Message, "host:8013")
 }
