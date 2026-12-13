@@ -15,7 +15,7 @@ accepted:
       - {scenario: unreachable-source, key: ready, baseline: "<not observed>", candidate: "false"}
   - kind: "#78"
     item: "An unbuildable telemetry configuration stops startup"
-    change: correctness-fix
+    change: deliberate-deviation
     covered_by: ["runtime TestTelemetryProviderIsShutDownWhenFromConfigFails", "runtime/telemetrystartup_test"]
   - kind: "#78"
     item: "Invalid blob URL options or Azure variables stop startup"
@@ -88,6 +88,10 @@ accepted:
     change: correctness-fix
     covered_by: ["core/pkg/sync/fetching tests"]
   - kind: "#78"
+    item: "Polling backs off after two failures"
+    change: deliberate-deviation
+    covered_by: ["core/pkg/sync/polling TestBackoffDelay", "core/pkg/sync/polling TestIntervalTriggerBackoff"]
+  - kind: "#78"
     item: "`incrementalUpdates`, which is experimental and opt-in"
     change: deliberate-deviation
     covered_by: ["sync/http and sync/file tests"]
@@ -158,6 +162,18 @@ accepted:
     item: "Idle evaluation and OFREP connections stay open for up to 5 minutes"
     change: correctness-fix
     covered_by: ["service/flag-evaluation TestIdleConnectionOutlivesReadTimeout", "service/ofrep TestIdleKeepAliveConnectionOutlivesReadTimeout"]
+  - kind: "#78"
+    item: "A `file` source reloads a file that was replaced or rewritten without a newer modification time"
+    change: correctness-fix
+    covered_by: ["sync/file Test_fileInfoWatcher_update_replacementWithOlderMtime"]
+  - kind: "#78"
+    item: "A configuration format that a source brings of its own, and that does not return, stalls only that source"
+    change: correctness-fix
+    covered_by: ["runtime TestStuckFormatDoesNotStallOtherSources", "runtime TestStuckFormatHoldsBackOnlyItsOwnSource"]
+  - kind: "#78"
+    item: "Under `--debug`, per-request evaluation errors are logged at DEBUG without the request ID"
+    change: deliberate-deviation
+    covered_by: ["evaluator/flagd TestHotPathLoggingIsDebugOnly"]
   - kind: "#78"
     item: "A panicking HTTP handler answers 500 instead of dropping the connection"
     change: deliberate-deviation

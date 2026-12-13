@@ -9,7 +9,7 @@
 **Trigger:** Extension Author decides to make flagd read flags from a kind of source, or refetch on a kind of change signal, that no official component supports  
 **Status:** Tested  
 
-**Requirements:** [FR-010, FR-045, FR-053, FR-054, FR-055, FR-015, FR-003, FR-008, FR-025, FR-029, FR-049, FR-052, C-001](../requirements.md)
+**Requirements:** [FR-010, FR-045, FR-053, FR-054, FR-055, FR-015, FR-003, FR-008, FR-025, FR-029, FR-049, FR-052, NFR-018, NFR-019, NFR-020, C-001](../requirements.md)
 
 ## Preconditions
 
@@ -145,6 +145,14 @@ An extension is referenced in a manifest by Go module path and version in the sa
 ### BR-012: Sources That Disappear
 
 A deleted file is an empty flag configuration: the sync provider delivers `{}`. flagd's configuration format rejects `{}` and keeps the flags of the source (only `{"flags":{}}` removes them), so the flags last accepted stay in force and the runtime logs an error; a format that reads `{}` as a document without flags removes them. A deleted FeatureFlag resource delivers nothing, and the flags last accepted from it stay in force. A file that exists but cannot be read, and content that cannot be decoded, deliver nothing and keep the last accepted flags.
+
+### BR-013: A Source Can Bound Its Payload
+
+A source can set `maxBytes`, an opt-in limit on a fetched flag configuration and on the data of one event of an `sse` trigger (NFR-020). Unset or `0` sets no limit, as in released flagd; a negative value stops startup; the recommended value is 64 MiB (`67108864`), the bound of the `$ref` expansion (UC-018 BR-012). A payload above the limit, counted after decompression, fails the fetch like an unreachable source (BR-008): the error names the source, the limit and the size seen, a source that is ready keeps its last flags and stays ready, and the next fetch tries again. It applies to the `http`, `gcs`, `azblob` and `s3` sources; the `file` source ignores it, `grpc` sources are bounded by `maxMsgSize` and the Kubernetes source by the Kubernetes API. A fetcher an extension implements itself is bounded only if it reads through `sync.ReadAllLimited`.
+
+### BR-014: A Panic of a Fetcher or Trigger Is Contained
+
+A panic of a fetcher counts as a failed fetch, and a panic of a fetch trigger, or of its outcome observer, counts as a failed run that runs again after the backoff; the panic is counted and logged as NFR-019 states, and the process keeps serving. A trigger that panics every time leaves the source serving its last flags and ready; only `staleAfter` marks the source stale.
 
 ## Delivered by Later Use Cases
 
