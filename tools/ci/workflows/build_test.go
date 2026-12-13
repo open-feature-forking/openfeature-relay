@@ -177,7 +177,7 @@ func TestMoveMainAnywayInput(t *testing.T) { // test_move_main_anyway_input
 func TestJobs(t *testing.T) { // test_jobs
 	assertEqualStrings(t, []string{"changes", "lint", "benchmark", "test", "docker-local", "integration-test", "upgrade-test",
 		"image-test", "testbed-control", "publish-gate", "release-dry-run", "image-build", "testbed", "publish-images", "move-main",
-		"testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "load-smoke", "load-test", "report-scheduled"}, jobNames(t, build(t)))
+		"testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "load-smoke", "load-test", "fuzz", "report-scheduled"}, jobNames(t, build(t)))
 }
 
 func flagNames() []string {
@@ -208,7 +208,7 @@ func TestChangesIsTheSingleGate(t *testing.T) { // test_changes_is_the_single_ga
 		})
 	}
 	needsChanges := regexp.MustCompile(`needs:.*\bchanges\b`)
-	for _, n := range []string{"lint", "test", "integration-test", "release-dry-run", "load-smoke", "load-test"} {
+	for _, n := range []string{"lint", "test", "integration-test", "release-dry-run", "load-smoke", "load-test", "fuzz"} {
 		j, ok := all[n]
 		if !ok {
 			t.Fatalf("job %s is missing", n)
@@ -436,6 +436,22 @@ func TestLoadSmokeRunsOnEveryBuildAndLoadTestRunsNightly(t *testing.T) {
 	}
 }
 
+func TestFuzzSmokeRunsOnEveryBuildAndTheLongRunNightly(t *testing.T) { // #368
+	// The smoke is a step of the test job, which already replays every seed corpus; the long run is its own nightly job
+	// and keeps the crashers it finds.
+	text := build(t)
+	assertIn(t, job(t, text, "test"), "run: make test-fuzz-smoke")
+	assertIn(t, job(t, text, "fuzz"), nightly)
+	assertIn(t, job(t, text, "fuzz"), "run: make test-fuzz FUZZTIME=3m")
+	assertIn(t, job(t, text, "fuzz"), "path: '**/testdata/fuzz'")
+	assertMatch(t, job(t, text, "report-scheduled"), `needs:[^\]]*\bfuzz\b`)
+	makefile, err := os.ReadFile(filepath.Join(root(t), "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertIn(t, string(makefile), "test-fuzz-smoke:\n\t@$(MAKE) --no-print-directory test-fuzz FUZZTIME=3s")
+}
+
 func TestMarkdownChecksPushOnlyOnMainAndTheInertPagesWorkflowIsGone(t *testing.T) {
 	// test_markdown_checks_push_only_on_main_and_the_inert_pages_workflow_is_gone
 	assertIn(t, read(t, ".github", "workflows", "markdown-checks.yaml"), "  push:\n    branches:\n      - main\n    paths:\n")
@@ -510,7 +526,7 @@ func TestEveryJobThatMovedToTheNightlyRunAcceptsTheScheduleEvent(t *testing.T) {
 	// A job whose condition lacks `schedule` silently skips there. The jobs behind a flag run because every flag is
 	// true without a diff, and the cache of the nightly run is saved.
 	text := build(t)
-	for _, name := range []string{"release-dry-run", "load-test", "testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "testbed"} {
+	for _, name := range []string{"release-dry-run", "load-test", "fuzz", "testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "testbed"} {
 		t.Run(name, func(t *testing.T) { assertIn(t, job(t, text, name), nightly) })
 	}
 	assertIn(t, job(t, text, "benchmark"), nightlyOnly)
