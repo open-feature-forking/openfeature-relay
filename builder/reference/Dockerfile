@@ -6,7 +6,10 @@
 # the context and DIST_PATH for the source directory, so that every replaced directory is inside the context:
 #
 #   docker buildx build -f builder/reference/Dockerfile --build-arg DIST_PATH=distributions/flagd-minimal/build \
-#     --build-arg VERSION=v1.2.3 --build-arg COMMIT=$(git rev-parse --short HEAD) --build-arg DATE=$(date -u +%FT%TZ) .
+#     --build-arg VERSION=v1.2.3 --build-arg COMMIT=$(git rev-parse --short HEAD) --build-arg DATE=$(date -u -d "@${SOURCE_DATE_EPOCH}" +%FT%TZ) .
+#
+# DATE is stamped as given; the Dockerfile reads neither SOURCE_DATE_EPOCH nor git. A reproducible image needs a DATE
+# derived from the commit or from SOURCE_DATE_EPOCH, as above; a plain `date` is the wall clock.
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:4c9fe60190a2a3350ddc51de80d0224b8a6698d12bdfc999fee45ea9d6c46dbc AS builder
 # The toolchain determines which FIPS snapshots exist, so pin it.
 ENV GOTOOLCHAIN=local

@@ -45,11 +45,29 @@ The agent definitions are in [`.claude/agents/`](https://github.com/open-feature
 
 ## Reproducible builds
 
-The Builder, the reference Dockerfile and the release script stamp the version, the commit and the build date into the binary. The build date is `SOURCE_DATE_EPOCH` when it is set (seconds since 1970, in UTC), else the committer date of the commit the source is at, else `unknown`. The wall clock is never used, so one commit has one date.
+Each tool stamps the build date it is given:
 
-The build directory and the version control stamp are not reproducible by default: a binary keeps the directory it was built in, which exposes the build host's paths, and Go can record the repository's state when it builds inside one.
-The flags that remove both are `-trimpath -buildvcs=false`.
-Pass them through `GOFLAGS`: the Builder and the release script read it from the environment, and the reference Dockerfile takes it as the build argument `GOFLAGS`.
-Two builds of one commit with these flags give the same binary, whatever the directory they are made in.
+| Tool | Build date when none is given |
+|---|---|
+| Builder (`relay-builder`) | `SOURCE_DATE_EPOCH` if set and not empty, else the committer date of the commit the manifest's directory is at, else `unknown`. `--date` overrides it. |
+| `.github/scripts/release-build.sh` | its fourth argument if given; else `SOURCE_DATE_EPOCH`; else the committer date of the commit argument. Converting the date needs GNU `date`. |
+| `builder/reference/Dockerfile`, `flagd/build.Dockerfile` | the `DATE` build argument, as given. Neither reads `SOURCE_DATE_EPOCH` or git, and an empty `DATE` stamps an empty date. |
 
-Not reproducible, whatever the flags: container image layers and the timestamps of the archives the release script writes (`tar` and `zip` keep the file times).
+`SOURCE_DATE_EPOCH` is seconds since 1970, digits only, at most 253402300799 (the end of year 9999). Anything else fails the build before anything is generated. Dates are UTC, RFC 3339.
+
+The release workflow passes its own date to `release-build.sh` (`.github/workflows/release-please.yaml:35-37` and `:186`: the run's day). A release is therefore not reproducible in its date until the workflow passes a date derived from the commit. The workflow is disabled in this repository.
+
+A binary keeps the directory it was built in, and Go can stamp the repository's state (commit, commit time, whether the tree is modified) into a binary built from a checkout. Both are off by default, and `GOFLAGS="-trimpath -buildvcs=false"` removes them. These flags are opt-in; the default is unchanged pending a decision.
+
+With those flags, two builds of one commit in different directories give the same binary, with the same Go toolchain and module versions. A build from a modified tree still carries the commit's date, and its source differs, so it is not that commit's binary.
+
+Effects of the flags:
+
+- Stack traces name module paths (`example.test/probe/main.go:3`) in place of the host's paths.
+- `go version -m` no longer shows the `-ldflags` setting. The version, commit and date stay in the binary: `flagd version` prints them.
+
+Not reproducible, whatever the flags:
+
+- The SBOM: each run writes a new serial number and a timestamp.
+- The release archives: their entries keep the file modification times of the checkout.
+- Container image layers: not checked here.

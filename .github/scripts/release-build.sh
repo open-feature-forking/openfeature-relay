@@ -3,13 +3,15 @@
 # call it, so what the dry run checks is what a release builds (UC-009).
 #
 # usage: [RELEASE_PLATFORMS="linux/amd64 ..."] \
-#          release-build.sh <item> <version without v> <commit> <date> [output directory, default .] [source directory]
+#          release-build.sh <item> <version without v> <commit> [date] [output directory, default .] [source directory]
 #
 # The source directory is the generated source of a standard distribution (UC-012): it is built as ./ of that directory
 # with GOWORK=off, and the changelog stays flagd's. Without it, ./<item>/main.go is built as always. RELEASE_PLATFORMS
 # narrows the targets to the listed <goos>/<goarch> pairs; it defaults to everything.
 #
 # Needs cyclonedx-gomod and the Go toolchain on PATH, and runs from the root of the repository.
+# The date is the fourth argument when given, else SOURCE_DATE_EPOCH (seconds since 1970, digits only, up to year 9999),
+# else the committer date of the commit. It is never the wall clock. Converting it needs GNU date.
 # GOFLAGS, read by the Go toolchain, adds build flags to every binary: GOFLAGS="-trimpath -buildvcs=false" makes the
 # binaries reproducible (no build directory in them, no version control stamp). Unset, they keep both, as released.
 set -euo pipefail
@@ -17,10 +19,21 @@ set -euo pipefail
 item="${1:?item: flagd or flagd-proxy}"
 version_no_prefix="${2:?version without the v}"
 commit="${3:?commit}"
-date="${4:?date}"
+date="${4:-}"
 out="${5:-.}"
 source="${6:-}"
 platforms="${RELEASE_PLATFORMS:-}"
+
+if [ -z "${date}" ]; then
+  if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+    [[ "${SOURCE_DATE_EPOCH}" =~ ^[0-9]{1,12}$ ]] && [ "$((10#${SOURCE_DATE_EPOCH}))" -le 253402300799 ] ||
+      { echo "SOURCE_DATE_EPOCH \"${SOURCE_DATE_EPOCH}\" is not a number of seconds since 1970, up to year 9999" >&2; exit 1; }
+    seconds="${SOURCE_DATE_EPOCH}"
+  else
+    seconds="$(git log -1 --format=%ct "${commit}")"
+  fi
+  date="$(date -u -d "@$((10#${seconds}))" +%FT%TZ)"
+fi
 
 version="v${version_no_prefix}"
 build_flags=(-a -ldflags "-X main.version=${version} -X main.commit=${commit} -X main.date=${date}")

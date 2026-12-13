@@ -5,6 +5,7 @@ import (
 	"debug/buildinfo"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -149,16 +150,34 @@ func TestDateWithoutCommitOrEpochIsUnknown(t *testing.T) {
 	require.Equal(t, "unknown", fields[3], "the date stamped by the binary")
 }
 
-// TestInvalidSourceDateEpochFails pins that a SOURCE_DATE_EPOCH that is not a number of seconds stops the build.
+// TestInvalidSourceDateEpochFails pins that a SOURCE_DATE_EPOCH which is not digits of seconds up to the end of year 9999
+// stops the build before anything is generated.
 func TestInvalidSourceDateEpochFails(t *testing.T) {
-	t.Setenv("SOURCE_DATE_EPOCH", "yesterday")
+	for _, epoch := range []string{"-5", "abc", "1e3", "1767225600.5", " 1767225600", "253402300800", "99999999999999"} {
+		t.Run(epoch, func(t *testing.T) {
+			t.Setenv("SOURCE_DATE_EPOCH", epoch)
+			f := setup(t, "file", "flagdformat", "flagdeval", "ofrep")
+			opts, _ := options(t)
+			opts.Date = ""
+
+			_, err := Run(ctx, f.load(t), opts)
+
+			require.ErrorContains(t, err, "SOURCE_DATE_EPOCH")
+			require.NoDirExists(t, filepath.Join(f.dir, "out"), "nothing is generated")
+		})
+	}
+}
+
+// TestLastSecondOfYear9999 pins the largest SOURCE_DATE_EPOCH the Builder accepts.
+func TestLastSecondOfYear9999(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "253402300799")
 	f := setup(t, "file", "flagdformat", "flagdeval", "ofrep")
 	opts, _ := options(t)
 	opts.Date = ""
 
-	_, err := Run(ctx, f.load(t), opts)
+	bin, _ := build(t, f, opts)
 
-	require.ErrorContains(t, err, "SOURCE_DATE_EPOCH")
+	require.Equal(t, "9999-12-31T23:59:59Z", runFields(t, bin)[3])
 }
 
 // runFields runs the binary, which prints its name, version, commit, date and component count, and returns the fields.

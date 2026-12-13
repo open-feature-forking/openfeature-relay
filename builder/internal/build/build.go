@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,6 +58,12 @@ func (e *NoSourceError) Error() string {
 
 // Run builds the distribution of the manifest.
 func Run(ctx context.Context, m *manifest.Manifest, opts Options) (Result, error) {
+	// a bad SOURCE_DATE_EPOCH stops the build before anything is generated or resolved
+	if opts.Date == "" {
+		if _, _, err := sourceDateEpoch(); err != nil {
+			return Result{}, err
+		}
+	}
 	// the Go Toolchain runs in the source directory, so the paths handed to it are absolute
 	sourceDir, err := filepath.Abs(generate.OutputDirOf(m, opts.Generate))
 	if err != nil {
@@ -203,26 +210,42 @@ func ldflags(m *manifest.Manifest, opts Options) (string, error) {
 	return "-X " + quoteFlag("main.version="+version) + " -X " + quoteFlag("main.commit="+commit) + " -X " + quoteFlag("main.date="+date), nil
 }
 
-// defaultDate is the build date when none is given: SOURCE_DATE_EPOCH when it is set and not empty, the committer date
-// of the commit that dir is at, or "unknown" outside a repository. The wall clock is never used, so one commit builds
-// one date.
+// maxEpoch is the last second of year 9999, the last year RFC 3339 writes with four digits.
+const maxEpoch = 253402300799
+
+var epochPattern = regexp.MustCompile(`^[0-9]{1,12}$`)
+
+// sourceDateEpoch returns SOURCE_DATE_EPOCH as seconds since 1970, and whether it is set. An empty value counts as unset.
+// Only digits are accepted, up to the last second of year 9999.
+func sourceDateEpoch() (int64, bool, error) {
+	epoch := os.Getenv("SOURCE_DATE_EPOCH")
+	if epoch == "" {
+		return 0, false, nil
+	}
+	seconds, err := strconv.ParseInt(epoch, 10, 64)
+	if !epochPattern.MatchString(epoch) || err != nil || seconds > maxEpoch {
+		return 0, false, fmt.Errorf("SOURCE_DATE_EPOCH %q is not a number of seconds since 1970, up to 253402300799 (the end of year 9999)", epoch)
+	}
+	return seconds, true, nil
+}
+
+// defaultDate is the build date when none is given: SOURCE_DATE_EPOCH when it is set, else the committer date of the
+// commit that dir is at, else "unknown" outside a repository. The wall clock is never used, so one commit builds one date.
 func defaultDate(dir string) (string, error) {
-	if epoch := os.Getenv("SOURCE_DATE_EPOCH"); epoch != "" {
-		seconds, err := strconv.ParseInt(epoch, 10, 64)
-		if err != nil || seconds < 0 {
-			return "", fmt.Errorf("SOURCE_DATE_EPOCH %q is not a number of seconds since 1970", epoch)
+	seconds, set, err := sourceDateEpoch()
+	if err != nil {
+		return "", err
+	}
+	if !set {
+		cmd := exec.Command("git", "log", "-1", "--format=%ct")
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		if err != nil {
+			return "unknown", nil
 		}
-		return time.Unix(seconds, 0).UTC().Format(time.RFC3339), nil
-	}
-	cmd := exec.Command("git", "log", "-1", "--format=%ct")
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
-		return "unknown", nil
-	}
-	seconds, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
-	if err != nil {
-		return "unknown", nil
+		if seconds, err = strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64); err != nil {
+			return "unknown", nil
+		}
 	}
 	return time.Unix(seconds, 0).UTC().Format(time.RFC3339), nil
 }
