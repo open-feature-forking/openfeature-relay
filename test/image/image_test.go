@@ -311,6 +311,44 @@ func TestReferenceImageRuns(t *testing.T) {
 	}
 }
 
+// shutdownBudget is the longest a clean flagd shutdown takes (docs/relay/architecture.md, "Shutdown").
+const shutdownBudget = 11 * time.Second
+
+// TestReferenceImageStopsCleanlyReadOnly (#370, item 8): the image runs with a read-only root filesystem and, with
+// flagd as PID 1, a SIGTERM from the engine's stop ends it with exit code 0 within the shutdown budget, not with the
+// SIGKILL the engine sends when the grace period runs out.
+func TestReferenceImageStopsCleanlyReadOnly(t *testing.T) {
+	requireDocker(t)
+	tag := loadLocal(t, "minimal-shape", generate(t, "minimal-shape"), false)
+
+	flags := t.TempDir()
+	require.NoError(t, os.Chmod(flags, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(flags, "flags.json"),
+		[]byte(`{"flags":{"f":{"state":"ENABLED","variants":{"on":true},"defaultVariant":"on"}}}`), 0o644)) //nolint:gosec // read by the image's user
+
+	name := fmt.Sprintf("relay-image-test-stop-%d-%d", os.Getpid(), time.Now().UnixNano())
+	out, err := run(t, "", nil, engine, "run", "--detach", "--read-only", "--name", name,
+		"-v", flags+":/flags:ro,z", tag, "start", "--uri", "file:/flags/flags.json")
+	require.NoError(t, err, out)
+	t.Cleanup(func() { _ = exec.Command(engine, "rm", "--force", name).Run() })
+
+	require.Eventually(t, func() bool {
+		logs, _ := run(t, "", nil, engine, "logs", name)
+		return strings.Contains(logs, "listening at")
+	}, 30*time.Second, 200*time.Millisecond, "flagd starts on a read-only root filesystem")
+
+	began := time.Now()
+	// the grace period is longer than the budget, so that a process which ignores SIGTERM is not mistaken for a clean stop
+	out, err = run(t, "", nil, engine, "stop", "--time", "30", name)
+	require.NoError(t, err, out)
+	took := time.Since(began)
+
+	code, err := run(t, "", nil, engine, "inspect", "--format", "{{.State.ExitCode}}", name)
+	require.NoError(t, err, code)
+	require.Equal(t, "0", strings.TrimSpace(code), "flagd exits cleanly on SIGTERM")
+	require.Less(t, took, shutdownBudget, "flagd stops within the shutdown budget")
+}
+
 // binaryName is the dist.binary of a manifest, flagd when it names none.
 func binaryName(t *testing.T, manifest string) string {
 	t.Helper()
