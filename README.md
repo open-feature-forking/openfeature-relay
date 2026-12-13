@@ -89,21 +89,25 @@ Values are the median of the rounds, with the range in brackets; the Δ is flagd
 | OFREP single, 10,000/s: p50 | 0.08 ms (0.08–0.08) | 0.15 ms (0.15–0.15) | **+81%** |
 | OFREP bulk (100 flags) at 10,000/s: achieved | 7,962/s (7,941–7,983), p99 326 ms | 9,989/s (9,977–10,000), p99 3.8 ms | +25% |
 | `FetchAllFlags`, 10,000 flags, 10/s: p50 | 21.6 ms (21.5–21.8) | 22.1 ms (21.5–22.7) | +2.1% |
-| A flag file change on all 20 sync streams, 10,000 flags: max | 686 ms (634–738) | 756 ms (744–769) | **+10%** |
+| A change to a 10,000-flag file, from the server seeing it to all 20 sync streams: p50 | 428 ms (418–438) | 480 ms (466–493) | **+12%** |
 | Ceiling at 50,000/s offered, gRPC with targeting | 30,883/s (30,541–31,225) | 37,300/s (37,297–37,302) | +21% |
 | _flagd-minimal-wasm (experimental): ready, 100 flags_ | 26.1 ms | _1,001 ms (999–1,003)_ | **+3740%** |
 | _flagd-minimal-wasm (experimental): idle RSS, 100 flags_ | 62.8 MB | _120 MB (82.4–158)_ | **+91%** |
+| _flagd-minimal-wasm (experimental): a change to a 10,000-flag file, seen to all 20 sync streams: p50_ | 428 ms | _460 ms (459–460)_ | **+7%** |
 
 flagd-minimal is slower than v0.19.0 in these places:
 
 - it needs 18–28% longer to become ready with 10,000 flags;
-- a change to a 10,000-flag file takes up to 10% longer to reach every sync stream, with 8% more CPU while it does;
+- once the server has seen a change to a 10,000-flag file, it takes 12% longer at the median and 19% longer at the max until every sync stream has it, with 8% more CPU while it does;
+- with RPC and OFREP load alongside (the mixed run), a change it has seen reaches all 100 sync streams in 15 ms instead of 12.5 ms at the median, a difference near the 1 ms resolution of the server log this is timed from;
 - the median of a single OFREP evaluation at 10,000/s is 0.15 ms instead of 0.08 ms, with the same p99;
 - the median of a plain gRPC evaluation at 1000/s is 4.5% higher (0.254 ms instead of 0.243 ms), and the p95 with targeting at 5000/s 10% higher.
 
 Everywhere else it was as fast or faster with the same or up to 35% less CPU, used less memory (about half under evaluation load), and sustained more load where v0.19.0 fell behind.
-flagd-minimal-wasm, the experimental WASM evaluator, matches flagd-minimal's latency and CPU, but takes about 1 s to become ready and uses more memory than v0.19.0: 14–150% more when idle and 5–50% more under load.
-The time from a flag file change to the sync streams varied between 39 ms and 1 s on every server, so it is not compared beyond the 10,000-flag case above.
+flagd-minimal-wasm, the experimental WASM evaluator, matches flagd-minimal's latency and CPU, but takes about 1 s to become ready, uses more memory than v0.19.0 (14–150% more when idle and 5–50% more under load), and takes 7% longer at the median and 13% longer at the max to get a seen change to a 10,000-flag file to every sync stream.
+With `-f file:`, every server polls the flag file once a second (the `fileinfo` trigger), so a change waits up to 1 s before the server sees it; this run measured waits of 28 ms to 1 s, depending on where the changes fell in the poll interval.
+The change times above are therefore taken from the server log line for the change, which leaves that wait out.
+With 10 and 100 flags and no other load, every server got a seen change to all 100 streams within 4–18 ms.
 No request failed in any run, and no server dropped a request below 10,000/s.
 The script is [`test/perfcheck`](test/perfcheck/README.md); the full tables are in [`test/perfcheck/results/2026-12-13-flagd-0.19.0.md`](test/perfcheck/results/2026-12-13-flagd-0.19.0.md), and the method and discussion in [#399](https://github.com/open-feature-forking/openfeature-relay/issues/399).
 
