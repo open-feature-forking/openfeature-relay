@@ -276,10 +276,42 @@ run_impl() { # impl round
   done
 }
 
+# wait_quiet holds the first round until no build or test run of another tool is running (by process name; Maven runs
+# as java) and the 1-minute load average is below QUIET_LOAD, for at most QUIET_WAIT seconds; then it starts anyway.
+# The outcome goes to env.txt.
+QUIET_LOAD=${QUIET_LOAD:-1.5}
+QUIET_WAIT=${QUIET_WAIT:-600}
+busy_builds() {
+  pgrep -a -x 'cargo|rustc|java|mvn|dotnet|pytest' || true
+  pgrep -a -f '^python[0-9.]* (-m pytest|\S*/pytest)( |$)' || true
+}
+wait_quiet() {
+  local start=$SECONDS load builds
+  while :; do
+    load=$(cut -d' ' -f1 /proc/loadavg)
+    builds=$(busy_builds)
+    if [[ -z $builds ]] && awk -v l="$load" -v max="$QUIET_LOAD" 'BEGIN { exit !(l < max) }'; then
+      echo "quiet check: passed after $((SECONDS - start)) s, loadavg $(cat /proc/loadavg)" >>"$OUT/env.txt"
+      return 0
+    fi
+    if ((SECONDS - start >= QUIET_WAIT)); then
+      {
+        echo "quiet check: NOT quiet after $QUIET_WAIT s, started anyway; loadavg $(cat /proc/loadavg)"
+        [[ -n $builds ]] && echo "$builds" | cut -c1-200 | sed 's/^/  running: /'
+      } >>"$OUT/env.txt"
+      log "not quiet after ${QUIET_WAIT}s (loadavg $load), starting anyway"
+      return 0
+    fi
+    log "waiting for a quiet machine: loadavg $load${builds:+, builds running}"
+    sleep 15
+  done
+}
+
 main() {
   prepare
   record_env
   images
+  wait_quiet
   local round impl
   for round in $(seq 1 "$ROUNDS"); do
     log "round $round, loadavg $(cut -d' ' -f1-3 /proc/loadavg)"
