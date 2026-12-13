@@ -180,7 +180,7 @@ func (r *Runtime) WaitAccepted(ctx context.Context, source, version string) erro
 	}
 	for {
 		if err := r.lockContext(ctx); err != nil {
-			return fmt.Errorf("source %q was not delivered at version %q: %w", source, version, err)
+			return fmt.Errorf("source %q was not delivered at version %q: %w", secret.SourceName(source), version, err)
 		}
 		if r.accepted[source] == version {
 			r.mu.Unlock()

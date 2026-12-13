@@ -2,6 +2,7 @@ package secret
 
 import (
 	"errors"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -21,16 +22,19 @@ import (
 //  1. Without "://", without "@" and without ":" the text is a file path or a Kubernetes namespace/name: it is shown
 //     as it is, up to its first "?" or "#". So is a Windows drive path. The scheme "file" (in any case) is read by
 //     what follows it: "/" is a path and shown as it is; "//" and an authority is read as below; anything else is
-//     shown as it is if it has no "@" and no ":", and as "file:redacted" otherwise.
+//     shown as it is if it has no "@" and no ":" (after a drive such as "C:/", no "@" and no further ":"), and as
+//     "file:redacted" otherwise.
 //  2. An S without any "@" is shown as strict(S').
-//  3. An S with an "@" after its first "?" or "#" shows nothing of S: "redacted". That "@" may end a password that
-//     holds "?" or "#", or be an email address in a query.
-//  4. Otherwise the "@" is in S'. If H is a plain host without a port and the text after H holds no ":", it is in a
-//     path ("https://host/@scope/f.json") and S' is shown as strict(S'). If not, S' is shown as strict(T), T the text
-//     after its last "@": the userinfo, user name included, is everything up to it.
+//  3. Let L be the last "@" of S. It is text of a path or a query, and S' is shown as strict(S'), if H is a plain host
+//     without a port, S' has a path, no ":" comes between H and L, and none in the segment after L up to its first "/"
+//     ("https://host/@scope/f.json", "https://host/f.json?user=me@corp.com").
+//  4. Otherwise an "@" after the first "?" or "#" shows nothing of S: "redacted", because it may end a password that
+//     holds "?" or "#".
+//  5. Otherwise the "@" is in S', and S' is shown as strict(T), T the text after its last "@": the userinfo, user name
+//     included, is everything up to it.
 //
-// strict(X) is the longest prefix of X that matches HOST[:PORT][/PATH]: HOST is letters and digits of any script,
-// dots, hyphens and underscores, or a bracketed IPv6 with an optional zone ("%25eth0"), PORT is one to five digits and
+// strict(X) is the longest prefix of X that matches HOST[:PORT][/PATH]: HOST is letters, combining marks and digits of any script,
+// dots, hyphens and underscores, or a bracketed IPv6 address that parses as one, with an optional zone ("%25eth0"), PORT is one to five digits and
 // PATH is any text up to a "?", a "#", a blank or a control character; "redacted" if X does not start with a HOST.
 // See docs/relay/source-credentials.md for what this costs.
 func RedactURI(raw string) string {
@@ -42,7 +46,7 @@ func RedactURI(raw string) string {
 		case strings.HasPrefix(r, "///"), strings.HasPrefix(r, "/") && !strings.HasPrefix(r, "//"):
 			return upToQuery(raw)
 		case strings.HasPrefix(r, "//"):
-		case !strings.ContainsAny(r, "@:"):
+		case !strings.ContainsAny(r, "@:"), isDrivePath(r) && !strings.ContainsAny(r[2:], "@:"):
 			return upToQuery(raw)
 		default:
 			return "file:redacted"
@@ -63,17 +67,37 @@ func RedactURI(raw string) string {
 	if i := strings.Index(authority, "/"); i >= 0 {
 		authority = authority[:i]
 	}
+	last := strings.LastIndex(rest, "@")
 	switch {
-	case !strings.Contains(rest, "@"):
+	case last < 0:
+		return scheme + strict(trimmed)
+	case pathAt(rest, trimmed, authority, last):
 		return scheme + strict(trimmed)
 	case strings.Contains(rest[len(trimmed):], "@"):
-		// an "@" after the first "?" or "#" may end a password that holds one of them, or be an email address
+		// an "@" after the first "?" or "#" may end a password that holds one of them
 		return scheme + "redacted"
-	case !strings.Contains(authority, "@") && hostOnly.MatchString(authority) && !strings.Contains(trimmed[len(authority):], ":"):
-		return scheme + strict(trimmed) // an "@" in the path
 	default:
 		return scheme + strict(trimmed[strings.LastIndex(trimmed, "@")+1:])
 	}
+}
+
+// pathAt reports whether the last "@" of rest is text of a path or of a query, not the end of a userinfo: the text
+// before the first "/" is a plain host without a port, there is a path, no ":" comes before the "@" (a password
+// would be after one) and none in the first segment after it (a host with a port would be).
+func pathAt(rest, trimmed, authority string, last int) bool {
+	if len(trimmed) == len(authority) || !isHostOnly(authority) || strings.Contains(rest[len(authority):last], ":") {
+		return false
+	}
+	tail := upToQuery(rest[last+1:])
+	if i := strings.Index(tail, "/"); i >= 0 {
+		tail = tail[:i]
+	}
+	return !strings.Contains(tail, ":")
+}
+
+// isDrivePath reports whether s starts with a Windows drive and a separator.
+func isDrivePath(s string) bool {
+	return len(s) >= 3 && (s[0] >= 'a' && s[0] <= 'z' || s[0] >= 'A' && s[0] <= 'Z') && s[1] == ':' && (s[2] == '\\' || s[2] == '/')
 }
 
 func upToQuery(s string) string {
@@ -88,8 +112,7 @@ func isPlainText(raw string) bool {
 	if strings.Contains(raw, "@") {
 		return false
 	}
-	if len(raw) >= 3 && (raw[0] >= 'a' && raw[0] <= 'z' || raw[0] >= 'A' && raw[0] <= 'Z') && raw[1] == ':' &&
-		(raw[2] == '\\' || raw[2] == '/') {
+	if isDrivePath(raw) {
 		return true
 	}
 	return !strings.Contains(raw, ":")
@@ -106,7 +129,7 @@ func isScheme(s string) bool {
 	return s != ""
 }
 
-const hostPattern = `(?:[\p{L}\p{N}](?:[\p{L}\p{N}._-]*[\p{L}\p{N}])?|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?:%25[A-Za-z0-9._~-]+)?\])`
+const hostPattern = `(?:[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}._-]*[\p{L}\p{M}\p{N}])?|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?:%25[A-Za-z0-9._~-]+)?\])`
 
 var (
 	strictAddress = regexp.MustCompile(`^` + hostPattern + `(?::[0-9]{1,5})?(?:/[^?#\s\x00-\x1f\x7f]*)?`)
@@ -115,10 +138,27 @@ var (
 
 // strict is the part of x that matches the grammar of an address, which is all that is shown of it.
 func strict(x string) string {
-	if m := strictAddress.FindString(x); m != "" {
+	if m := strictAddress.FindString(x); m != "" && validBracket(m) {
 		return m
 	}
 	return "redacted"
+}
+
+// isHostOnly reports whether x is a host and nothing else.
+func isHostOnly(x string) bool { return hostOnly.MatchString(x) && validBracket(x) }
+
+// validBracket reports whether a bracketed host at the start of x is an IPv6 address, which a userinfo that opens a
+// bracket and closes it after a password is not (user "[::1", password "]/x" reads "[::1:]/x").
+func validBracket(x string) bool {
+	if !strings.HasPrefix(x, "[") {
+		return true
+	}
+	end := strings.Index(x, "]")
+	if end < 0 {
+		return false
+	}
+	_, err := netip.ParseAddr(strings.Replace(x[1:end], "%25", "%", 1))
+	return err == nil
 }
 
 // RedactError returns err with the URL of a *url.Error redacted. The standard library repeats the request URL in such
