@@ -140,6 +140,35 @@ OTel-aligned keys (recommended for new dashboards):
 - `feature_flag.flagd.sync.uri` - same as `flagd.sync.uri` (also sanitized)
 - `feature_flag.flagd.sync.selector` - same as `flagd.sync.selector`
 
+### Panics of components
+
+A panic in a component ends only what it can be shown not to share with the rest. The runtime contains a panic where the state it could leave behind is isolated, counts it, and logs it; everywhere else the process exits.
+
+- `feature_flag.flagd.panics_recovered` - Panics the runtime contained. Attribute `component`:
+    - `event_sink`: `Deliver` runs in the pipeline's goroutine with no lock of the runtime or of the pipeline held, and the pipeline's state is changed only after it returns. The batch is counted in `feature_flag.flagd.event_sink.dropped` with reason `panic` and is not retried; the next batch goes to the same sink.
+    - `fetch_trigger`: a trigger runs in a goroutine of its own with no lock held and talks to the provider only through the non-blocking signal. A panic of the trigger, or of its outcome observer, counts as a failed run: it runs again after the retry backoff. A trigger that panics every time leaves the source serving its last flags and ready; only `staleAfter` marks that source stale.
+    - `fetcher`: `Fetch` runs under the provider's fetch lock, which a panic releases, and the provider changes none of its state before `Fetch` returns. The fetch counts as failed, as one that returned an error.
+    - `http_handler`: a handler of the flag evaluation, flag sync, OFREP, event collector or management port HTTP server, and the management port of `flagd-proxy`. The request fails with 500 (a plain text body, `internal server error`; before, the connection was dropped) and no panic text, or, when its response has started, ends as an aborted request or stream. State shared between requests is the handler's own to keep consistent, and a goroutine a handler starts itself is not covered.
+
+A component that keeps panicking is logged in full (with the stack) once, then one line a minute with the count; the counter counts every panic. The count line is written by the next panic after the minute, not by a timer, so panics that are not followed by another one are in the counter but not in a line. Each server and each provider has its own limiter.
+
+The log line of a contained panic holds the type of the panic value, its message and the stack. URIs in the message are reduced to scheme,
+host and path, and the `ErrorLog` of those HTTP servers goes through the relay's logger with the same reduction. A secret that is not in a
+URI cannot be found, so a component must not put one in a panic. This holds for the lines the relay writes; it does not hold for what Go
+prints when the process dies of a panic nobody recovered (below), and not for the gRPC server of `flagd-proxy`.
+
+Not contained:
+
+- **A panic in a configuration format's `Accept` ends the process with exit code 2** after one log line that names the format and the source
+  (without userinfo and query), the type and redacted message of the panic, and the stack. The runtime recovers only to write that line, and
+  then calls `os.Exit`. The format may have committed to the store before it panicked, which leaves the flags, the readiness and the change
+  events disagreeing, or it may hold a lock of its own that every later delivery then waits for while the runtime reports ready; the runtime
+  cannot tell. The exit skips the shutdown hooks (the telemetry flush and the close of the event sinks, so events they still hold are lost)
+  and the drain of the endpoints: the delivery goroutine that panicked is one of the members a shutdown waits for, the runtime's lock is
+  held, and the hooks and endpoints would act on unknown state. Whatever supervises flagd starts it again.
+- A panic in flagd's own code, in a goroutine a component starts for itself, and a fatal runtime error such as an out-of-memory: Go ends the process and prints the raw panic value.
+- A panic in a handler of a gRPC server: grpc-go does not recover it, so a panic in a unary or a streaming handler ends the process (checked against `flagd-proxy`'s server, which is the only `grpc.Server` that serves flag data; the endpoints of the relay are connect handlers on `net/http`). The control API of the testbed is not wrapped either; it is a test tool, not an endpoint of a distribution.
+
 ## Traces
 
 flagd creates the following spans as part of a trace:

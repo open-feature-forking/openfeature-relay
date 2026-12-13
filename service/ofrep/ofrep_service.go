@@ -10,6 +10,7 @@ import (
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/events"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/service"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/store"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/telemetry"
@@ -116,13 +117,14 @@ func NewOfrepService(
 	}
 	mux.Handle("/", evaluateHandler)
 
-	var h http.Handler = mux
+	h := panics.HTTP(mux, cfg.Logger, panics.HTTPCounter(cfg.Telemetry))
 	if cfg.HTTPMiddleware != nil {
 		h = cfg.HTTPMiddleware(h)
 	}
 	h = corsMiddleware.Handler(h)
 
 	server := http.Server{
+		ErrorLog:          panics.ErrorLog(cfg.Logger),
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
 		Handler:           h,
 		ReadHeaderTimeout: 3 * time.Second,

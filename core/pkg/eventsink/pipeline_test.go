@@ -376,3 +376,27 @@ func TestValidateDeclarations(t *testing.T) {
 	require.NoError(t, eventsink.ValidateDeclarations(fakeFactory{}))
 	require.Error(t, eventsink.ValidateDeclarations(fakeFactory{kinds: []events.Kind{}}))
 }
+
+// TestPanickingDeliverDropsTheBatchAndGoesOn: a Deliver that panics drops its batch with the reason panic, as a
+// permanent error does, without retrying it; the pipeline delivers the next batch.
+func TestPanickingDeliverDropsTheBatchAndGoesOn(t *testing.T) {
+	sink := &fakeSink{fail: func(attempt int) error {
+		if attempt == 1 {
+			panic("sink bug")
+		}
+		return nil
+	}}
+	p, bus, drops := start(t, sink, map[string]any{"batchSize": 2, "flushInterval": time.Hour})
+	bus.Publish(evaluation(0))
+	bus.Publish(evaluation(1))
+	require.Eventually(t, func() bool { return drops.Count(eventsink.ReasonPanic) == 2 }, 5*time.Second, time.Millisecond)
+
+	bus.Publish(evaluation(2))
+	bus.Publish(evaluation(3))
+	require.NoError(t, closeWithin(t, p, 5*time.Second))
+
+	require.Equal(t, 2, sink.attempts(), "the batch that panicked is not retried")
+	require.Equal(t, 2, count(sink.received()), "the next batch is delivered")
+	require.Equal(t, 2, drops.Total())
+	require.True(t, sink.closed, "the sink is closed on shutdown as before")
+}

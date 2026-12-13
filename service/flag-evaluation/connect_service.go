@@ -18,6 +18,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/service"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/store"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/telemetry"
@@ -264,7 +265,10 @@ func (s *ConnectService) setupHandler(svcConf service.Configuration) {
 		svcHandler = http.MaxBytesHandler(svcHandler, svcConf.MaxRequestBodyBytes)
 	}
 
+	svcHandler = panics.HTTP(svcHandler, s.logger, panics.HTTPCounter(s.telemetry))
+
 	s.server = &http.Server{
+		ErrorLog:          panics.ErrorLog(s.logger),
 		ReadHeaderTimeout: time.Second,
 		// slowloris/slow-client DoS protection; safe for server streams
 		ReadTimeout:    5 * time.Second,
@@ -356,7 +360,7 @@ func (s *ConnectService) startMetricsServer(ctx context.Context, svcConf service
 	}
 	s.metricsServer = flagdService.NewManagementServer(svcConf.ManagementPort, func() bool {
 		return s.readinessEnabled && svcConf.ReadinessProbe()
-	}, metrics)
+	}, metrics, flagdService.WithPanics(s.logger, panics.HTTPCounter(s.telemetry)))
 
 	return serveWithShutdown(ctx, s.metricsServer, s.metricsServer.ListenAndServe)
 }
