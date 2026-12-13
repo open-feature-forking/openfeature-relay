@@ -136,6 +136,17 @@ A Kubernetes `grpc` readiness probe now keeps the pod out of rotation until flag
 With a slow source the pod stays unready, and is not restarted, because a failing readiness probe does not restart a pod.
 If you use that probe as a liveness probe, switch it to `/healthz`, or flagd is restarted while a source is slow.
 
+#### The systemd unit runs flagd as an unprivileged, sandboxed user
+
+**Security fix.** Released flagd's unit runs as root with no sandbox; a flag daemon needs none of it.
+
+`systemd/flagd.service` now sets `DynamicUser=yes`, `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes` and `ReadOnlyPaths=/etc/flagd`.
+flagd runs as a user that systemd creates for the service, reads the flag configuration in `/etc/flagd` and writes nowhere.
+`make install` installs the unit and the configuration with mode 0644 so that this user can read them.
+A flag file that only root can read, a source outside `/etc/flagd` that the user cannot read (a path under `/home` is hidden), or a port below 1024 stops working.
+Make the file readable, move it under `/etc/flagd`, or override the unit with `systemctl edit flagd`.
+A unit you installed earlier is not changed until you install the new one and then run `systemctl daemon-reload && systemctl restart flagd`: until then flagd keeps running as root.
+
 ### Visible to clients, unlikely to break them
 
 #### Flag sync's `Last-Modified` moves only on a configuration change

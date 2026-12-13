@@ -14,6 +14,7 @@ Each item says why it differs from released flagd: a **correctness fix** (flagd'
 - [ ] **Security fix.** `$ref`s that expand the document beyond 64 MiB are rejected as a broken `$evaluators`; flagd expands without bound. A cycle of references and a missing evaluator are still accepted and left unresolved, with a warning (UC-018 BR-012, #361).
 - [ ] **Security fix.** Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect: a redirect to another host, to a subdomain, or from https to http on the same host no longer carries them, where flagd sent the configured headers and the OAuth token on any redirect and `Authorization` to a subdomain or over http on the same host (#362, #380).
 - [ ] **Correctness fix.** The gRPC health check follows `/readyz`: the health service on the management port answers `NOT_SERVING` for the service `""` until every source has delivered and while flagd shuts down, where flagd always answered `SERVING`; a `grpc` readiness probe now keeps the pod out of rotation until flagd is ready, and a `grpc` liveness probe should be switched to `/healthz` (#364, #375).
+- [ ] **Security fix.** The systemd unit runs flagd as an unprivileged, sandboxed user: `systemd/flagd.service` sets `DynamicUser=yes`, `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp` and a read-only `/etc/flagd`, where released flagd's unit runs as root without sandboxing; a flag file only root can read, a source under `/home`, or a port below 1024 no longer works (#370).
 
 **Visible to clients, unlikely to break them**
 - [ ] **Correctness fix.** Flag sync's `Last-Modified` moves only on a configuration change (UC-004 Q10, #71).
@@ -50,6 +51,8 @@ Each item says why it differs from released flagd: a **correctness fix** (flagd'
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 Provider migration is a follow-up (#156); this list stays the input for its migration guide.
+
+
 
 
 
