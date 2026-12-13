@@ -1,0 +1,290 @@
+#!/usr/bin/env bash
+# Performance checkup: flagd-minimal built from this checkout against the latest released flagd (#399).
+#
+# Both servers run as native binaries with the same flag files, the same CPU pinning and GOMAXPROCS, under the same k6
+# load at fixed arrival rates (k6/perf.js). Rounds are interleaved: released, minimal, released, minimal, ...
+#
+#   test/perfcheck/run.sh            the full run (ROUNDS rounds, WARMUP + DURATION seconds per measurement)
+#   test/perfcheck/run.sh --smoke    one round, 2 s warm-up, 10 s per measurement, no images: proves the script works
+#
+# Everything is kept under OUT (default ~/.cache/relay-perfcheck/<UTC time>): env.txt, results.jsonl, the k6 summaries
+# and console logs, the server logs and summary.md. Downloads are cached in ~/.cache/relay-perfcheck/dl.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+HERE="$ROOT/test/perfcheck"
+SMOKE=0
+[[ "${1:-}" == "--smoke" ]] && SMOKE=1
+
+FLAGD_VERSION=${FLAGD_VERSION:-0.19.0}
+K6_VERSION=${K6_VERSION:-2.3.0}
+ROUNDS=${ROUNDS:-3}
+WARMUP=${WARMUP:-10}
+DURATION=${DURATION:-20}
+IMAGES=${IMAGES:-1}
+# The servers, in the order of each round. minimal-wasm (flagd-minimal-wasm, the experimental WASM evaluator, FR-064)
+# is opt-in: IMPLS="released minimal minimal-wasm".
+IMPLS=${IMPLS:-"released minimal"}
+if ((SMOKE)); then ROUNDS=1 WARMUP=2 DURATION=10 IMAGES=0; fi
+
+# CPU layout of the machine this was written for (lscpu -e): 0-3 P-cores, 4-11 E-cores, 12-15 LP-E cores. The server
+# gets the P-cores, k6 and the helpers the E-cores; the LP-E cores are left to the rest of the system.
+SERVER_CPUS=${SERVER_CPUS:-0-3}
+SERVER_PROCS=${SERVER_PROCS:-4}
+LOADGEN_CPUS=${LOADGEN_CPUS:-4-11}
+LOADGEN_PROCS=${LOADGEN_PROCS:-8}
+
+# Fixed arrival rates (requests per second), the same for every server, chosen from a smoke run so that released
+# flagd sustains them too: it fell behind at Connect 10000/s, OFREP bulk 2000/s and FetchAllFlags of 10,000 flags 50/s.
+# Every rate is one measurement per round.
+RATES_RPC=${RATES_RPC:-"1000 2500 5000"}
+RATES_CONNECT=${RATES_CONNECT:-"1000 2500 5000"}
+RATES_OFREP=${RATES_OFREP:-"1000 2500 5000"}
+RATES_OFREP_BULK=${RATES_OFREP_BULK:-"200 500 1000"}
+RATES_FETCH_SMALL=${RATES_FETCH_SMALL:-"500 1000 2000"}
+RATES_FETCH_LARGE=${RATES_FETCH_LARGE:-"5 10 20"}
+STREAMS=${STREAMS:-100}
+STREAMS_LARGE=${STREAMS_LARGE:-20}
+CHANGE_EVERY=${CHANGE_EVERY:-2s}
+MIXED_RPC_RATE=${MIXED_RPC_RATE:-2000}
+MIXED_OFREP_RATE=${MIXED_OFREP_RATE:-2000}
+VUS=${VUS:-100}
+
+CACHE=${CACHE:-$HOME/.cache/relay-perfcheck}
+OUT=${OUT:-$CACHE/$(date -u +%Y%m%dT%H%M%SZ)$( ((SMOKE)) && echo -smoke)}
+DL="$CACHE/dl"
+mkdir -p "$OUT"/{bin,flags,k6,logs} "$DL"
+RESULTS="$OUT/results.jsonl"
+: >"$RESULTS"
+export GOTMPDIR=${GOTMPDIR:-$CACHE/gotmp}
+mkdir -p "$GOTMPDIR"
+
+log() { printf '%s %s\n' "$(date -u +%T)" "$*" >&2; }
+
+# --- tools and binaries -----------------------------------------------------------------------------------------------
+
+fetch() { # url file
+  [[ -s "$2" ]] && return 0
+  curl -fsSL --retry 3 -o "$2.part" "$1"
+  mv "$2.part" "$2"
+}
+
+prepare() {
+  log "building perfcheck"
+  (cd "$HERE" && GOWORK=off go build -o "$OUT/bin/perfcheck" .)
+  PC="$OUT/bin/perfcheck"
+
+  local impl
+  for impl in $IMPLS; do
+    [[ $impl == released ]] && continue
+    log "building flagd-$impl from $(git -C "$ROOT" rev-parse --short HEAD)"
+    (cd "$ROOT/builder" && GOWORK=off CGO_ENABLED=0 go run ./cmd/relay-builder \
+      --manifest "$ROOT/distributions/flagd-$impl/manifest.yaml" --output "$OUT/bin/$impl" >>"$OUT/logs/build.log" 2>&1)
+  done
+
+  log "fetching flagd v$FLAGD_VERSION"
+  local tgz="flagd_${FLAGD_VERSION}_Linux_x86_64.tar.gz"
+  fetch "https://github.com/open-feature/flagd/releases/download/flagd%2Fv${FLAGD_VERSION}/$tgz" "$DL/$tgz"
+  mkdir -p "$OUT/bin/released"
+  tar -xzf "$DL/$tgz" -C "$OUT/bin/released" ./flagd_linux_x86_64
+  RELEASED="$OUT/bin/released/flagd_linux_x86_64"
+
+  log "fetching k6 v$K6_VERSION"
+  local k6tgz="k6-v${K6_VERSION}-linux-amd64.tar.gz" sums="k6-v${K6_VERSION}-checksums.txt"
+  fetch "https://github.com/grafana/k6/releases/download/v${K6_VERSION}/$k6tgz" "$DL/$k6tgz"
+  fetch "https://github.com/grafana/k6/releases/download/v${K6_VERSION}/$sums" "$DL/$sums"
+  (cd "$DL" && grep " $k6tgz\$" "$sums" | sha256sum -c --quiet -)
+  tar -xzf "$DL/$k6tgz" -C "$OUT/bin" --strip-components=1 "k6-v${K6_VERSION}-linux-amd64/k6"
+  K6="$OUT/bin/k6"
+
+  "$PC" flags -n 100 -out "$OUT/flags/eval-100.json"
+  "$PC" flags -n 10 -out "$OUT/flags/sync-10.json"
+  "$PC" flags -n 10000 -out "$OUT/flags/sync-10000.json"
+  "$PC" protoset -out "$OUT/flags/flagd.protoset"
+}
+
+record_env() {
+  {
+    echo "date: $(date -u +%FT%TZ)"
+    echo "mode: $( ((SMOKE)) && echo smoke || echo full) rounds=$ROUNDS warmup=${WARMUP}s duration=${DURATION}s"
+    echo "host: $(uname -srm)"
+    echo "cpu: $(lscpu | sed -n 's/^Model name: *//p')"
+    echo "power profile: $(powerprofilesctl get 2>/dev/null || echo unknown)"
+    echo "loadavg at start: $(cat /proc/loadavg)"
+    echo "server: taskset -c $SERVER_CPUS, GOMAXPROCS=$SERVER_PROCS"
+    echo "k6 and helpers: taskset -c $LOADGEN_CPUS, GOMAXPROCS=$LOADGEN_PROCS"
+    echo "go: $(go version)"
+    echo "relay checkout: $(git -C "$ROOT" rev-parse HEAD) (origin/main $(git -C "$ROOT" rev-parse origin/main 2>/dev/null || echo unknown))"
+    for impl in $IMPLS; do
+      [[ $impl == released ]] || echo "flagd-$impl: $(sha256sum "$(binary "$impl")" | cut -d' ' -f1) $(stat -c %s "$(binary "$impl")") bytes"
+    done
+    echo "released flagd: v$FLAGD_VERSION archive sha256 $(sha256sum "$DL/flagd_${FLAGD_VERSION}_Linux_x86_64.tar.gz" | cut -d' ' -f1)"
+    echo "released flagd binary: $(sha256sum "$RELEASED" | cut -d' ' -f1) $(stat -c %s "$RELEASED") bytes"
+    echo "k6: $("$K6" version | head -n1), archive sha256 $(sha256sum "$DL/k6-v${K6_VERSION}-linux-amd64.tar.gz" | cut -d' ' -f1)"
+    echo "rates: rpc=[$RATES_RPC] connect=[$RATES_CONNECT] ofrep=[$RATES_OFREP] ofrep-bulk=[$RATES_OFREP_BULK] fetch-10=[$RATES_FETCH_SMALL] fetch-10000=[$RATES_FETCH_LARGE]"
+    echo "streams: $STREAMS (10 and 100 flags), $STREAMS_LARGE (10000 flags), a change every $CHANGE_EVERY; mixed: rpc $MIXED_RPC_RATE/s, ofrep $MIXED_OFREP_RATE/s, $STREAMS streams"
+    echo
+    lscpu -e
+  } >"$OUT/env.txt"
+  for impl in $IMPLS; do
+    emit "{\"scenario\":\"size\",\"impl\":\"$impl\",\"round\":0,\"metrics\":{\"binary_bytes\":$(stat -c %s "$(binary "$impl")")}}"
+  done
+}
+
+emit() { echo "$1" >>"$RESULTS"; }
+
+# Image sizes are not load sensitive: measured once, outside the rounds. The tag is unique to this issue.
+images() {
+  ((IMAGES)) || return 0
+  log "image sizes"
+  local tag=localhost/relay-399-flagd-minimal:perfcheck rel="ghcr.io/open-feature/flagd:v$FLAGD_VERSION"
+  (cd "$ROOT/builder" && GOWORK=off go run ./cmd/relay-builder \
+    --manifest "$ROOT/distributions/flagd-minimal/manifest.yaml" >>"$OUT/logs/build.log" 2>&1)
+  podman build -q -f "$ROOT/builder/reference/Dockerfile" --build-arg DIST_PATH=distributions/flagd-minimal/build \
+    --build-arg VERSION=0.0.0 --build-arg COMMIT="$(git -C "$ROOT" rev-parse --short HEAD)" --build-arg DATE=perfcheck \
+    -t "$tag" "$ROOT" >>"$OUT/logs/build.log" 2>&1
+  podman pull -q "$rel" >>"$OUT/logs/build.log" 2>&1
+  emit "{\"scenario\":\"size\",\"impl\":\"released\",\"round\":0,\"metrics\":{\"image_bytes\":$(podman image inspect --format '{{.Size}}' "$rel")}}"
+  emit "{\"scenario\":\"size\",\"impl\":\"minimal\",\"round\":0,\"metrics\":{\"image_bytes\":$(podman image inspect --format '{{.Size}}' "$tag")}}"
+  podman rmi -f "$tag" >/dev/null 2>&1 || true
+}
+
+# --- servers ----------------------------------------------------------------------------------------------------------
+
+free_ports() {
+  local base
+  for base in $(seq 19410 10 19590); do
+    if ! ss -ltnH | awk '{print $4}' | grep -qE ":($base|$((base + 1))|$((base + 2))|$((base + 3)))\$"; then
+      EVAL_PORT=$base MGMT_PORT=$((base + 1)) SYNC_PORT=$((base + 2)) OFREP_PORT=$((base + 3))
+      return 0
+    fi
+  done
+  log "no four free ports between 19410 and 19593"
+  return 1
+}
+
+binary() { if [[ $1 == released ]]; then echo "$RELEASED"; else echo "$OUT/bin/$1/flagd"; fi; }
+
+SERVER_PID=
+start_server() { # impl flagfile round label
+  local bin
+  bin=$(binary "$1")
+  until free_ports; do sleep 5; done
+  local t0
+  t0=$(date +%s%N)
+  GOMAXPROCS=$SERVER_PROCS taskset -c "$SERVER_CPUS" "$bin" start -f "file:$2" \
+    -p "$EVAL_PORT" -m "$MGMT_PORT" -g "$SYNC_PORT" -r "$OFREP_PORT" >"$OUT/logs/server-$3-$1-$4.log" 2>&1 &
+  SERVER_PID=$!
+  local ready
+  ready=$(run_lg "$PC" ready -url "http://127.0.0.1:$MGMT_PORT/readyz" -since "$t0" | jq .ready_ms)
+  sleep 2
+  local idle
+  idle=$(awk '/^VmRSS:/ {print $2}' "/proc/$SERVER_PID/status")
+  emit "{\"scenario\":\"startup/$4\",\"impl\":\"$1\",\"round\":$3,\"metrics\":{\"ready_ms\":$ready,\"idle_rss_kb\":$idle}}"
+}
+
+stop_server() {
+  kill -TERM "$SERVER_PID" 2>/dev/null || true
+  wait "$SERVER_PID" 2>/dev/null || true
+  SERVER_PID=
+}
+trap 'stop_server' EXIT
+
+run_lg() { GOMAXPROCS=$LOADGEN_PROCS taskset -c "$LOADGEN_CPUS" "$@"; }
+
+# --- measurements -----------------------------------------------------------------------------------------------------
+
+# measure impl round name flagfile [ENV=VALUE...]: one k6 run with the server sampler, and with the changer when the
+# run holds streams. Writes one line to results.jsonl.
+measure() {
+  local impl=$1 round=$2 name=$3 file=$4
+  shift 4
+  local tag="r$round-$impl-${name//[\/@]/_}"
+  local summary="$OUT/k6/$tag.json" console="$OUT/k6/$tag.console.log"
+  log "round $round $impl $name"
+  env "$@" HOST=127.0.0.1 EVAL_PORT="$EVAL_PORT" SYNC_PORT="$SYNC_PORT" OFREP_PORT="$OFREP_PORT" \
+    PROTOSET="$OUT/flags/flagd.protoset" WARMUP="$WARMUP" DURATION="$DURATION" VUS="$VUS" SUMMARY="$summary" \
+    GOMAXPROCS=$LOADGEN_PROCS taskset -c "$LOADGEN_CPUS" "$K6" run -q --no-color --no-usage-report \
+    --console-output="$console" "$HERE/k6/perf.js" >"$OUT/k6/$tag.out" 2>&1 &
+  local k6pid=$!
+  until grep -q '^.*START [0-9]' "$console" 2>/dev/null; do
+    kill -0 "$k6pid" 2>/dev/null || break
+    sleep 0.05
+  done
+  run_lg "$PC" sample -pid "$SERVER_PID" -loadgen-pid "$k6pid" -after "${WARMUP}s" -d "${DURATION}s" >"$OUT/k6/$tag.proc.json" &
+  local sampler=$! changer=
+  if [[ " $* " == *" STREAMS="[1-9]* ]]; then
+    # The last change leaves one interval for the streams to receive it before k6 closes them.
+    run_lg "$PC" changer -file "$file" -after "${WARMUP}s" -every "$CHANGE_EVERY" \
+      -for "$((DURATION - ${CHANGE_EVERY%s}))s" >"$OUT/k6/$tag.changer.json" &
+    changer=$!
+  fi
+  local rc=0
+  wait "$k6pid" || rc=$?
+  wait "$sampler" || true
+  [[ -n $changer ]] && { wait "$changer" || true; }
+  local streams_json='{}'
+  if [[ -n $changer ]]; then
+    streams_json=$("$PC" props -in "$console" -changes "$(jq .changes "$OUT/k6/$tag.changer.json")" \
+      -streams "$(jq '.streams.count // 0' "$summary")")
+  fi
+  jq -c --arg impl "$impl" --argjson round "$round" --arg name "$name" --argjson rc "$rc" \
+    --arg load "$(cut -d' ' -f1-3 /proc/loadavg)" --slurpfile proc "$OUT/k6/$tag.proc.json" \
+    --argjson props "$streams_json" '
+    {scenario: $name, impl: $impl, round: $round, k6_exit: $rc, loadavg: $load,
+     metrics: ((.protocols | to_entries | map(.key as $p | .value | to_entries
+               | map({key: "\($p)_\(.key)", value: .value})) | add // [] | from_entries)
+       + {dropped_iterations: .dropped_iterations}
+       + (if .streams then {first_payload_p50_ms: .streams.first_payload.p50, first_payload_max_ms: .streams.first_payload.max,
+            propagation_p50_ms: .streams.propagation.p50, propagation_p95_ms: .streams.propagation.p95,
+            propagation_max_ms: .streams.propagation.max, stream_errors: .streams.errors} else {} end)
+       + $props + $proc[0])}' "$summary" >>"$RESULTS" || log "no summary for $tag (k6 exit $rc)"
+}
+
+run_impl() { # impl round
+  local impl=$1 round=$2 f kind rate
+
+  f="$OUT/flags/run-eval-100.json"
+  cp "$OUT/flags/eval-100.json" "$f"
+  start_server "$impl" "$f" "$round" eval-100
+  for kind in rpc-bool rpc-targeting connect-bool ofrep-single ofrep-bulk; do
+    local rates=$RATES_RPC
+    [[ $kind == connect-bool ]] && rates=$RATES_CONNECT
+    [[ $kind == ofrep-single ]] && rates=$RATES_OFREP
+    [[ $kind == ofrep-bulk ]] && rates=$RATES_OFREP_BULK
+    for rate in $rates; do measure "$impl" "$round" "$kind@$rate" "$f" MODE=eval KIND="$kind" RATE="$rate"; done
+  done
+  measure "$impl" "$round" "streams-100@$STREAMS" "$f" MODE=streams STREAMS="$STREAMS"
+  measure "$impl" "$round" "mixed@rpc$MIXED_RPC_RATE+ofrep$MIXED_OFREP_RATE+streams$STREAMS" "$f" MODE=mixed \
+    RPC_RATE="$MIXED_RPC_RATE" OFREP_RATE="$MIXED_OFREP_RATE" STREAMS="$STREAMS"
+  stop_server
+
+  local n streams rates_fetch
+  for n in 10 10000; do
+    f="$OUT/flags/run-sync-$n.json"
+    cp "$OUT/flags/sync-$n.json" "$f"
+    start_server "$impl" "$f" "$round" "sync-$n"
+    rates_fetch=$RATES_FETCH_SMALL streams=$STREAMS
+    [[ $n == 10000 ]] && rates_fetch=$RATES_FETCH_LARGE streams=$STREAMS_LARGE
+    for rate in $rates_fetch; do measure "$impl" "$round" "fetch-$n@$rate" "$f" MODE=fetch RATE="$rate"; done
+    measure "$impl" "$round" "streams-$n@$streams" "$f" MODE=streams STREAMS="$streams"
+    stop_server
+  done
+}
+
+main() {
+  prepare
+  record_env
+  images
+  local round impl
+  for round in $(seq 1 "$ROUNDS"); do
+    log "round $round, loadavg $(cut -d' ' -f1-3 /proc/loadavg)"
+    echo "loadavg before round $round: $(cat /proc/loadavg)" >>"$OUT/env.txt"
+    for impl in $IMPLS; do run_impl "$impl" "$round"; done
+  done
+  echo "loadavg at end: $(cat /proc/loadavg)" >>"$OUT/env.txt"
+  "$PC" summarize -in "$RESULTS" -env "$OUT/env.txt" >"$OUT/summary.md"
+  log "done: $OUT/summary.md"
+}
+
+main

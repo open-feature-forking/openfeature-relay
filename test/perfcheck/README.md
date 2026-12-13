@@ -1,0 +1,44 @@
+# Performance checkup: flagd-minimal against released flagd
+
+One repeatable comparison of the relay's `flagd-minimal` distribution, built from this checkout, with the latest released flagd binary (#399). It is run by hand; CI does not run it.
+
+```bash
+test/perfcheck/run.sh --smoke   # one round, 2 s warm-up, 10 s per measurement: proves the script works
+test/perfcheck/run.sh           # the full run: 3 rounds, 10 s warm-up, 20 s per measurement, image sizes
+```
+
+## Method
+
+- Both servers run as native linux/amd64 binaries: flagd-minimal from `distributions/flagd-minimal/manifest.yaml`, and released flagd from its GitHub release archive (`FLAGD_VERSION`, default 0.19.0). `IMPLS="released minimal minimal-wasm"` adds flagd-minimal-wasm (the experimental WASM evaluator) as a third server.
+- The load generator is k6 (`K6_VERSION`, default 2.3.0, the version `make test-load` pins), the static binary from its GitHub release, checked against the release's checksums. `k6/perf.js` holds every scenario.
+- CPU pinning: the server runs on `SERVER_CPUS` (default `0-3`, the P-cores of the machine it was written for) with `GOMAXPROCS=SERVER_PROCS` (4). k6 and the helpers run on `LOADGEN_CPUS` (`4-11`, the E-cores) with `GOMAXPROCS=LOADGEN_PROCS` (8). Check `lscpu -e` and set them for another machine.
+- Load is fixed: k6's `constant-arrival-rate` executor at the same rates for every server. Each measurement runs `WARMUP` seconds at the rate, then `DURATION` seconds that are recorded. Latency percentiles, error rate and dropped iterations come from k6; server CPU (cores) and RSS from `/proc` over the recorded window.
+- Rounds are interleaved: released, minimal, released, minimal, and so on. Every server is restarted for each flag file, which also measures the time to readiness and the idle RSS.
+
+## Scenarios
+
+| Scenario | What clients do |
+|---|---|
+| `rpc-bool`, `rpc-targeting` | gRPC `flagd.evaluation.v2.Service/ResolveBoolean` on a static flag and on a flag with targeting (`ends_with` and `fractional`) |
+| `connect-bool` | the same call over Connect with JSON |
+| `ofrep-single`, `ofrep-bulk` | OFREP evaluation of the targeting flag, and of all 100 flags |
+| `fetch-10`, `fetch-10000` | in-process providers: `FetchAllFlags` with 10 and 10,000 flags |
+| `streams-N` | in-process providers: N held `SyncFlags` streams; time to the first payload and from a flag file change to its arrival |
+| `mixed` | RPC, OFREP and held streams against the same server at once, with flag file changes |
+| `startup/*`, `size` | time from process start to `/readyz`, idle RSS, binary and image size |
+
+The flag file changes come from `perfcheck changer`: every `CHANGE_EVERY` it writes the current Unix milliseconds into the `generation` flag. The file keeps its length, and each change is one write. Each stream subtracts that time from the arrival time. `all_streams_*` is the time until the slowest stream had a change.
+
+`flagd-minimal` serves `flagd.evaluation.v2` only (UC-010, FR-063), and v2 has no `ResolveAll`. That is why bulk evaluation is compared through OFREP.
+
+## Output
+
+Everything goes to `~/.cache/relay-perfcheck/<UTC time>/`:
+
+- `env.txt`: versions, checksums, power profile, load average
+- `results.jsonl`: one line per measurement
+- `k6/`: k6 summaries and console logs
+- `logs/`: server logs
+- `summary.md`: one table per scenario, with the median across rounds, the range, Δ against released flagd, and whether the ranges overlap
+
+Rates, stream counts and durations are environment variables at the top of `run.sh`.

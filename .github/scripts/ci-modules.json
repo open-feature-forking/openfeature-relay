@@ -179,6 +179,10 @@
       "test": "make test-module MODULE=test/middleware-example/distribution",
       "coverage": true
     },
+    "test/perfcheck": {
+      "test": null,
+      "reason": "the performance checkup against released flagd (#399), run by hand; make test does not run it"
+    },
     "test/porttest": {
       "test": "make test-module MODULE=test/porttest",
       "coverage": true
