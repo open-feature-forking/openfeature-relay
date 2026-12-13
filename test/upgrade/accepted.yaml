@@ -8,86 +8,112 @@
 accepted:
   - kind: "#78"
     item: "A failed first fetch or connect no longer exits flagd"
+    change: deliberate-deviation
     observations:
       - {scenario: unreachable-source, key: exited, baseline: "true", candidate: "false"}
       - {scenario: unreachable-source, key: exit-code, baseline: "1", candidate: "<not observed>"}
       - {scenario: unreachable-source, key: ready, baseline: "<not observed>", candidate: "false"}
   - kind: "#78"
     item: "An unbuildable telemetry configuration stops startup"
+    change: correctness-fix
     covered_by: ["runtime TestTelemetryProviderIsShutDownWhenFromConfigFails", "runtime/telemetrystartup_test"]
   - kind: "#78"
     item: "Invalid blob URL options or Azure variables stop startup"
+    change: correctness-fix
     covered_by: ["sync/builder blob_sources_test.go", "sync/azblob, sync/gcs and sync/s3 tests"]
   - kind: "#78"
     item: "`awssdk=v1` on an `s3://` source stops startup"
+    change: deliberate-deviation
     covered_by: ["sync/builder blob_sources_test.go"]
   - kind: "#78"
     item: "`event-sinks`, `middleware` and `endpoint-settings` in the configuration file are no longer ignored"
+    change: deliberate-deviation
     covered_by: ["runtime/cmd TestInvalidExtensionSettingsStopStartup", "runtime/cmd TestUnknownConfigKeysIgnored"]
   - kind: "#78"
     item: "flagd-full links two more modules and the `event-collector` key is no longer ignored"
+    change: deliberate-deviation
     covered_by: ["test/distributions TestFlagdFullLinkedModules", "test/distributions TestFlagdFullOpensTodaysPorts", "test/distributions TestExportToWebhook", "runtime/cmd TestEventCollectorKeyIsTheCollectorsEndpointSettings"]
   - kind: "#78"
     item: "A `grpc` object on a source is read and validated"
+    change: deliberate-deviation
     covered_by: ["core/pkg/sync TestFlatProviderKeysStillIgnored", "core/pkg/sync TestGRPCObjectDecodedStrictly", "sync/flagd-grpc TestSettingsValidation", "sync/builder TestGRPCObjectRejectedOnOtherProviders"]
   - kind: "#78"
     item: "FIPS archives and images are not published; build one with the builder"
+    change: deliberate-deviation
     note: "C-009; the release dry run's expected archive lists of flagd and flagd-proxy hold no FIPS archive (#247)"
     covered_by: [".github/scripts/release-dry-run.sh", ".github/scripts/release-dry-run-distributions.sh"]
   - kind: "#78"
     item: "Flag sync's `Last-Modified` moves only on a configuration change"
+    change: correctness-fix
     covered_by: ["service/flag-sync contract_test.go"]
   - kind: "#78"
     item: "OFREP `flagConfigEtag` values change"
+    change: deliberate-deviation
     note: "the values are opaque; normalize.go masks them in bodies and headers"
     covered_by: ["runtime ofrep_stream_test.go TestOFREPEventStreamAnnouncesAVendorChange"]
   - kind: "#78"
     item: "Flag sync reads the `Flagd-Configuration-Format` header"
+    change: deliberate-deviation
     covered_by: ["service/flag-sync TestUnknownFormatInvalidArgument", "service/flag-sync TestNoFormatHeaderServesFlagdUnchanged"]
   - kind: "#78"
     item: "Shutdown: event streams get `provider_shutdown`"
+    change: correctness-fix
     covered_by: ["runtime shutdown_characterization_test.go"]
   - kind: "#78"
     item: "The operator source delivers `spec.flagSpec` as written"
+    change: deliberate-deviation
     covered_by: ["sync/openfeature-operator tests"]
   - kind: "#78"
     item: "`flagd components` lists the components instead of failing"
+    change: deliberate-deviation
     covered_by: ["runtime/cmd TestComponentsListsInventory", "runtime/cmd TestComponentsJSONSameContentAsText"]
   - kind: "#78"
     item: "A file read or decode error keeps the current flags"
+    change: correctness-fix
     covered_by: ["sync/file tests"]
   - kind: "#78"
     item: "A closed file watch reconnects"
+    change: correctness-fix
     covered_by: ["sync/file tests"]
   - kind: "#78"
     item: "Unchanged file content is not delivered again"
+    change: correctness-fix
     covered_by: ["sync/file tests"]
   - kind: "#78"
     item: "An empty blob object is skipped with a warning"
+    change: correctness-fix
     covered_by: ["core/pkg/sync/blobfetch TestEmptyObjectKeepsTheFlags", "core/pkg/sync/blobfetch TestEmptyObjectDelivery", "runtime TestEmptyDocumentsThroughTheRuntime"]
   - kind: "#78"
     item: "Every fetch has a default deadline"
+    change: correctness-fix
     covered_by: ["core/pkg/sync/fetching tests"]
   - kind: "#78"
     item: "`incrementalUpdates`, which is experimental and opt-in"
+    change: deliberate-deviation
     covered_by: ["sync/http and sync/file tests"]
   - kind: "#78"
     item: "Telemetry is flushed on shutdown"
+    change: correctness-fix
     covered_by: ["runtime shutdown_order_test.go"]
   - kind: "#78"
     item: "A failed start stops at once"
+    change: correctness-fix
     covered_by: ["service/flag-sync TestCancelledStartStopsWithoutWaiting"]
   - kind: "#78"
     item: "A SyncFlags stream sends no empty configuration at its end"
+    change: correctness-fix
     covered_by: ["service/flag-sync TestStreamEndSendsNoEmptyConfiguration", "service/flag-sync TestStoreErrorEndsStreamWithDataLoss"]
   - kind: "#78"
     item: "A shutdown that does not finish ends with an error"
+    change: correctness-fix
     covered_by: ["runtime TestStartReturnsWhenAnEndpointDoesNotStop", "runtime TestStartReportsTheEndpointsOwnErrorAtItsBudget", "service/flag-evaluation TestServeReturnsWithinItsBudgetWhileAnEventStreamClientStopsReading"]
   - kind: "#78"
     item: "`$ref`s that expand the document beyond 64 MiB are rejected"
+    change: security-fix
     covered_by: ["configformat/flagd TestExpansionIsBounded", "configformat/flagd TestExpansionCountsTheEncodedSize"]
   - kind: "#78"
     item: "Nested `$ref`s (an evaluator that refers to another) always resolve"
+    change: correctness-fix
     covered_by: ["configformat/flagd TestNestedRefsAlwaysResolve", "configformat/flagd TestIdenticalDeliveriesKeepOneVersion", "configformat/flagd TestRefNamesWithEscapedCharactersResolve"]
   - kind: known-break
     item: "go install github.com/open-feature/flagd/flagd@<version> fails: flagd/go.mod carries local replace directives"
@@ -118,22 +144,25 @@ accepted:
         candidate: "client.address=<varies>,feature_flag.key=string-flag,feature_flag.provider.name=flagd,feature_flag.result.variant=b,http.request.body.size=int_value:27,http.request.method=POST,http.response.body.size=int_value:116,http.response.status_code=int_value:200,http.route=/,network.peer.address=<varies>,network.peer.port=<varies>,network.protocol.version=1.1,server.address=<varies>,server.port=<varies>,url.path=/ofrep/v1/evaluate/flags/string-flag,url.scheme=http,user_agent.original=Go-http-client/1.1"
   - kind: "#78"
     item: "Idle evaluation and OFREP connections stay open for up to 5 minutes"
+    change: correctness-fix
     covered_by: ["service/flag-evaluation TestIdleConnectionOutlivesReadTimeout", "service/ofrep TestIdleKeepAliveConnectionOutlivesReadTimeout"]
   - kind: "#78"
     item: "A panicking HTTP handler answers 500 instead of dropping the connection"
+    change: deliberate-deviation
     covered_by: ["core/pkg/panics TestHTTPAnswers500WithoutThePanicTextAndLogsOneRedactedLine", "core/pkg/panics TestHTTPAbortsARequestThatHasStarted"]
   - kind: "#78"
     item: "Panics of event sinks, fetch triggers and fetchers are contained"
+    change: deliberate-deviation
     covered_by: ["core/pkg/eventsink TestPanickingDeliverDropsTheBatchAndGoesOn", "core/pkg/sync/fetching TestPanickingTriggerIsRunAgainWithBackoff", "core/pkg/sync/fetching TestFetcherPanicIsAFailedFetch"]
   - kind: "#78"
     item: "Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect"
-    note: "security fix (#380)"
+    change: security-fix
     covered_by: ["sync/http TestRedirectToAnotherHostDropsTheSecrets", "sync/http TestRedirectToAnotherHostDropsTheOAuthToken", "sync/http TestRedirectGuardRule", "sync/http TestRedirectOnTheSameHostKeepsTheSecrets"]
   - kind: "#78"
     item: "Source names in logs and errors carry no userinfo, query or fragment"
-    note: "security fix (#380)"
+    change: security-fix
     covered_by: ["runtime TestNoSourceCredentialLeavesTheRuntime", "runtime TestSourceCredentialsStayOutOfSpansAndLogs", "runtime TestChangeEventCarriesTheSourceKey", "eventsink/webhook TestPostedSourceHoldsNoCredential", "service/flag-sync TestAmbiguousDocumentsErrorHoldsNoSourceCredential", "core/pkg/secret TestRedactURIShapes"]
   - kind: "#78"
     item: "The gRPC health check follows `/readyz`"
-    note: "correctness fix (#375)"
+    change: correctness-fix
     covered_by: ["service/transport TestGRPCHealthFollowsReadiness", "service/transport TestGRPCHealthUnknownService", "service/transport TestGRPCHealthDrain"]
