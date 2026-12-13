@@ -65,7 +65,7 @@ func (sb *SyncBuilder) SyncFromURI(uri string, logger *logger.Logger) (sync.ISyn
 			return sb.syncFromConfig(source, logger)
 		}
 	}
-	return nil, fmt.Errorf("unrecognized URI: %s", secret.RedactURI(uri))
+	return nil, fmt.Errorf("unrecognized URI: %s", secret.SourceName(uri))
 }
 
 func (sb *SyncBuilder) SyncsFromConfig(sourceConfigs []sync.SourceConfig, logger *logger.Logger) ([]sync.ISync, error) {
@@ -87,7 +87,7 @@ func (sb *SyncBuilder) SyncsFromConfig(sourceConfigs []sync.SourceConfig, logger
 
 func (sb *SyncBuilder) syncFromConfig(sourceConfig sync.SourceConfig, log *logger.Logger) (sync.ISync, error) {
 	if sourceConfig.GRPC != nil && sourceConfig.Provider != providerGRPC {
-		return nil, fmt.Errorf("source %q: the grpc object is for sources of the provider %q, not %q", secret.RedactURI(sourceConfig.URI), providerGRPC, sourceConfig.Provider)
+		return nil, fmt.Errorf("source %q: the grpc object is for sources of the provider %q, not %q", secret.SourceName(sourceConfig.URI), providerGRPC, sourceConfig.Provider)
 	}
 	if err := sync.ValidateMaxBytes(sourceConfig); err != nil {
 		return nil, err
@@ -97,7 +97,7 @@ func (sb *SyncBuilder) syncFromConfig(sourceConfig sync.SourceConfig, log *logge
 		return nil, err
 	}
 	if resolution.Streaming != nil {
-		log.Debug(fmt.Sprintf("using %s sync-provider for: %s", sourceConfig.Provider, secret.RedactURI(sourceConfig.URI)))
+		log.Debug(fmt.Sprintf("using %s sync-provider for: %s", sourceConfig.Provider, secret.SourceName(sourceConfig.URI)))
 		return resolution.Streaming, nil
 	}
 
@@ -107,7 +107,7 @@ func (sb *SyncBuilder) syncFromConfig(sourceConfig sync.SourceConfig, log *logge
 			return nil, err
 		}
 	}
-	log.Debug(fmt.Sprintf("using %s sync-provider for: %s", sourceConfig.Provider, secret.RedactURI(sourceConfig.URI)))
+	log.Debug(fmt.Sprintf("using %s sync-provider for: %s", sourceConfig.Provider, secret.SourceName(sourceConfig.URI)))
 	return fetching.New(fetching.Options{
 		Fetcher:            resolution.Fetcher,
 		Triggers:           triggers,

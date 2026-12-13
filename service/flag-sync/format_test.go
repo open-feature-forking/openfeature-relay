@@ -335,3 +335,18 @@ func TestAmbiguousDocumentsErrorHoldsNoSourceCredential(t *testing.T) {
 	_, err = handler.FetchAllFlags(context.Background(), formatRequest(vendorFormat, "source="+a))
 	require.NoError(t, err, "the selector still takes the URI as configured")
 }
+
+// TestStartupTrackerIsReleasedByTheEventOfACredentialedSource: the tracker waits for the sources as configured, and the
+// event of a source carries the URI as configured, so the first delivery of every source ends the startup wait.
+func TestStartupTrackerIsReleasedByTheEventOfACredentialedSource(t *testing.T) {
+	const source = "https://user:pa55word@host.example/f.json?token=tok3n"
+	tracker := syncTracker{sources: []string{source}, doneChan: make(chan interface{})}
+
+	tracker.trackAndRemove(source)
+
+	select {
+	case <-tracker.getDone():
+	default:
+		t.Fatal("the startup wait is not over although the only source delivered")
+	}
+}

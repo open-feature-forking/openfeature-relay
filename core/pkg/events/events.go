@@ -31,7 +31,9 @@ type Event interface {
 // ConfigurationChange announces that a configuration format accepted a changed document, or a new version of one.
 type ConfigurationChange struct {
 	Time time.Time
-	// Source, Format, FlagSet and Version identify the document.
+	// Source, Format, FlagSet and Version identify the document. Source is the URI of the source as configured: the key
+	// that startup tracking and selectors compare. It may hold credentials; a sink that sends it on shows
+	// secret.SourceName(Source).
 	Source, Format, FlagSet, Version string
 	// Added, Updated and Removed name the flag keys the document gained, changed and lost.
 	Added, Updated, Removed []string

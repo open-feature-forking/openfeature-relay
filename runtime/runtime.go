@@ -298,7 +298,7 @@ func (r *Runtime) updateAndEmit(payload sync.DataSync) {
 	_, span := telemetry.OrNoop(r.Telemetry).Tracer("jsonEvaluator").Start(
 		context.Background(),
 		"flagSync",
-		telemetry.WithAttributes(telemetry.String("feature_flag.source", secret.RedactURI(payload.Source))))
+		telemetry.WithAttributes(telemetry.String("feature_flag.source", secret.SourceName(payload.Source))))
 	var err error
 	if format, ok := r.Formats[payload.Source]; ok {
 		err = r.accept(format, payload)
@@ -355,7 +355,7 @@ func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.D
 	for _, d := range result.Documents {
 		r.Logger.Debug(fmt.Sprintf(
 			"source %q, format %q, flag set %q, version %s: %d flags, %d added, %d updated, %d removed",
-			secret.RedactURI(payload.Source), format.Type(), d.FlagSet, d.Version, len(d.FlagKeys), len(d.Added), len(d.Updated), len(d.Removed)))
+			secret.SourceName(payload.Source), format.Type(), d.FlagSet, d.Version, len(d.FlagKeys), len(d.Added), len(d.Updated), len(d.Removed)))
 		r.publishChange(format.Type(), payload.Source, d)
 	}
 	for _, dropped := range result.Dropped {

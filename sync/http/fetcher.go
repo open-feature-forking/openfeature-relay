@@ -62,7 +62,7 @@ func NewFetcher(config sync.SourceConfig, log *logger.Logger) *Fetcher {
 		zap.String("sync", Provider),
 	)
 	if config.AuthHeader != "" && config.AuthHeaderPath != "" {
-		fetchLogger.Warn(fmt.Sprintf("both authHeader and authHeaderPath are set for %s, authHeader is ignored", secret.RedactURI(config.URI)))
+		fetchLogger.Warn(fmt.Sprintf("both authHeader and authHeaderPath are set for %s, authHeader is ignored", secret.SourceName(config.URI)))
 	}
 
 	return &Fetcher{
@@ -108,7 +108,7 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.uri, http.NoBody)
 	if err != nil {
-		return sync.FetchResult{}, fmt.Errorf("error creating request for url %s: %w", secret.RedactURI(f.uri), secret.RedactError(err))
+		return sync.FetchResult{}, fmt.Errorf("error creating request for url %s: %w", secret.SourceName(f.uri), secret.RedactError(err))
 	}
 	req.Header.Add("Accept", "application/json")
 	req.Header.Add("Accept", "application/yaml")
@@ -132,7 +132,7 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 
 	resp, err := f.getClient().Do(req)
 	if err != nil {
-		return sync.FetchResult{}, fmt.Errorf("error calling endpoint %s: %w", secret.RedactURI(f.uri), secret.RedactError(err))
+		return sync.FetchResult{}, fmt.Errorf("error calling endpoint %s: %w", secret.SourceName(f.uri), secret.RedactError(err))
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
@@ -145,7 +145,7 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 		return sync.FetchResult{Unchanged: true}, nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return sync.FetchResult{}, fmt.Errorf("error fetching from url %s: %s", secret.RedactURI(f.uri), resp.Status)
+		return sync.FetchResult{}, fmt.Errorf("error fetching from url %s: %s", secret.SourceName(f.uri), resp.Status)
 	}
 
 	etag := resp.Header.Get("ETag")
@@ -155,7 +155,7 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 	body, err := sync.ReadAllLimited(resp.Body, f.maxBytes, resp.ContentLength)
 	if err != nil {
 		if errors.Is(err, sync.ErrPayloadTooLarge) {
-			return sync.FetchResult{}, fmt.Errorf("the body of %s is too large: %w", secret.RedactURI(f.uri), err)
+			return sync.FetchResult{}, fmt.Errorf("the body of %s is too large: %w", secret.SourceName(f.uri), err)
 		}
 		return sync.FetchResult{}, fmt.Errorf("unable to read body to bytes: %w", err)
 	}

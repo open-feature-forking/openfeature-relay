@@ -3,10 +3,13 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,8 +61,9 @@ func TestSourceCredentialsStayOutOfSpansAndLogs(t *testing.T) {
 	}
 }
 
-// TestChangeEventNamesTheSourceWithoutCredentials: the event goes to every subscriber, a webhook included.
-func TestChangeEventNamesTheSourceWithoutCredentials(t *testing.T) {
+// TestChangeEventCarriesTheSourceKey: consumers (startup tracking, OFREP SSE selectors) compare the event with the URI as
+// configured; a sink that sends it on shows secret.SourceName.
+func TestChangeEventCarriesTheSourceKey(t *testing.T) {
 	const source = "https://user:pa55word@flags.example/f.json?token=tok3n"
 	log, _ := observedLogger()
 	flagStore, err := store.NewStore(log, []string{source})
@@ -73,7 +77,7 @@ func TestChangeEventNamesTheSourceWithoutCredentials(t *testing.T) {
 
 	runtime.updateAndEmit(coresync.DataSync{FlagData: `{"flags": {"bool-flag": {"state": "ENABLED", "variants": {"on": true, "off": false}, "defaultVariant": "on"}}}`, Source: source})
 
-	require.Equal(t, []string{"https://flags.example/f.json"}, delivered())
+	require.Equal(t, []string{source}, delivered(), "the event carries the key startup tracking and selectors compare")
 }
 
 // fixedTelemetry hands the runtime a provider the test reads afterwards.
@@ -100,11 +104,24 @@ func TestNoSourceCredentialLeavesTheRuntime(t *testing.T) {
 		require.NoError(t, err)
 		return "http://user:" + password + "@" + u.Host + path + "?token=" + token + "&X-Amz-Signature=" + token
 	}
+	var flakyCalls atomic.Int32
+	flaky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if flakyCalls.Add(1) > 1 {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(changeFlags))
+	}))
+	t.Cleanup(flaky.Close)
 	up := withCredentials(served.URL, "/up.json")
 	down := withCredentials("http://127.0.0.1:1", "/down.json")
 
 	cfg := characterizedConfig(t, newPorts(t))
-	cfg.SyncProviders = []coresync.SourceConfig{{URI: up, Provider: "http"}, {URI: down, Provider: "http"}}
+	cfg.SyncProviders = []coresync.SourceConfig{
+		{URI: up, Provider: "http"}, {URI: down, Provider: "http"},
+		{URI: withCredentials(flaky.URL, "/flaky.json"), Provider: "http", Interval: 1},
+	}
 	recorder := telemetrytest.New()
 	core, logs := observer.New(zap.DebugLevel)
 	components := officialset.Components()
@@ -121,11 +138,19 @@ func TestNoSourceCredentialLeavesTheRuntime(t *testing.T) {
 
 	change, ok := nextChange(t, changes)
 	require.True(t, ok, "the served source delivers")
-	require.Equal(t, served.URL+"/up.json", change.Source,
-		"the event names the source without its credentials")
+	require.Equal(t, up, change.Source, "the event carries the source key as configured")
 	require.Eventually(t, func() bool {
 		return logs.FilterMessageSnippet("failed").Len() > 0 || logs.FilterMessageSnippet("retrying").Len() > 0
 	}, 10*time.Second, 50*time.Millisecond, "the unreachable source logs its failed fetch")
+	require.Eventually(t, func() bool {
+		for _, entry := range logs.All() {
+			if strings.HasPrefix(entry.Message, "fetching ") && strings.Contains(entry.Message, "/flaky.json") {
+				return true
+			}
+		}
+		return false
+	}, 15*time.Second,
+		50*time.Millisecond, "a later fetch of the source that answers once fails and is logged")
 	rt.updateAndEmit(coresync.DataSync{FlagData: `{"flags": {"a": {"state": "ENABLED", "variants": {}, "defaultVariant": "on"}}`, Source: up})
 
 	var seen strings.Builder
@@ -139,9 +164,63 @@ func TestNoSourceCredentialLeavesTheRuntime(t *testing.T) {
 	metrics, err := recorder.Collect(context.Background())
 	require.NoError(t, err)
 	seen.WriteString(fmt.Sprintf("%+v", metrics))
+	change.Source = secret.SourceName(change.Source) // what a sink shows
 	seen.WriteString(fmt.Sprintf("%+v", change))
 	for _, marker := range []string{password, token} {
 		require.False(t, strings.Contains(seen.String(), marker), "%s reached a log line, span, metric or event:\n%s", marker, seen.String())
 	}
 	require.Contains(t, seen.String(), "127.0.0.1:1/down.json", "the failed source is still named")
+}
+
+// TestSelectorConflictTellsCredentialedSourcesApart serves two sources of a vendor format that differ only in the
+// token of their URI. The flag sync error a client gets names both, told apart, and holds neither token; the selector
+// a client sends is still the URI as configured.
+func TestSelectorConflictTellsCredentialedSourcesApart(t *testing.T) {
+	const password, tokenA, tokenB = "MARKER-PASSWORD-7f3a", "MARKER-TOKEN-A-1b2c", "MARKER-TOKEN-B-3d4e"
+	served := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) }))
+	t.Cleanup(served.Close)
+	u, err := url.Parse(served.URL)
+	require.NoError(t, err)
+	source := func(token string) string {
+		return "http://user:" + password + "@" + u.Host + "/vendor.json?token=" + token
+	}
+
+	cfg := characterizedConfig(t, newPorts(t))
+	cfg.SyncProviders = []coresync.SourceConfig{
+		{URI: source(tokenA), Provider: "http", Format: "versioned"},
+		{URI: source(tokenB), Provider: "http", Format: "versioned"},
+	}
+	components := officialset.Components()
+	components.ConfigurationFormats = append(components.ConfigurationFormats, versionedFactory{})
+	startRuntimeWith(t, cfg, components)
+
+	get := func(selector string) (int, string) {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost,
+			fmt.Sprintf("http://127.0.0.1:%d/flagd.sync.v1.FlagSyncService/FetchAllFlags", cfg.SyncServicePort),
+			strings.NewReader(`{}`))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Flagd-Configuration-Format", "versioned")
+		if selector != "" {
+			req.Header.Set("Flagd-Selector", selector)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, string(body)
+	}
+
+	status, body := get("")
+	require.Equal(t, http.StatusBadRequest, status, body)
+	for _, marker := range []string{password, tokenA, tokenB} {
+		require.NotContains(t, body, marker)
+	}
+	require.Contains(t, body, "(source 1)")
+	require.Contains(t, body, "(source 2)")
+
+	status, body = get("source=" + source(tokenA))
+	require.NotEqual(t, http.StatusNotFound, status, "the URI as configured selects its source: %s", body)
+	require.NotContains(t, body, "documents match")
 }

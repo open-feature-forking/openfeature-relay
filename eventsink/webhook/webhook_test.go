@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -398,4 +399,27 @@ func TestPostedSourceHoldsNoCredential(t *testing.T) {
 	defer h.mu.Unlock()
 	require.Len(t, h.raw, 1)
 	require.Equal(t, "https://host.example/f.json", h.raw[0][0]["source"])
+}
+
+// TestPostedSourcesDifferingInCredentialsAreToldApart: the name is the one derived when the configuration was read.
+func TestPostedSourcesDifferingInCredentialsAreToldApart(t *testing.T) {
+	a, b := "https://host.example/f.json?token=tok3nA", "https://host.example/f.json?token=tok3nB"
+	secret.RegisterSources([]string{a, b})
+	h := newHook(t)
+	bus := events.NewBus()
+	p, err := eventsink.NewPipeline(bus, webhook.Factory{}, eventsink.Settings{Config: map[string]any{
+		webhook.SettingURL: h.srv.URL, eventsink.KeyFlushInterval: time.Hour,
+	}})
+	require.NoError(t, err)
+	bus.Publish(events.ConfigurationChange{Time: time.Now(), Source: a, Format: "flagd"})
+	bus.Publish(events.ConfigurationChange{Time: time.Now(), Source: b, Format: "flagd"})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, p.Close(ctx))
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	require.Len(t, h.raw, 1)
+	require.Equal(t, "https://host.example/f.json (source 1)", h.raw[0][0]["source"])
+	require.Equal(t, "https://host.example/f.json (source 2)", h.raw[0][1]["source"])
 }

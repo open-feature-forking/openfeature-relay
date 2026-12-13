@@ -61,7 +61,7 @@ func (Factory) Type() string { return Type }
 func (Factory) CreateTrigger(settings sync.Settings) (sync.Trigger, error) {
 	parsed, err := parseSettings(settings.Config)
 	if err != nil {
-		return nil, fmt.Errorf("the %s fetch trigger of %q: %w", Type, secret.RedactURI(settings.Source.URI), err)
+		return nil, fmt.Errorf("the %s fetch trigger of %q: %w", Type, secret.SourceName(settings.Source.URI), err)
 	}
 	// the shared resolver reads the secrets and merges them over the headers; its error names the source and the header
 	headers, err := sync.ResolveHeaders(sync.SourceConfig{
@@ -71,11 +71,11 @@ func (Factory) CreateTrigger(settings sync.Settings) (sync.Trigger, error) {
 		return nil, fmt.Errorf("the %s fetch trigger: %w", Type, err)
 	}
 	if _, err := checkHeaders(headers); err != nil {
-		return nil, fmt.Errorf("the %s fetch trigger of %q: %w", Type, secret.RedactURI(settings.Source.URI), err)
+		return nil, fmt.Errorf("the %s fetch trigger of %q: %w", Type, secret.SourceName(settings.Source.URI), err)
 	}
 	return &trigger{
 		url:           parsed.target.String(),
-		shown:         secret.RedactURI(parsed.target.String()),
+		shown:         secret.SourceName(parsed.target.String()),
 		headers:       headers,
 		idle:          parsed.idle,
 		maxEventBytes: sync.MaxBytesOf(settings.Source),

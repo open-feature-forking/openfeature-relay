@@ -118,12 +118,17 @@ func SourceAttributes(sourceType, uri, selector string) []telemetry.Attribute {
 	return attrs
 }
 
-// SanitizeURI is the form of a sync-source URI that a metric attribute may hold: secret.RedactURI, the one redaction of
-// logs, errors, spans, events and labels, so a source has the same name everywhere, whatever its credentials. A URI
-// that url.Parse rejects gives "" as it always has: a label is never a guess.
+// SanitizeURI is the form of a sync-source URI that a metric attribute may hold: the URI of secret.RedactURI, the one
+// redaction of logs, errors, spans and labels, written the way url.URL writes it, as the label of a source without
+// credentials always was. A URI that url.Parse rejects gives "" as it always has: a label is never a guess.
 func SanitizeURI(raw string) string {
 	if _, err := url.Parse(raw); err != nil {
 		return ""
 	}
-	return secret.RedactURI(raw)
+	redacted := secret.RedactURI(raw)
+	u, err := url.Parse(redacted)
+	if err != nil {
+		return redacted
+	}
+	return u.String()
 }

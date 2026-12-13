@@ -80,7 +80,7 @@ func New(opts Options) *Provider {
 	opts.Logger = opts.Logger.WithFields(zap.String("component", "sync"), zap.String("sync", opts.SourceType))
 	return &Provider{
 		opts:    opts,
-		shown:   secret.RedactURI(opts.Source),
+		shown:   secret.SourceName(opts.Source),
 		backoff: polling.Backoff{Interval: interval},
 		timeout: timeout,
 		pending: make(chan struct{}, 1),

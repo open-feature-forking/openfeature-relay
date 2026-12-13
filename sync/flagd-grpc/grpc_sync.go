@@ -200,11 +200,11 @@ func (g *Sync) closeConn() {
 
 func (g *Sync) Sync(ctx context.Context, dataSync chan<- sync.DataSync) error {
 	defer g.closeConn()
-	g.Logger.Info(fmt.Sprintf("starting sync from %s", secret.RedactURI(g.URI)))
+	g.Logger.Info(fmt.Sprintf("starting sync from %s", secret.SourceName(g.URI)))
 
 	// Initialize SyncFlags client. A failure to open the stream, such as an unreachable server, is retried with a
 	// backoff like the loss of a stream that was open
-	g.Logger.Debug(fmt.Sprintf("initial stream connection to %s", secret.RedactURI(g.URI)))
+	g.Logger.Debug(fmt.Sprintf("initial stream connection to %s", secret.SourceName(g.URI)))
 	streamCtx, cancel := g.streamContext(ctx)
 	syncClient, err := g.openStream(streamCtx)
 	recycled := false
@@ -218,7 +218,7 @@ func (g *Sync) Sync(ctx context.Context, dataSync chan<- sync.DataSync) error {
 	} else {
 		g.streamOpened(ctx)
 
-		g.Logger.Debug(fmt.Sprintf("watching %s for changes", secret.RedactURI(g.URI)))
+		g.Logger.Debug(fmt.Sprintf("watching %s for changes", secret.SourceName(g.URI)))
 
 		// Initial stream listening. Error will be logged and continue and retry connection establishment
 		err = g.handleFlagSync(ctx, syncClient, dataSync, false)
@@ -314,7 +314,7 @@ func (g *Sync) reconnect(ctx context.Context, immediate bool) (*openedStream, er
 			return nil, nil
 		}
 
-		g.Logger.Warn(fmt.Sprintf("connection re-establishment attempt in-progress for grpc target: %s", secret.RedactURI(g.URI)))
+		g.Logger.Warn(fmt.Sprintf("connection re-establishment attempt in-progress for grpc target: %s", secret.SourceName(g.URI)))
 
 		streamCtx, cancel := g.streamContext(ctx)
 		syncClient, err := g.openStream(streamCtx)
@@ -328,7 +328,7 @@ func (g *Sync) reconnect(ctx context.Context, immediate bool) (*openedStream, er
 			continue
 		}
 
-		g.Logger.Info(fmt.Sprintf("connection re-established with grpc target: %s", secret.RedactURI(g.URI)))
+		g.Logger.Info(fmt.Sprintf("connection re-established with grpc target: %s", secret.SourceName(g.URI)))
 		return &openedStream{client: syncClient, ctx: streamCtx, cancel: cancel}, nil
 	}
 }

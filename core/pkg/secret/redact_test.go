@@ -60,3 +60,54 @@ func TestRedactErrorRewritesTheURLOfTheTransportError(t *testing.T) {
 	require.Equal(t, plain, RedactError(plain))
 	require.NoError(t, RedactError(nil))
 }
+
+// TestRedactURIHidesAnyPassword puts passwords that a parser misreads (a port, a path, a query, a fragment, a second
+// host) into every URI shape of a source and requires that no part of the password or the token survives.
+func TestRedactURIHidesAnyPassword(t *testing.T) {
+	passwords := []string{
+		"12/MKPW", "8015/MKPW", "1/2/MKPW", "MKPW", "MKPW/x", "a?MKPW", "a#MKPW", "a@MKPW", "a@b@MKPW", "p%zzMKPW", "MKPW%40x",
+		"::MKPW", "[MKPW", "MKPW]", "//MKPW", "MKPW ", " MKPW", "ä-MKPW", "%MKPW", "80:MKPW", "MKPW:8015", "1.2.3.4/MKPW",
+	}
+	templates := []string{
+		"https://user:%s@host.example/f.json", "https://user:%s@host.example:8443/f.json?token=MKTK",
+		"http://u:%s@127.0.0.1:8015", "grpcs://user:%s@host:8015", "grpc://user:%s@host:8015/path?x=MKTK#MKTK",
+		"dns:///user:%s@host:443", "user:%s@host:8013", "https://%s@host.example/f.json", "azblob://user:%s@c/o?sig=MKTK",
+		"HTTPS://User:%s@Host.example/F.json", "envoy://user:%s@host:9211/svc",
+	}
+	for _, template := range templates {
+		for _, password := range passwords {
+			raw := strings.Replace(template, "%s", password, 1)
+			shown := RedactURI(raw)
+			for _, marker := range []string{"MKPW", "MKTK"} {
+				require.NotContains(t, shown, marker, "%q shows %q", raw, shown)
+			}
+			require.NotContains(t, shown, "@", "%q shows %q", raw, shown)
+			require.NotContains(t, shown, "?", raw)
+		}
+	}
+}
+
+// TestRedactURIKeepsAURIWithoutCredentialsAsItIs: the text of a plain source is what main shows, byte for byte.
+func TestRedactURIKeepsAURIWithoutCredentialsAsItIs(t *testing.T) {
+	for _, plain := range []string{
+		"https://host.example/flags.json", "HTTPS://Host.Example/Flags.JSON", "http://127.0.0.1:8015", "host:8013",
+		"file:/etc/flags.json", "file:///etc/flags.json", "ns/name", "dns:///host:443", "https://host.example/a b/c",
+		"https://host.example/a%20b", "grpc://host:8015/", "s3://bucket/key.json", "envoy://host:9211/svc", "  ",
+	} {
+		require.Equal(t, plain, RedactURI(plain))
+	}
+}
+
+func TestSourceNamesAreStableAndTellSourcesApart(t *testing.T) {
+	a := "https://host.example/f.json?sig=SECRET-ONE"
+	b := "https://host.example/f.json?sig=SECRET-TWO"
+	c := "https://other.example/f.json"
+	RegisterSources([]string{a, b, c})
+
+	require.Equal(t, "https://host.example/f.json (source 1)", SourceName(a))
+	require.Equal(t, "https://host.example/f.json (source 2)", SourceName(b))
+	require.Equal(t, "https://other.example/f.json", SourceName(c), "a source whose name is unique has none added")
+	require.Equal(t, "https://unregistered.example/f", SourceName("https://unregistered.example/f?t=1"))
+	RegisterSources([]string{a, b, c})
+	require.Equal(t, "https://host.example/f.json (source 1)", SourceName(a), "registering again changes nothing")
+}

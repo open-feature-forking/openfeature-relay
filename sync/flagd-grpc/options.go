@@ -51,7 +51,7 @@ func OptionsFrom(source sync.SourceConfig) (Options, error) {
 		return Options{}, nil
 	}
 	fail := func(key, format string, args ...any) (Options, error) {
-		return Options{}, fmt.Errorf("source %q: grpc.%s %s", secret.RedactURI(source.URI), key, fmt.Sprintf(format, args...))
+		return Options{}, fmt.Errorf("source %q: grpc.%s %s", secret.SourceName(source.URI), key, fmt.Sprintf(format, args...))
 	}
 
 	for _, setting := range []struct {

@@ -300,7 +300,7 @@ func decodeGRPCSettings(raw any, sources []sync.SourceConfig) error {
 			}
 			settings, err := sync.DecodeGRPCSettings(value)
 			if err != nil {
-				return fmt.Errorf("source %q: %w", secret.RedactURI(sources[i].URI), err)
+				return fmt.Errorf("source %q: %w", secret.SourceName(sources[i].URI), err)
 			}
 			sources[i].GRPC = settings
 		}

@@ -75,7 +75,7 @@ func (c *SourceConfig) UnmarshalJSON(data []byte) error {
 	}
 	var settings GRPCSourceSettings
 	if err := json.Unmarshal(aux.GRPC, &settings); err != nil {
-		return fmt.Errorf("source %q: grpc settings: %w", secret.RedactURI(c.URI), err)
+		return fmt.Errorf("source %q: grpc settings: %w", secret.SourceName(c.URI), err)
 	}
 	c.GRPC = &settings
 	return nil

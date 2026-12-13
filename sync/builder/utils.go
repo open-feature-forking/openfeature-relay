@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
 )
@@ -38,7 +39,7 @@ func ParseSyncProviderURIs(uris []string, factories ...sync.Factory) ([]sync.Sou
 		source, claimed := parseURI(uri, factories)
 		if !claimed {
 			return syncProvidersParsed, fmt.Errorf("invalid sync uri argument: %s, must start with 'file:', "+
-				"'http(s)://', 'grpc(s)://', 'gs://', 'azblob://', 's3://' or 'core.openfeature.dev'", uri)
+				"'http(s)://', 'grpc(s)://', 'gs://', 'azblob://', 's3://' or 'core.openfeature.dev'", secret.SourceName(uri))
 		}
 		syncProvidersParsed = append(syncProvidersParsed, source)
 	}

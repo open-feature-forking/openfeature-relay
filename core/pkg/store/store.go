@@ -194,7 +194,7 @@ func (s *Store) get(txn *memdb.Txn, key string, selector *Selector) (model.Flag,
 		if nextFlag.Priority >= flag.Priority {
 			flag = nextFlag
 		} else {
-			s.logger.Debug(fmt.Sprintf("discarding flag %s from lower priority source %s in favor of flag from source %s", nextFlag.Key, secret.RedactURI(s.sources[nextFlag.Priority]), secret.RedactURI(s.sources[flag.Priority])))
+			s.logger.Debug(fmt.Sprintf("discarding flag %s from lower priority source %s in favor of flag from source %s", nextFlag.Key, secret.SourceName(s.sources[nextFlag.Priority]), secret.SourceName(s.sources[flag.Priority])))
 		}
 	}
 
@@ -324,7 +324,7 @@ func (s *Store) Apply(req ApplyRequest) error {
 			indexId, constraints := sel.ToQuery()
 			it, err := txn.Get(flagsTable, indexId, constraints...)
 			if err != nil {
-				s.logger.Error(fmt.Sprintf("unable to query flags for source %s: %v", secret.RedactURI(source), err))
+				s.logger.Error(fmt.Sprintf("unable to query flags for source %s: %v", secret.SourceName(source), err))
 				return err
 			}
 			oldFlags = s.collect(it)
@@ -333,7 +333,7 @@ func (s *Store) Apply(req ApplyRequest) error {
 		for _, oldFlag := range oldFlags {
 			if _, ok := newFlags[flagIdentifier{flagSetId: oldFlag.FlagSetId, key: oldFlag.Key}]; !ok {
 				// flag has been deleted
-				s.logger.Debug(fmt.Sprintf("flag '%s' and flagSetId '%s' has been deleted from source '%s'", oldFlag.Key, oldFlag.FlagSetId, secret.RedactURI(source)))
+				s.logger.Debug(fmt.Sprintf("flag '%s' and flagSetId '%s' has been deleted from source '%s'", oldFlag.Key, oldFlag.FlagSetId, secret.SourceName(source)))
 
 				count, err := txn.DeleteAll(flagsTable, flagSetIdKeySourceCompoundIndex, oldFlag.FlagSetId, oldFlag.Key, source)
 				s.logger.Debug(fmt.Sprintf(
@@ -341,7 +341,7 @@ func (s *Store) Apply(req ApplyRequest) error {
 					count,
 					oldFlag.Key,
 					oldFlag.FlagSetId,
-					secret.RedactURI(source),
+					secret.SourceName(source),
 				))
 
 				if err != nil {
@@ -369,7 +369,7 @@ func (s *Store) Apply(req ApplyRequest) error {
 
 			// Store the new version of the flag
 			shown := newFlag
-			shown.Source = secret.RedactURI(shown.Source)
+			shown.Source = secret.SourceName(shown.Source)
 			s.logger.Debug(fmt.Sprintf("storing flag: %v", shown))
 
 			err = txn.Insert(flagsTable, newFlag)
@@ -445,10 +445,10 @@ func (s *Store) collect(it memdb.ResultIterator) []model.Flag {
 		// checking for multiple flags with the same key, as they can be defined multiple times in different sources
 		if existing, ok := flags[flagIdentifier{flagSetId: flag.FlagSetId, key: flag.Key}]; ok {
 			if flag.Priority < existing.Priority {
-				s.logger.Debug(fmt.Sprintf("discarding duplicate flag with key '%s' and flagSetId '%s' from lower priority source '%s' in favor of flag from source '%s'", flag.Key, flag.FlagSetId, secret.RedactURI(s.sources[flag.Priority]), secret.RedactURI(s.sources[existing.Priority])))
+				s.logger.Debug(fmt.Sprintf("discarding duplicate flag with key '%s' and flagSetId '%s' from lower priority source '%s' in favor of flag from source '%s'", flag.Key, flag.FlagSetId, secret.SourceName(s.sources[flag.Priority]), secret.SourceName(s.sources[existing.Priority])))
 				continue // we already have a higher priority flag
 			}
-			s.logger.Debug(fmt.Sprintf("overwriting duplicate flag with key '%s' and flagSetId '%s' from lower priority source '%s' in favor of flag from source '%s'", flag.Key, flag.FlagSetId, secret.RedactURI(s.sources[existing.Priority]), secret.RedactURI(s.sources[flag.Priority])))
+			s.logger.Debug(fmt.Sprintf("overwriting duplicate flag with key '%s' and flagSetId '%s' from lower priority source '%s' in favor of flag from source '%s'", flag.Key, flag.FlagSetId, secret.SourceName(s.sources[existing.Priority]), secret.SourceName(s.sources[flag.Priority])))
 		}
 
 		flags[flagIdentifier{flagSetId: flag.FlagSetId, key: flag.Key}] = flag
