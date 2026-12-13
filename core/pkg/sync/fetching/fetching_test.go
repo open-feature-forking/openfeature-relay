@@ -724,3 +724,22 @@ func TestLastContactOnUnchangedFetch(t *testing.T) {
 	time.Sleep(quiet)
 	require.Equal(t, second, r.provider.LastContact(), "a failed fetch is no contact")
 }
+
+// A trigger that returns nil while ctx is live must not end the source's fetching: it is run again.
+func TestTriggerReturningNilWhileLiveIsRunAgain(t *testing.T) {
+	var runs atomic.Int32
+	var calls atomic.Int32
+	trigger := funcTrigger(func(ctx context.Context, signal func()) error {
+		if runs.Add(1) == 1 {
+			return nil
+		}
+		signal()
+		<-ctx.Done()
+		return nil
+	})
+	r := start(t, Options{Fetcher: versionedFetcher(&calls), Triggers: []sync.Trigger{trigger}})
+
+	require.Equal(t, `{"flags":{"n1":{}}}`, r.next(t).FlagData)
+	require.Equal(t, `{"flags":{"n2":{}}}`, r.next(t).FlagData)
+	require.GreaterOrEqual(t, runs.Load(), int32(2))
+}

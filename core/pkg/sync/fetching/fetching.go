@@ -213,7 +213,7 @@ func (p *Provider) runTrigger(ctx context.Context, trigger sync.Trigger) {
 	for {
 		started := time.Now()
 		err := trigger.Run(ctx, signal)
-		if ctx.Err() != nil || err == nil {
+		if ctx.Err() != nil {
 			return
 		}
 		if time.Since(started) >= healthyRun {
@@ -221,6 +221,10 @@ func (p *Provider) runTrigger(ctx context.Context, trigger sync.Trigger) {
 		}
 		failures++
 		wait := p.backoff.Retry(failures)
+		if err == nil {
+			// Run returns before ctx is done: the source would stay ready and never be fetched again
+			err = errors.New("the trigger returned before shutdown")
+		}
 		p.opts.Logger.Warn(fmt.Sprintf("a fetch trigger of %s failed, running it again in %s: %v", p.shown, wait, err))
 		if !sleep(ctx, wait) {
 			return
