@@ -94,6 +94,28 @@ The relay rejects references that expand the document beyond 64 MiB, measured as
 Reference a shared evaluator fewer times.
 A `$ref` to an evaluator that does not exist, and a cycle of references, are still accepted and left in the targeting, as in flagd; the flags that use them fail at evaluation, and the relay logs one warning that names each.
 
+#### Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect
+
+**Security fix.** The configured secrets must not reach a host the operator did not configure; sending them on is a leak.
+
+An `http` source sends its configured headers, its `Authorization` header and its OAuth token to the host of the source only.
+When the upstream redirects to another host, to a subdomain of the source's host, or from https to http on the same host, the request that follows goes out without them.
+A redirect to another port of the same host keeps them.
+Redirects are still followed.
+Before, flagd sent the configured headers and the OAuth token on every redirect, and `Authorization` to a subdomain or over http on the same host.
+A source whose upstream redirects to a subdomain stops authenticating: configure the source with the URI it redirects to.
+
+#### The gRPC health check follows `/readyz`
+
+**Correctness fix.** Released flagd reports `SERVING` when it is not ready, which is untrue.
+
+The standard gRPC health service on the management port answered `SERVING` at all times.
+It now answers `NOT_SERVING` for the service `""` while `/readyz` answers 412: before every source has delivered and while flagd shuts down.
+The service names it knows are unchanged, and so are the answers for unknown names.
+A Kubernetes `grpc` readiness probe now keeps the pod out of rotation until flagd is ready.
+With a slow source the pod stays unready, and is not restarted, because a failing readiness probe does not restart a pod.
+If you use that probe as a liveness probe, switch it to `/healthz`, or flagd is restarted while a source is slow.
+
 ### Visible to clients, unlikely to break them
 
 #### Flag sync's `Last-Modified` moves only on a configuration change
@@ -120,6 +142,17 @@ It is counted in `feature_flag.flagd.panics_recovered{component}` and logged in 
 Before, a panic in such a goroutine ended the process.
 A supervisor that relied on that exit to restart flagd should watch the log line or `feature_flag.flagd.panics_recovered{component}` instead: a trigger that keeps panicking leaves its source ready on its last flags until `staleAfter`, so readiness does not show it.
 A panic in a configuration format still ends flagd at once, with exit code 2.
+
+#### Source names in logs and errors carry no userinfo, query or fragment
+
+**Security fix.** Credentials in a log line, a span, an event or a client-visible error are a leak.
+
+A source is shown by its URI without userinfo, query and fragment: in log lines, startup errors, the `feature_flag.source` span attribute, the `source` of the configuration change event and so of the webhook body, and the flag sync "documents match" error (`InvalidArgument`, HTTP 400).
+Two sources that differ only in those parts are told apart by a suffix `(source N)`, with N the position in the configuration.
+Before, flagd showed the URI as configured.
+The query of a blob source (`s3://bucket?region=x`) is no longer repeated in its startup errors.
+The selector key does not change: a client sends `source=<uri>` as configured, credentials included.
+Credentials belong in `headersFrom`, not in the URI; [Source credentials](../relay/source-credentials.md) lists the shapes whose shown name differs from the URI.
 
 #### OFREP `flagConfigEtag` values change
 
@@ -150,18 +183,6 @@ A Kubernetes source (`core.openfeature.dev/`) delivers the `spec.flagSpec` of th
 `flagd components` is a new command that lists the components compiled into the binary, as text or with `--output json`.
 It is hidden from `flagd --help`.
 A script that relied on the command failing as an unknown command now sees exit status 0.
-
-### Pending the maintainer's decision
-
-#### The gRPC health check follows `/readyz`
-
-Not yet decided: this follows the readiness, as implemented, and keeping `SERVING` always, as released flagd does, is the alternative.
-The standard gRPC health service on the management port answered `SERVING` at all times.
-As implemented it answers `NOT_SERVING` for the service `""` while `/readyz` answers 412: before every source has delivered and while flagd shuts down.
-The service names it knows are unchanged, and so are the answers for unknown names.
-A Kubernetes `grpc` readiness probe now keeps the pod out of rotation until flagd is ready.
-With a slow source the pod stays unready, and is not restarted, because a failing readiness probe does not restart a pod.
-If you use that probe as a liveness probe, switch it to `/healthz`, or flagd is restarted while a source is slow.
 
 ### Fixes for failure cases
 
