@@ -250,7 +250,7 @@ func (s *store) Identity(ctx context.Context) (string, time.Time, error) {
 }
 
 // Read reads the blob with the ETag of the last Identity call, and fails when the blob has changed since.
-func (s *store) Read(ctx context.Context) ([]byte, string, error) {
+func (s *store) Read(ctx context.Context) (io.ReadCloser, string, int64, error) {
 	opts := &blob.DownloadStreamOptions{}
 	if s.etag != nil {
 		opts.AccessConditions = &blob.AccessConditions{
@@ -259,18 +259,17 @@ func (s *store) Read(ctx context.Context) ([]byte, string, error) {
 	}
 	response, err := s.client.NewBlobClient(s.blob).DownloadStream(ctx, opts)
 	if err != nil {
-		return nil, "", err
-	}
-	defer response.Body.Close()
-	data, err := io.ReadAll(response.Body)
-	if err != nil {
-		return nil, "", err
+		return nil, "", 0, err
 	}
 	var contentType string
 	if response.ContentType != nil {
 		contentType = *response.ContentType
 	}
-	return data, contentType, nil
+	size := int64(-1)
+	if response.ContentLength != nil {
+		size = *response.ContentLength
+	}
+	return response.Body, contentType, size, nil
 }
 
 // NewFactories returns the factories of the azblob sync component, as a generated main of a distribution calls it.

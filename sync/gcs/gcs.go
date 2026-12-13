@@ -160,10 +160,10 @@ func (s *store) Identity(ctx context.Context) (string, time.Time, error) {
 }
 
 // Read reads the generation of the last Identity call, and fails when the object has moved on since.
-func (s *store) Read(ctx context.Context) ([]byte, string, error) {
+func (s *store) Read(ctx context.Context) (io.ReadCloser, string, int64, error) {
 	c, err := s.client()
 	if err != nil {
-		return nil, "", err
+		return nil, "", 0, err
 	}
 	s.mu.Lock()
 	generation := s.generation
@@ -174,14 +174,9 @@ func (s *store) Read(ctx context.Context) ([]byte, string, error) {
 	}
 	r, err := obj.NewReader(ctx)
 	if err != nil {
-		return nil, "", err
+		return nil, "", 0, err
 	}
-	defer r.Close()
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return nil, "", err
-	}
-	return data, r.Attrs.ContentType, nil
+	return r, r.Attrs.ContentType, r.Attrs.Size, nil
 }
 
 // NewFactories returns the factories of the gcs sync component, as a generated main of a distribution calls it.

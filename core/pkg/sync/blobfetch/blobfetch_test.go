@@ -3,7 +3,9 @@ package blobfetch
 import (
 	"context"
 	"errors"
+	"io"
 	"regexp"
+	"strings"
 	gosync "sync"
 	"sync/atomic"
 	"testing"
@@ -58,11 +60,11 @@ func (s *fakeStore) Identity(context.Context) (string, time.Time, error) {
 	return s.etag, s.modified, nil
 }
 
-func (s *fakeStore) Read(context.Context) ([]byte, string, error) {
+func (s *fakeStore) Read(context.Context) (io.ReadCloser, string, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reads.Add(1)
-	return []byte(s.content), "application/json", nil
+	return io.NopCloser(strings.NewReader(s.content)), "application/json", int64(len(s.content)), nil
 }
 
 func factoryOf(store *fakeStore) Factory {

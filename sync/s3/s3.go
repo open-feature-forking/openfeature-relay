@@ -272,19 +272,18 @@ func (s *store) Identity(ctx context.Context) (string, time.Time, error) {
 }
 
 // Read reads the object with the ETag of the last Identity call, and fails when the object has changed since.
-func (s *store) Read(ctx context.Context) ([]byte, string, error) {
+func (s *store) Read(ctx context.Context) (io.ReadCloser, string, int64, error) {
 	response, err := s.client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(s.bucket), Key: aws.String(s.key), IfMatch: s.etag,
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, "", 0, err
 	}
-	defer response.Body.Close()
-	data, err := io.ReadAll(response.Body)
-	if err != nil {
-		return nil, "", err
+	size := int64(-1)
+	if response.ContentLength != nil {
+		size = *response.ContentLength
 	}
-	return data, aws.ToString(response.ContentType), nil
+	return response.Body, aws.ToString(response.ContentType), size, nil
 }
 
 // NewFactories returns the factories of the s3 sync component, as a generated main of a distribution calls it.
