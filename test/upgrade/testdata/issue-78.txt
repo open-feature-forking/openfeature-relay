@@ -33,13 +33,14 @@ flagd built from this repository is a drop-in replacement for today's flagd: int
 - [ ] A shutdown that does not finish ends with an error: once flagd stops, a service endpoint, sync provider or the management port that has not returned within 6 s is logged by name and left behind, the shutdown hooks still run, and flagd exits non-zero, where it used to hang until the container was killed (UC-004 BR-010, #360).
 - [ ] Idle evaluation and OFREP connections stay open for up to 5 minutes: flagd closes them after 5 s (HTTP/2 over TLS on the evaluation endpoint, HTTP/1.1 keep-alive on OFREP), and the flag sync endpoint already kept them 5 minutes (#370, #389).
 - [ ] A panicking HTTP handler answers 500 instead of dropping the connection: the client gets the text `internal server error` and no panic text, where it saw EOF (#370, #382).
-- [ ] Panics of event sinks, fetch triggers and fetchers are contained: they no longer end the process; the panic is logged once with its stack, the sink drops its batch, the trigger runs again with backoff and the fetch counts as failed, and flagd keeps serving, where a panic in such a goroutine ended flagd (#370, #382).
+- [ ] Panics of event sinks, fetch triggers and fetchers are contained: they no longer end the process; the panic is logged in full with its stack once, then one line a minute with the count, the sink drops its batch, the trigger runs again with backoff and the fetch counts as failed, and flagd keeps serving, where a panic in such a goroutine ended flagd (#370, #382).
 
 **Unchanged and pinned by tests:** CLI flags, ports, endpoints, management paths and status codes, payloads, metric and span names. Tick an item once the migration guide covers it.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 Provider migration is a follow-up (#156); this list stays the input for its migration guide.
+
 
 
 

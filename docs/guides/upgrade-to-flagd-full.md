@@ -116,9 +116,9 @@ Before, flagd dropped the connection and the client saw EOF.
 #### Panics of event sinks, fetch triggers and fetchers are contained
 
 A panic in an event sink, a fetch trigger or a fetcher no longer ends flagd.
-It is logged with its stack, once for repeated panics: the sink drops its batch, the trigger runs again with a back-off, and the fetch counts as failed.
+It is counted in `feature_flag.flagd.panics_recovered{component}` and logged in full with its stack once, then one line a minute with the count: the sink drops its batch, the trigger runs again with a back-off, and the fetch counts as failed.
 Before, a panic in such a goroutine ended the process.
-A supervisor that relied on that exit to restart flagd should watch the log line or readiness instead.
+A supervisor that relied on that exit to restart flagd should watch the log line or `feature_flag.flagd.panics_recovered{component}` instead: a trigger that keeps panicking leaves its source ready on its last flags until `staleAfter`, so readiness does not show it.
 A panic in a configuration format still ends flagd at once, with exit code 2.
 
 #### OFREP `flagConfigEtag` values change
