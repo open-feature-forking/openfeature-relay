@@ -31,12 +31,12 @@ func TestQueryOptionErrors(t *testing.T) {
 	withoutAWSConfig(t)
 	const boolSyntax = `strconv.ParseBool: parsing "maybe": invalid syntax`
 	for _, tt := range []struct{ query, err string }{
-		{"hostname_immutable=maybe", "open bucket s3://bucket?hostname_immutable=maybe: invalid value for hostname_immutable: " + boolSyntax},
-		{"dualstack=maybe", "open bucket s3://bucket?dualstack=maybe: invalid value for dualstack: " + boolSyntax},
-		{"fips=maybe", "open bucket s3://bucket?fips=maybe: invalid value for fips: " + boolSyntax},
-		{"anonymous=maybe", "open bucket s3://bucket?anonymous=maybe: invalid value for anonymous: " + boolSyntax},
-		{"rate_limiter_capacity=many", `open bucket s3://bucket?rate_limiter_capacity=many: invalid value for capacity: strconv.ParseInt: parsing "many": invalid syntax`},
-		{"rate_limiter_capacity=4294967296", `open bucket s3://bucket?rate_limiter_capacity=4294967296: invalid value for capacity: strconv.ParseInt: parsing "4294967296": value out of range`},
+		{"hostname_immutable=maybe", "open bucket s3://bucket: invalid value for hostname_immutable: " + boolSyntax},
+		{"dualstack=maybe", "open bucket s3://bucket: invalid value for dualstack: " + boolSyntax},
+		{"fips=maybe", "open bucket s3://bucket: invalid value for fips: " + boolSyntax},
+		{"anonymous=maybe", "open bucket s3://bucket: invalid value for anonymous: " + boolSyntax},
+		{"rate_limiter_capacity=many", `open bucket s3://bucket: invalid value for capacity: strconv.ParseInt: parsing "many": invalid syntax`},
+		{"rate_limiter_capacity=4294967296", `open bucket s3://bucket: invalid value for capacity: strconv.ParseInt: parsing "4294967296": value out of range`},
 		{"disable_https=maybe", `invalid value for "disable_https": ` + boolSyntax},
 		{"s3ForcePathStyle=maybe", `invalid value for "s3ForcePathStyle": ` + boolSyntax},
 		// precedence: the checks run in a fixed order
@@ -47,7 +47,7 @@ func TestQueryOptionErrors(t *testing.T) {
 		{"hostname_immutable=true&hostname_immutable=maybe", ""},
 		{"accelerate=true&accelerate=maybe", ""},
 		{"ssetype=AES256&ssetype=nope", ""},
-		{"hostname_immutable=maybe&hostname_immutable=true", "open bucket s3://bucket?hostname_immutable=maybe&hostname_immutable=true: invalid value for hostname_immutable: " + boolSyntax},
+		{"hostname_immutable=maybe&hostname_immutable=true", "open bucket s3://bucket: invalid value for hostname_immutable: " + boolSyntax},
 		// every option at once, each valid
 		{"ssetype=AES256&kmskeyid=key&accelerate=true&disable_https=true&use_path_style=true&s3ForcePathStyle=true" +
 			"&hostname_immutable=true&region=eu-west-1&endpoint=http://127.0.0.1:1&dualstack=true&fips=true" +

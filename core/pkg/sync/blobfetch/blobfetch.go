@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"io"
 	"path/filepath"
 	"regexp"
@@ -103,7 +104,7 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 	etag, modified, err := f.store.Identity(ctx)
 	if err != nil {
 		return sync.FetchResult{}, fmt.Errorf("couldn't get object attributes: error fetching attributes for object %s/%s: %w",
-			f.bucket, f.object, err)
+			secret.SourceName(f.bucket), f.object, err)
 	}
 	identity := etag
 	if identity == "" {
@@ -117,7 +118,7 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 
 	data, contentType, err := f.read(ctx)
 	if err != nil {
-		return sync.FetchResult{}, fmt.Errorf("couldn't get object: error downloading object %s/%s: %w", f.bucket, f.object, err)
+		return sync.FetchResult{}, fmt.Errorf("couldn't get object: error downloading object %s/%s: %w", secret.SourceName(f.bucket), f.object, err)
 	}
 
 	if len(bytes.TrimSpace(bytes.TrimPrefix(data, utf8BOM))) == 0 {
@@ -125,7 +126,7 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 		// touch leaves for a moment. It is not a configuration: the source keeps the flags it has. The version
 		// keeps the digest of the last configuration, so that the same object is not warned about again and a
 		// restored copy of that configuration is not delivered again.
-		f.logger.Warn(fmt.Sprintf("object %s/%s is empty, keeping the current flags", f.bucket, f.object))
+		f.logger.Warn(fmt.Sprintf("object %s/%s is empty, keeping the current flags", secret.SourceName(f.bucket), f.object))
 		return sync.FetchResult{Unchanged: true, Version: identity + " " + previousDigest}, nil
 	}
 

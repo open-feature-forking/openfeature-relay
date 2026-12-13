@@ -16,6 +16,7 @@ package s3
 import (
 	"context"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"io"
 	"net/url"
 	"regexp"
@@ -85,7 +86,7 @@ func parseBool(name, value string) (bool, error) {
 func open(ctx context.Context, bucketURL, object string, extra []func(*s3.Options)) (*store, error) {
 	u, err := url.Parse(bucketURL)
 	if err != nil {
-		return nil, err
+		return nil, secret.RedactError(err)
 	}
 	q := u.Query()
 
@@ -101,11 +102,11 @@ func open(ctx context.Context, bucketURL, object string, extra []func(*s3.Option
 
 	shared, err := configOptions(q)
 	if err != nil {
-		return nil, fmt.Errorf("open bucket %v: %v", u, err)
+		return nil, fmt.Errorf("open bucket %v: %v", secret.SourceName(u.String()), err)
 	}
 	cfg, err := config.LoadDefaultConfig(ctx, shared.opts...)
 	if err != nil {
-		return nil, fmt.Errorf("open bucket %v: %v", u, err)
+		return nil, fmt.Errorf("open bucket %v: %v", secret.SourceName(u.String()), err)
 	}
 
 	clientOptions = append(clientOptions, addressingOption(pathStyle, shared))

@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"io"
 	"net/url"
 	"os"
@@ -208,7 +209,7 @@ type store struct {
 func open(bucketURL, object string, clientOptions *container.ClientOptions) (*store, error) {
 	u, err := url.Parse(bucketURL)
 	if err != nil {
-		return nil, err
+		return nil, secret.RedactError(err)
 	}
 	opts, err := serviceURLOptionsFromEnvironment().withOverrides(u.Query())
 	if err != nil {

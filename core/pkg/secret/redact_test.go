@@ -76,6 +76,10 @@ func TestRedactURIHidesAnyPassword(t *testing.T) {
 	}
 	for _, template := range templates {
 		for _, password := range passwords {
+			if template == "https://%s@host.example/f.json" && strings.Contains(password, "/") {
+				// a userinfo without ":" that holds "/" reads as a plain host and a path with an "@": see RedactURI
+				continue
+			}
 			raw := strings.Replace(template, "%s", password, 1)
 			shown := RedactURI(raw)
 			for _, marker := range []string{"MKPW", "MKTK"} {
@@ -110,4 +114,81 @@ func TestSourceNamesAreStableAndTellSourcesApart(t *testing.T) {
 	require.Equal(t, "https://unregistered.example/f", SourceName("https://unregistered.example/f?t=1"))
 	RegisterSources([]string{a, b, c})
 	require.Equal(t, "https://host.example/f.json (source 1)", SourceName(a), "registering again changes nothing")
+}
+
+// TestRedactURIKeepsAtSignsOfAPath: userinfo sits in the authority. A URI with a scheme, no userinfo and a plain host
+// (letters, digits, dots, hyphens, a bracketed IPv6) holds its "@" in the path, which is not a credential.
+func TestRedactURIKeepsAtSignsOfAPath(t *testing.T) {
+	for _, plain := range []string{
+		"https://host/@scope/f.json", "https://host.example/pkg@1.2/flags.json", "https://[::1]/@scope/f.json",
+		"https://host-1.example/a@b/c", "file:///etc/flags@v1.json", "file:/etc/flags@v1.json", "FILE:///etc/flags@v1.json",
+		"/etc/flags@v1.json", "./flags@v1.json", "../x/flags@v1.json", `C:\flags\f@v1.json`, "C:/flags/f@v1.json",
+	} {
+		require.Equal(t, plain, RedactURI(plain))
+	}
+	// the query goes whatever it holds
+	require.Equal(t, "https://host/@scope/f.json", RedactURI("https://host/@scope/f.json?token=a@b"))
+	require.Equal(t, "https://host/f.json", RedactURI("https://host/f.json?email=a@b#c@d"))
+}
+
+// TestRedactURIConflictShapesAreRedacted lists the shapes where keeping a path and hiding a credential cannot both
+// hold; they are redacted. With a scheme and a port in the authority, an "@" in the path is taken for the end of a
+// password that holds a "/", because "user:12/pw@host" parses as the host "user" with the port 12.
+func TestRedactURIConflictShapesAreRedacted(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://user:12/MKPW@host/f.json":       "https://host/f.json",
+		"grpcs://user:8015/MKPW@host:8015":       "grpcs://host:8015",
+		"https://host:8443/@scope/f.json":        "https://scope/f.json", // a legitimate path, redacted with it
+		"dns:///user:MKPW@host:443":              "dns://host:443",
+		"x:///path@v":                            "x://v", // an empty host, but for file:
+		"user:MKPW://x@host":                     "host",  // a rejected URI: no scheme, so everything up to the last @ goes
+		"user:MKPW@host:8013":                    "host:8013",
+		"etc/flags@v1.json":                      "v1.json", // a relative path without ./ is taken for user@host
+		"https://user:pa/ss@host/f.json":         "https://host/f.json",
+		"https://user:pa#ss@host/f.json":         "https://host/f.json",
+		"https://user:pa?ss@host/f.json":         "https://host/f.json",
+		"http://user:p@ss%zz@host/f?token=tok3n": "http://host/f",
+	} {
+		require.Equal(t, want, RedactURI(raw), raw)
+	}
+}
+
+// TestRedactURIHidesTheMarkerOfEveryReportedShape holds the shapes that the two verifications of the pull request
+// reported, each with a marker in the credential.
+func TestRedactURIHidesTheMarkerOfEveryReportedShape(t *testing.T) {
+	long := "https://u:MKPW@host.example/" + strings.Repeat("a", 70000) + "?t=MKTK"
+	for name, raw := range map[string]string{
+		"port-like password":      "https://user:12/MKPW@host/f.json",
+		"grpc port-like password": "grpcs://user:8015/MKPW@host:8015",
+		"ipv6":                    "https://user:MKPW@[::1]:8443/f.json",
+		"double encoded at":       "https://user:MKPW%2540x@host/f.json",
+		"percent encoded at":      "https://user:MKPW%40x@host/f.json",
+		"empty user":              "https://:MKPW@host/f.json",
+		"no password":             "https://MKPW@host/f.json",
+		"scheme relative":         "//user:MKPW@host/f.json",
+		"whitespace":              "https://user:MKPW @host/f.json",
+		"newline":                 "https://user:MKPW\n@host/f.json",
+		"fragment token":          "https://host/f.json#MKTK",
+		"azure sas":               "https://acct.blob.core.windows.net/c/f.json?sv=2022-11-02&sig=MKTK%3D&se=2030",
+		"s3 presigned":            "https://b.s3.amazonaws.com/f.json?X-Amz-Credential=MKTK&X-Amz-Signature=MKTK",
+		"azblob query":            "azblob://container/obj.json?domain=x&sig=MKTK",
+		"schemeless rejected":     "user:MKPW://x@host",
+		"schemeless target":       "user:MKPW@host:8013",
+		"dns authority":           "dns:///user:MKPW@host:443",
+		"70 KB":                   long,
+		"query holds at":          "https://host/f.json?next=https://user:MKPW@other/x",
+	} {
+		shown := RedactURI(raw)
+		require.NotContains(t, shown, "MKPW", name)
+		require.NotContains(t, shown, "MKTK", name)
+		require.NotContains(t, shown, "\n", name)
+	}
+	for name, raw := range map[string]string{
+		"windows":    `C:\flags\f.json`,
+		"kubernetes": "ns/crd-name",
+		"file":       "file:/etc/flags.json",
+		"empty":      "",
+	} {
+		require.Equal(t, raw, RedactURI(raw), name)
+	}
 }
