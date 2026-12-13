@@ -37,7 +37,9 @@ jobs:
         # the day of the commit, not of the run, so that a release of one commit stamps the same date every time (#369)
         env:
           COMMIT_TIMESTAMP: ${{ github.event.head_commit.timestamp }}
-        run: echo "date=$(date -u -d "$COMMIT_TIMESTAMP" +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+        run: |
+          day="$(date -u -d "${COMMIT_TIMESTAMP:?the push event has no head commit}" +'%Y-%m-%d')"
+          echo "date=$day" >> "$GITHUB_OUTPUT"
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
         id: release
         with:
