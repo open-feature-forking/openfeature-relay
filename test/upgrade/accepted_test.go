@@ -27,10 +27,17 @@ func check(a *Accepted, items []string) []string {
 		switch e.Kind {
 		case KindIssue78:
 			found := false
+			marker := ChangeMarker(e.Change)
+			if marker == "" {
+				problems = append(problems, "the entry has no valid change (correctness-fix, security-fix or deliberate-deviation): "+e.Item)
+			}
 			for i, item := range items {
 				if strings.Contains(item, e.Item) {
 					matched[i]++
 					found = true
+					if marker != "" && !strings.HasPrefix(item, marker+" ") {
+						problems = append(problems, "the item of #78 does not start with "+marker+": "+e.Item)
+					}
 				}
 			}
 			if !found {
@@ -97,7 +104,7 @@ func TestAcceptedMatchesIssue(t *testing.T) {
 	})
 	t.Run("an item without an entry fails", func(t *testing.T) {
 		fewer := &Accepted{Entries: a.Entries[1:]}
-		require.Contains(t, strings.Join(check(fewer, items), "\n"), "has 0 entries: A failed first fetch")
+		require.Contains(t, strings.Join(check(fewer, items), "\n"), "has 0 entries: **Deliberate deviation.** A failed first fetch")
 	})
 	t.Run("an observation that is a wildcard, or names no scenario, fails", func(t *testing.T) {
 		wild := &Accepted{Entries: append(append([]Entry{}, a.Entries...), Entry{Kind: KindIssue78, Item: "A failed first fetch", Observations: []AcceptedDifference{
@@ -114,6 +121,16 @@ func TestAcceptedMatchesIssue(t *testing.T) {
 		_, ok = a.Allows(Difference{"unreachable-source", "exit-code", "1", "<not observed>"})
 		require.True(t, ok)
 		require.NotEmpty(t, a.Unfired(), "the other observations did not fire")
+	})
+	t.Run("an entry without a change fails", func(t *testing.T) {
+		bare := append([]Entry{}, a.Entries...)
+		bare[0].Change = ""
+		require.Contains(t, strings.Join(check(&Accepted{Entries: bare}, items), "\n"), "the entry has no valid change")
+	})
+	t.Run("an item that starts with another label fails", func(t *testing.T) {
+		other := append([]Entry{}, a.Entries...)
+		other[0].Change = ChangeSecurity
+		require.Contains(t, strings.Join(check(&Accepted{Entries: other}, items), "\n"), "the item of #78 does not start with **Security fix.**")
 	})
 	t.Run("a known break without an owner fails", func(t *testing.T) {
 		ownerless := &Accepted{Entries: append(append([]Entry{}, a.Entries...), Entry{Kind: KindKnownBreak, Item: "go get"})}
@@ -155,7 +172,7 @@ func TestGuideCoversAcceptedItems(t *testing.T) {
 	for _, e := range a.Entries {
 		switch e.Kind {
 		case KindIssue78:
-			require.Contains(t, guide, "\n#### "+e.Item+"\n", "the guide has no section for #78's item")
+			require.Contains(t, guide, "\n#### "+e.Item+"\n\n"+ChangeMarker(e.Change)+" ", "the guide has no section for #78's item that starts with its change")
 		case KindKnownBreak, KindUnreleasedUpstream:
 			require.NotEmpty(t, e.Guide, "the known break names no text of the guide: "+e.Item)
 			require.Contains(t, guide, e.Guide, "the guide does not name the known break: "+e.Item)

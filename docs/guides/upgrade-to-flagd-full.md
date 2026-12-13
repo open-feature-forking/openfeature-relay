@@ -4,6 +4,8 @@ flagd-full is the flagd that the relay builder builds from `distributions/flagd-
 It is a drop-in replacement for the flagd you run today: you keep the start command, the configuration file, the environment variables, the ports and the image name.
 This guide lists what stays the same, the few behaviours that changed, and how to roll back.
 
+Each change says why it differs from released flagd. A **correctness fix** corrects behaviour that is a bug or reports something untrue. A **security fix** stops a leak of a secret or leaves no resource unbounded. A **deliberate deviation** is a choice: released flagd's behaviour is defensible and the relay chose differently on purpose.
+
 ## What stays the same
 
 - **Start command, flags, configuration keys and environment variables:** the same names, defaults and order of precedence.
@@ -30,11 +32,15 @@ The first group can break a setup that works today.
 
 #### A failed first fetch or connect no longer exits flagd
 
+**Deliberate deviation.** Released flagd exits on purpose so that the supervisor restarts it; the relay stays up and not ready.
+
 When a source cannot be fetched or connected at startup, flagd now stays up, keeps retrying and reports not ready on `/readyz`.
 Before, flagd exited with code 1.
 If you relied on the exit to restart a container, use the readiness probe instead.
 
 #### An unbuildable telemetry configuration stops startup
+
+**Correctness fix.** Released flagd logs the error and runs without the telemetry the operator configured.
 
 When the telemetry configuration cannot be built, flagd stops at startup.
 From flagd's command line that is an unknown value of `OTEL_TRACES_EXPORTER` or `OTEL_METRICS_EXPORTER`.
@@ -44,15 +50,21 @@ Correct the exporter variables, or remove them.
 
 #### Invalid blob URL options or Azure variables stop startup
 
+**Correctness fix.** Released flagd starts and never becomes ready, which hides the misconfiguration.
+
 Invalid options in a `gs://`, `azblob://` or `s3://` URL, or invalid Azure variables, stop flagd at startup.
 Before, flagd started and never became ready.
 
 #### `awssdk=v1` on an `s3://` source stops startup
 
+**Deliberate deviation.** The relay's native client is AWS SDK v2 only, a choice.
+
 The `s3://` source uses AWS SDK v2 only.
 Remove `awssdk=v1` from the URL.
 
 #### `event-sinks`, `middleware` and `endpoint-settings` in the configuration file are no longer ignored
+
+**Deliberate deviation.** Released flagd ignores these keys; the relay gives them a meaning because it has the extension points.
 
 The keys `event-sinks`, `middleware` and `endpoint-settings` of flagd's configuration file used to be ignored, like any key flagd does not know.
 They now configure the components a distribution contains besides its official ones: event sinks, middleware and the service endpoints of extensions.
@@ -66,6 +78,8 @@ If your configuration file has these keys for another purpose, remove them befor
 
 #### flagd-full links two more modules and the `event-collector` key is no longer ignored
 
+**Deliberate deviation.** A consequence of event export being part of the relay's flagd-full.
+
 flagd-full now contains the webhook event sink, `eventsink/webhook`, and the event collector, `service/event-collector`, so `go version -m` and the SBOM list two more modules.
 Neither does anything until you configure it: the sink subscribes to nothing without an `event-sinks` entry, and the collector opens no port.
 The `event-collector` key of the configuration file used to be ignored. Now `event-collector: {port: 8017}` opens the collector's port, and an unknown setting under it stops startup with an error that names it.
@@ -73,6 +87,8 @@ The collector takes `--cors-origin`, `--max-request-body` and `--max-request-hea
 If your configuration file has an `event-collector` key for another purpose, remove it before you upgrade.
 
 #### A `grpc` object on a source is read and validated
+
+**Deliberate deviation.** New opt-in source settings that released flagd ignores.
 
 A key named `grpc` on a source used to be ignored, like any key flagd does not know.
 It now holds the opt-in settings of a `grpc` source ([syncing from an upstream flag sync endpoint](../relay/grpc-source.md)).
@@ -82,12 +98,16 @@ If a source carries a `grpc` key for another purpose, remove it before you upgra
 
 #### FIPS archives and images are not published; build one with the builder
 
+**Deliberate deviation.** The relay publishes no FIPS build and documents how to build one (C-009).
+
 Today's flagd publishes a FIPS 140-3 variant of flagd and flagd-proxy: the archives `flagd-fips_<version>_<OS>_<arch>` and `flagd-proxy-fips_<version>_<OS>_<arch>`, and the image tags `<version>-fips` and `latest-fips`.
 The relay's releases publish none of them, for flagd-full or any other distribution.
 If you run the FIPS build, build flagd-full, or the distribution you need, as a FIPS binary or image with the relay builder, as [Build a FIPS distribution](../relay/fips.md) shows, and verify it there before you upgrade.
 The crypto boundary and the TLS restrictions are those of today's FIPS build; CI does not verify a FIPS build.
 
 #### `$ref`s that expand the document beyond 64 MiB are rejected
+
+**Security fix.** Unbounded expansion of references is a way to exhaust memory with a small document.
 
 Today's flagd expands references without bound: a chain of evaluators that each refer to the previous one twice grows the document by a factor of two per level.
 The relay rejects references that expand the document beyond 64 MiB, measured as marshalled, as a broken `$evaluators`, with a reason that names the limit; the source keeps its previous flags.
@@ -120,9 +140,13 @@ If you use that probe as a liveness probe, switch it to `/healthz`, or flagd is 
 
 #### Flag sync's `Last-Modified` moves only on a configuration change
 
+**Correctness fix.** Released flagd moves the header on every reload, which says the configuration changed when it did not.
+
 The `Last-Modified` of the flag sync service endpoint changes when the flag configuration changes, and not on every reload.
 
 #### Idle evaluation and OFREP connections stay open for up to 5 minutes
+
+**Correctness fix.** Released flagd closes idle connections after 5 s by accident of Go's defaults, and the flag sync endpoint already fixed that (#1998).
 
 flagd closes an idle connection of the evaluation endpoint (HTTP/2 over TLS) and of OFREP (HTTP/1.1 keep-alive) after 5 seconds, so clients that wait between requests reconnect.
 Now such a connection stays open for up to 5 minutes, as on the flag sync endpoint.
@@ -132,10 +156,14 @@ A load balancer or proxy that counts on the server closing idle connections shou
 
 #### A panicking HTTP handler answers 500 instead of dropping the connection
 
+**Deliberate deviation.** Dropping the connection is `net/http`'s default and defensible; the relay answers 500 on purpose.
+
 When a handler of a service endpoint or the management port panics, the client gets `500` with the text `internal server error`, and the panic text stays in the log, redacted and rate limited.
 Before, flagd dropped the connection and the client saw EOF.
 
 #### Panics of event sinks, fetch triggers and fetchers are contained
+
+**Deliberate deviation.** Exiting on a panic is defensible and what flagd does; the relay contains them on purpose, at extension points flagd does not have.
 
 A panic in an event sink, a fetch trigger or a fetcher no longer ends flagd.
 It is counted in `feature_flag.flagd.panics_recovered{component}` and logged in full with its stack once, then one line a minute with the count: the sink drops its batch, the trigger runs again with a back-off, and the fetch counts as failed.
@@ -156,10 +184,14 @@ Credentials belong in `headersFrom`, not in the URI; [Source credentials](../rel
 
 #### OFREP `flagConfigEtag` values change
 
+**Deliberate deviation.** The values are opaque, and the relay computes them for several configuration formats.
+
 The values are opaque, so clients that only send them back are not affected.
 A change in a vendor flag format now sends a refetch event on the OFREP event stream.
 
 #### Flag sync reads the `Flagd-Configuration-Format` header
+
+**Deliberate deviation.** New header for vendor formats that released flagd ignores.
 
 A flag sync request can name a configuration format in the `Flagd-Configuration-Format` header, on `SyncFlags`, `FetchAllFlags` and the `/v1/flags` route.
 A request without the header, or with `flagd`, is answered as before.
@@ -170,15 +202,21 @@ If a client sends this header with another value, remove it.
 
 #### Shutdown: event streams get `provider_shutdown`
 
+**Correctness fix.** Released flagd has the `provider_shutdown` notification but calls it only after the streams are closed, so no client receives it.
+
 On `SIGTERM`, event streams receive `provider_shutdown` and end at once, and flag sync streams end cleanly in under 2 seconds.
 Shutdown can take up to about 11 seconds in total, because telemetry is flushed: see [A shutdown that does not finish ends with an error](#a-shutdown-that-does-not-finish-ends-with-an-error).
 If you set a termination grace period, keep it above 11 seconds.
 
 #### The operator source delivers `spec.flagSpec` as written
 
+**Deliberate deviation.** The relay delivers the resource as written instead of rewriting it, a choice of the Kubernetes source.
+
 A Kubernetes source (`core.openfeature.dev/`) delivers the `spec.flagSpec` of the resource as written, without rewriting it.
 
 #### `flagd components` lists the components instead of failing
+
+**Deliberate deviation.** A new command that released flagd lacks.
 
 `flagd components` is a new command that lists the components compiled into the binary, as text or with `--output json`.
 It is hidden from `flagd --help`.
@@ -188,20 +226,28 @@ A script that relied on the command failing as an unknown command now sees exit 
 
 #### A file read or decode error keeps the current flags
 
+**Correctness fix.** Released flagd replaces the flags with an empty configuration, which serves wrong defaults.
+
 When a `file:` source cannot be read or decoded, flagd keeps serving the flags it has.
 Before, it replaced them with an empty configuration.
 
 #### A closed file watch reconnects
+
+**Deliberate deviation.** Released flagd exits on purpose so that the supervisor restarts it; the relay reconnects instead.
 
 When the watch on a `file:` source closes, flagd reconnects.
 Before, flagd exited.
 
 #### Unchanged file content is not delivered again
 
+**Correctness fix.** Released flagd delivers and counts content that did not change.
+
 A `file:` source delivers a configuration only when its content changed.
 The file metrics count an empty file's `{}` and skip unchanged content.
 
 #### An empty blob object is skipped with a warning
+
+**Deliberate deviation.** Released flagd keeps the flags and logs an error; the relay treats an empty object as no change, as an empty `http` body is.
 
 An empty `gs://`, `azblob://` or `s3://` object, or one that holds only whitespace or a byte order mark, delivers nothing and keeps the flags, as an empty `http` body does.
 Released flagd delivered the empty text, which the evaluator rejected with an error, and kept the flags.
@@ -209,25 +255,35 @@ Now flagd logs a warning once for the object and records no received-configurati
 
 #### Every fetch has a default deadline
 
+**Correctness fix.** Released flagd can wait for a fetch for ever.
+
 Every fetch of a `file:`, `http://`, `https://` or blob source has a deadline of the larger of the polling interval and 30 seconds.
 Polling backs off after two failures.
 
 #### `incrementalUpdates`, which is experimental and opt-in
+
+**Deliberate deviation.** An experimental opt-in option that the relay extends to more sources.
 
 The experimental `incrementalUpdates` option is honoured for `http`, `file` and blob sources.
 It stays off unless you set it.
 
 #### Telemetry is flushed on shutdown
 
+**Correctness fix.** Released flagd loses what the exporters still hold.
+
 Spans and metrics that are still buffered are exported before flagd exits.
 
 #### A failed start stops at once
+
+**Correctness fix.** Released flagd holds the exit for up to 5 s and logs a misleading timeout.
 
 When an endpoint cannot open its port, or another step of the startup fails, flagd exits with that error at once.
 Before, the flag sync service held the exit for up to 5 seconds and logged `timeout while waiting for all sync sources to complete their initial sync` first.
 The exit code and the error are the same.
 
 #### A SyncFlags stream sends no empty configuration at its end
+
+**Correctness fix.** Released flagd sends `{"flags":{}}` at the end of a stream, which says the flags are gone.
 
 When a SyncFlags stream ends, by its server-side deadline or because the client ends it, flag sync no longer sends an empty flag configuration (`{"flags":{}}`) first.
 A client still connected at the deadline could receive it and drop its flags until the next stream delivered them again.
@@ -236,12 +292,16 @@ When the store cannot read the flags, the stream ends with `DataLoss` instead of
 
 #### Nested `$ref`s (an evaluator that refers to another) always resolve
 
+**Correctness fix.** Released flagd resolves them only when its map order allows it.
+
 Today's flagd replaces each `$ref` once, in the random order of the `$evaluators` map, so an evaluator that refers to another evaluator resolved only in some runs and otherwise failed at evaluation with a parse error.
 The relay resolves references in dependency order: a nested `$ref` always resolves, and the same configuration always gives the same flags and the same document version, so repeated identical deliveries cause no change events.
 An evaluator whose name contains a character that JSON escapes (`<`, `>`, `&` or a quotation mark) did not resolve in flagd and now does.
 A configuration that worked only by luck now works every time; one that never used nested references behaves as before.
 
 #### A shutdown that does not finish ends with an error
+
+**Correctness fix.** Released flagd hangs until the container is killed.
 
 Once flagd stops, each service endpoint has 5 seconds to end its streams and requests, even when a client has stopped reading its event stream.
 A service endpoint, sync provider or the management port that has not returned within 6 seconds is logged by name (`shutdown: not stopped within 6s: service endpoint "…"`) and left behind; the event bus closes and the shutdown hooks still run, within 5 more seconds.

@@ -40,6 +40,34 @@ type Entry struct {
 	// Guide is text of the migration guide that names a known break.
 	Guide string `yaml:"guide,omitempty"`
 	Note  string `yaml:"note,omitempty"`
+	// Change says why an entry of kind #78 differs from released flagd: one of the Change constants. The issue item and
+	// the guide section of the entry start with its label.
+	Change string `yaml:"change,omitempty"`
+}
+
+// The reasons an entry of kind #78 differs from released flagd.
+const (
+	// ChangeCorrectness: released flagd's behaviour is a bug or reports something untrue, and the relay does the right thing.
+	ChangeCorrectness = "correctness-fix"
+	// ChangeSecurity: released flagd's behaviour leaks a secret or leaves a resource unbounded, and the relay closes it.
+	ChangeSecurity = "security-fix"
+	// ChangeDeviation: released flagd's behaviour is defensible, and the relay chose differently on purpose.
+	ChangeDeviation = "deliberate-deviation"
+)
+
+// changeLabels are the words the issue item and the guide section of an entry start with, in bold.
+var changeLabels = map[string]string{
+	ChangeCorrectness: "Correctness fix.",
+	ChangeSecurity:    "Security fix.",
+	ChangeDeviation:   "Deliberate deviation.",
+}
+
+// ChangeMarker is the bold label an entry's item and guide section start with; empty for an unknown change.
+func ChangeMarker(change string) string {
+	if label, ok := changeLabels[change]; ok {
+		return "**" + label + "**"
+	}
+	return ""
 }
 
 // AcceptedDifference is one difference an entry accepts: the observation of a scenario, and what each flagd shows. A
