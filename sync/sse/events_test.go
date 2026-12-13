@@ -6,13 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
 	"github.com/stretchr/testify/require"
 )
 
 func parse(t *testing.T, stream string) []event {
 	t.Helper()
 	var got []event
-	require.NoError(t, readEvents(strings.NewReader(stream), func(e event) { got = append(got, e) }))
+	require.NoError(t, readEvents(strings.NewReader(stream), -1, func(e event) { got = append(got, e) }))
 	return got
 }
 
@@ -80,7 +81,7 @@ func TestCarriageReturnAtTheEndOfARead(t *testing.T) {
 func TestAStreamInPiecesIsOneStream(t *testing.T) {
 	r := &pieces{parts: []string{"da", "ta: a\r", "\n", "\r", "\ndata: b\n", "\n"}}
 	var got []event
-	require.NoError(t, readEvents(r, func(e event) { got = append(got, e) }))
+	require.NoError(t, readEvents(r, -1, func(e event) { got = append(got, e) }))
 	require.Equal(t, []event{{"message", "a"}, {"message", "b"}}, got)
 }
 
@@ -97,6 +98,33 @@ func (p *pieces) Read(b []byte) (int, error) {
 
 func TestALineLongerThanTheLimitEndsTheStream(t *testing.T) {
 	long := "data: " + strings.Repeat("x", maxLine) + "\n\n"
-	err := readEvents(strings.NewReader(long), func(event) { t.Fatal("no event is dispatched") })
+	err := readEvents(strings.NewReader(long), -1, func(event) { t.Fatal("no event is dispatched") })
 	require.ErrorIs(t, err, bufio.ErrTooLong)
+}
+
+// zeros produces the data lines of one event on demand, without ever ending the event.
+type dataLines struct{ line string }
+
+func (d dataLines) Read(p []byte) (int, error) { return copy(p, d.line), nil }
+
+func TestTheDataOfOneEventIsBounded(t *testing.T) {
+	// 1 KiB lines forever, no blank line: before the limit the accumulated data grew without end
+	endless := dataLines{"data: " + strings.Repeat("x", 1018) + "\n"}
+	err := readEvents(endless, 64<<10, func(event) { t.Fatal("no event is dispatched") })
+
+	var tooLarge *sync.PayloadTooLargeError
+	require.ErrorAs(t, err, &tooLarge)
+	require.EqualValues(t, 64<<10, tooLarge.Limit)
+	require.Greater(t, tooLarge.Seen, int64(64<<10))
+}
+
+func TestAnEventAtTheLimitIsDispatchedAndTheNextOneStartsFresh(t *testing.T) {
+	var got []event
+	stream := "data: abcd\ndata: efgh\n\n" + "data: abcd\ndata: efgh\n\n"
+	require.NoError(t, readEvents(strings.NewReader(stream), 9, func(e event) { got = append(got, e) }))
+	require.Len(t, got, 2, "the limit counts the joined data of one event, not of the stream")
+	require.Equal(t, "abcd\nefgh", got[0].Data)
+
+	err := readEvents(strings.NewReader("data: abcd\ndata: efghi\n\n"), 9, func(event) { t.Fatal("too large") })
+	require.ErrorIs(t, err, sync.ErrPayloadTooLarge)
 }
