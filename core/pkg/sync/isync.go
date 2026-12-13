@@ -80,6 +80,10 @@ type SourceConfig struct {
 	StaleAfter uint32 `json:"staleAfter,omitempty"`
 	MaxMsgSize int    `json:"maxMsgSize,omitempty"`
 	TimeoutS   int    `json:"timeoutS,omitempty"`
+	// MaxBytes is the largest flag configuration, in bytes, a fetching source accepts (and, for the sse trigger, the
+	// largest event): a larger payload fails the fetch like an unreachable source. Zero or absent sets no limit, as in
+	// released flagd; a negative value is rejected when the source is built. Not used by gRPC sources, which have maxMsgSize.
+	MaxBytes int64 `json:"maxBytes,omitempty"`
 
 	// IncrementalUpdates opts this source into per-flagSetId scoped deletion.
 	// When false (default), each update replaces all flags for the source.

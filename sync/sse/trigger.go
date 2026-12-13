@@ -74,12 +74,13 @@ func (Factory) CreateTrigger(settings sync.Settings) (sync.Trigger, error) {
 		return nil, fmt.Errorf("the %s fetch trigger of %q: %w", Type, secret.RedactURI(settings.Source.URI), err)
 	}
 	return &trigger{
-		url:     parsed.target.String(),
-		shown:   secret.RedactURI(parsed.target.String()),
-		headers: headers,
-		idle:    parsed.idle,
-		log:     settings.Logger,
-		client:  newClient(),
+		url:           parsed.target.String(),
+		shown:         secret.RedactURI(parsed.target.String()),
+		headers:       headers,
+		idle:          parsed.idle,
+		maxEventBytes: sync.MaxBytesOf(settings.Source),
+		log:           settings.Logger,
+		client:        newClient(),
 	}, nil
 }
 
@@ -330,9 +331,11 @@ type trigger struct {
 	shown   string
 	headers map[string]string
 	// idle is how long the stream may send no byte before Run ends; zero means no limit.
-	idle   time.Duration
-	log    *logger.Logger
-	client *http.Client
+	idle time.Duration
+	// maxEventBytes bounds the data of one event, as sync.SourceConfig.MaxBytes does
+	maxEventBytes int64
+	log           *logger.Logger
+	client        *http.Client
 }
 
 var _ sync.Trigger = (*trigger)(nil)
@@ -386,7 +389,7 @@ func (t *trigger) Run(ctx context.Context, signal func()) error {
 		defer silence.stop()
 		body = silence
 	}
-	err = readEvents(body, func(event) { signal() })
+	err = readEvents(body, t.maxEventBytes, func(event) { signal() })
 	if ctx.Err() != nil {
 		return nil
 	}
