@@ -22,6 +22,7 @@ Each item says why it differs from released flagd: a **correctness fix** (flagd'
 - [ ] **Correctness fix.** Shutdown: event streams get `provider_shutdown` and end at once; flag sync streams end cleanly in under 2 s (#71, #76). With step 6's hooks, and the 6 s bound on a member that does not stop (#360), shutdown takes up to about 11 s.
 - [ ] **Deliberate deviation.** The operator source delivers `spec.flagSpec` as written (UC-003 Q5, #54).
 - [ ] **Deliberate deviation.** `flagd components` lists the components instead of failing as an unknown command; the command is hidden from `--help` (UC-011 Q6).
+- [ ] **Deliberate deviation.** Released binaries are built reproducibly: with `-trimpath -buildvcs=false`, stack traces name module paths instead of the build host's paths, `go version -m` shows `-trimpath=true` and no longer lists `-ldflags` or the `vcs.*` settings that scanners and SBOM tools read, and `flagd version` shows the day of the release commit as its build date instead of the day of the release run (#369).
 
 **Fixes for failure cases**
 - [ ] **Correctness fix.** A file read or decode error keeps the current flags instead of wiping them (Q4, #54).
