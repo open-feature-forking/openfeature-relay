@@ -30,7 +30,7 @@ func FuzzParseEvent(f *testing.F) {
 		}
 		// which of two wrong fields is reported is left to map iteration, so only the verdict and an accepted event are compared
 		ev2, reason2 := parseEvent(json.RawMessage(raw), now)
-		if (ev == nil) != (ev2 == nil) || !reflect.DeepEqual(ev, ev2) || (ev == nil && reason == "") != (ev2 == nil && reason2 == "") {
+		if (ev == nil) != (ev2 == nil) || !reflect.DeepEqual(ev, ev2) || (reason != "") != (reason2 != "") {
 			t.Fatalf("parseEvent is not deterministic for %q: %v / %v", raw, ev, ev2)
 		}
 		switch e := ev.(type) {

@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/model"
+	"github.com/twmb/murmur3"
 )
 
 const fuzzSource = "fuzzSource"
@@ -129,33 +132,113 @@ func FuzzFractionalWeights(f *testing.F) {
 			t.Fatalf("evaluation of %s is not repeatable", rule)
 		}
 		whole := func(w float64) bool { return w == math.Trunc(w) && w < 1<<31 }
-		if !(whole(wa) && whole(wb) && whole(wc)) {
+		if !(whole(wa) && whole(wb) && whole(wc)) || !utf8.ValidString(key) {
 			return
 		}
-		clamp := func(w float64) float64 { return math.Max(w, 0) }
-		if clamp(wa)+clamp(wb)+clamp(wc) > math.MaxInt32 {
+		clamp := func(w float64) int64 { return int64(math.Max(w, 0)) }
+		weights := []int64{clamp(wa), clamp(wb), clamp(wc)}
+		total := weights[0] + weights[1] + weights[2]
+		if total > math.MaxInt32 {
 			return
 		}
-		// valid weights: the variant is one with a positive weight, or the fallback when all weigh zero
+		// the expected variant, computed without the evaluator: murmur3 of the CBOR text string of the key, scaled to
+		// the total weight, then the first variant whose cumulative weight is above the bucket
+		want := "fallback"
+		if total > 0 {
+			bucket := uint64(murmur3.Sum32(cborText(key))) * uint64(total) >> 32
+			var end uint64
+			for i, name := range []string{"a", "b", "c"} {
+				end += uint64(weights[i])
+				if bucket < end {
+					want = name
+					break
+				}
+			}
+		}
+		if first.variant != want || first.err != "" {
+			t.Fatalf("%s resolved to %+v, want variant %s", rule, first, want)
+		}
+	})
+}
+
+// cborText is the RFC 8949 encoding of a text string, written out so the expected bucket does not depend on the
+// encoder of the code under test.
+func cborText(s string) []byte {
+	n := len(s)
+	var head []byte
+	switch {
+	case n < 24:
+		head = []byte{0x60 | byte(n)}
+	case n < 1<<8:
+		head = []byte{0x78, byte(n)}
+	case n < 1<<16:
+		head = []byte{0x79, byte(n >> 8), byte(n)}
+	default:
+		head = []byte{0x7a, byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)}
+	}
+	return append(head, s...)
+}
+
+// FuzzOperatorArguments builds the arguments of sem_ver, starts_with and ends_with with json.Marshal, so every
+// execution reaches an operator. Plain string arguments of starts_with and ends_with are checked against strings.
+func FuzzOperatorArguments(f *testing.F) {
+	f.Add(uint8(0), uint8(0), "user@faas.com", "user@faas", 1.0)
+	f.Add(uint8(1), uint8(0), "user@faas.com", "faas.com", 1.0)
+	f.Add(uint8(2), uint8(0), "1.2.3", ">=", 1.0)
+	f.Add(uint8(2), uint8(5), "v1.2", "^", 1.2)
+	f.Add(uint8(0), uint8(3), "", "", 0.0)
+	f.Add(uint8(1), uint8(9), "x", "x", -1.0)
+	f.Fuzz(func(t *testing.T, op, modes uint8, s1, s2 string, n float64) {
+		if math.IsNaN(n) || math.IsInf(n, 0) || !utf8.ValidString(s1) || !utf8.ValidString(s2) {
+			t.Skip()
+		}
+		// kinds: 0 string, 1 number, 2 context variable, 3 null
+		arg := func(kind uint8, s string) any {
+			switch kind % 4 {
+			case 1:
+				return n
+			case 2:
+				return map[string]any{"var": "v"}
+			case 3:
+				return nil
+			}
+			return s
+		}
+		k1, k2, k3 := modes&3, (modes>>2)&3, (modes>>4)&3
+		var rule map[string]any
+		name := [...]string{"starts_with", "ends_with", "sem_ver"}[op%3]
+		if name == "sem_ver" {
+			rule = map[string]any{name: []any{arg(k1, s1), s2, arg(k3, s1)}}
+		} else {
+			rule = map[string]any{name: []any{arg(k1, s1), arg(k2, s2)}}
+		}
+		targeting, err := json.Marshal(map[string]any{"if": []any{rule, "a", "b"}})
+		if err != nil {
+			t.Skip()
+		}
+		evalContext, _ := json.Marshal(map[string]any{"v": s1})
+		first, _ := fuzzResolve(t, string(targeting), string(evalContext))
+		second, _ := fuzzResolve(t, string(targeting), string(evalContext))
+		if first != second {
+			t.Fatalf("evaluating %s twice differs: %+v / %+v", targeting, first, second)
+		}
 		switch first.variant {
-		case "a":
-			if wa <= 0 {
-				t.Fatalf("variant a chosen with weight %v", wa)
-			}
-		case "b":
-			if wb <= 0 {
-				t.Fatalf("variant b chosen with weight %v", wb)
-			}
-		case "c":
-			if wc <= 0 {
-				t.Fatalf("variant c chosen with weight %v", wc)
-			}
-		case "fallback":
-			if clamp(wa)+clamp(wb)+clamp(wc) > 0 {
-				t.Fatalf("fell back although weights %v %v %v are valid", wa, wb, wc)
-			}
+		case "a", "b", "fallback":
 		default:
-			t.Fatalf("unexpected result %+v", first)
+			t.Fatalf("variant %q is not defined by the flag (%s)", first.variant, targeting)
+		}
+		if name != "sem_ver" && k1 == 0 && k2 == 0 && s1 != "" && s2 != "" {
+			match := strings.HasPrefix(s1, s2)
+			if name == "ends_with" {
+				match = strings.HasSuffix(s1, s2)
+			}
+			want := "b"
+			if match {
+				want = "a"
+			}
+			if first.variant != want {
+				t.Fatalf("%s: variant %s, want %s", targeting, first.variant, want)
+			}
 		}
 	})
 }
