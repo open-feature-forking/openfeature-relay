@@ -5,6 +5,7 @@ package runtime
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -95,4 +96,45 @@ func TestWaitAcceptedHonoursItsContextWhileTheRuntimeIsBusy(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("WaitAccepted blocked on the lock past its context")
 	}
+}
+
+// TestPanickingAcceptRealExitCode runs the delivery in a child process, the test binary itself, and checks the real
+// exit code and what the child wrote: os.Exit(2) after one redacted line, no shutdown hook run.
+func TestPanickingAcceptRealExitCode(t *testing.T) {
+	if os.Getenv("RELAY_PANIC_CHILD") == "1" {
+		panickingAcceptChild(t)
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestPanickingAcceptRealExitCode$", "-test.v")
+	cmd.Env = append(os.Environ(), "RELAY_PANIC_CHILD=1")
+	out, err := cmd.CombinedOutput()
+
+	var exit *exec.ExitError
+	require.ErrorAs(t, err, &exit, "the child ends non-zero: %s", out)
+	require.Equal(t, 2, exit.ExitCode())
+	text := string(out)
+	require.Equal(t, 1, strings.Count(text, `panicked on source`), "one line: %s", text)
+	require.Contains(t, text, `configuration format \"panicky\"`)
+	require.NotContains(t, text, "pw-SECRET")
+	require.NotContains(t, text, "TOKSECRET")
+	require.NotContains(t, text, "hook ran", "the shutdown hooks do not run")
+}
+
+func panickingAcceptChild(t *testing.T) {
+	dir := t.TempDir()
+	vendor := filepath.Join(dir, "vendor.json")
+	require.NoError(t, os.WriteFile(vendor, []byte(`{}`), 0o600))
+	cfg := characterizedConfig(t, newPorts(t))
+	cfg.SyncProviders = []coresync.SourceConfig{{URI: vendor, Provider: "file", Format: "panicky"}}
+	enc := zap.NewProductionEncoderConfig()
+	log := zap.New(zapcore.NewCore(zapcore.NewJSONEncoder(enc), zapcore.AddSync(os.Stderr), zapcore.DebugLevel))
+	rt, err := FromConfig(logger.NewLogger(log, false), "test", cfg, listening(Components{
+		Sync:                 officialset.Components().Sync,
+		ConfigurationFormats: append(officialset.Components().ConfigurationFormats, panickyFactory{}),
+		Evaluators:           officialset.Components().Evaluators,
+	}))
+	require.NoError(t, err)
+	rt.onShutdown("probe", func(context.Context) error { os.Stderr.WriteString("hook ran\n"); return nil })
+	rt.updateAndEmit(coresync.DataSync{Source: vendor, FlagData: "boom https://user:pw-SECRET@host.example/f?token=TOKSECRET", Version: "v1"})
+	t.Fatal("updateAndEmit returned: the process should have exited")
 }

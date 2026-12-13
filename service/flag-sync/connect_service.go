@@ -6,6 +6,7 @@ import (
 
 	"buf.build/gen/go/open-feature/flagd/connectrpc/go/flagd/sync/v1/syncv1connect"
 	"connectrpc.com/connect"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/telemetry"
 	flagdService "github.com/open-feature-forking/openfeature-relay/service/transport"
 	corsmw "github.com/open-feature-forking/openfeature-relay/service/transport/middleware/cors"
@@ -46,7 +47,7 @@ func newConnectServer(
 		mux.Handle(flagsPath, instrumentFlagsRoute(cfg, flagsPath, http.HandlerFunc(methodNotAllowed)))
 	}
 
-	var h http.Handler = mux
+	var h http.Handler = panics.HTTP(mux, cfg.Logger, panics.HTTPCounter(cfg.Telemetry))
 	if cfg.HTTPMiddleware != nil {
 		h = cfg.HTTPMiddleware(h)
 	}
@@ -57,6 +58,7 @@ func newConnectServer(
 	}
 
 	return &http.Server{
+		ErrorLog:          panics.ErrorLog(cfg.Logger),
 		Handler:           h,
 		ReadHeaderTimeout: 3 * time.Second,
 		// slowloris protection; only closes the request body, so SyncFlags streams are unaffected

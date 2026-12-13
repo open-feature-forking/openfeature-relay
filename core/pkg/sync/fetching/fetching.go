@@ -61,6 +61,8 @@ type Provider struct {
 	pending chan struct{}
 	ready   atomic.Bool
 
+	panicLog panics.Throttle
+
 	lastContact atomic.Int64 // unix nanoseconds of the last successful fetch; zero before the first
 }
 
@@ -79,10 +81,11 @@ func New(opts Options) *Provider {
 	}
 	opts.Logger = opts.Logger.WithFields(zap.String("component", "sync"), zap.String("sync", opts.SourceType))
 	return &Provider{
-		opts:    opts,
-		backoff: polling.Backoff{Interval: interval},
-		timeout: timeout,
-		pending: make(chan struct{}, 1),
+		opts:     opts,
+		panicLog: panics.Throttle{Interval: time.Minute},
+		backoff:  polling.Backoff{Interval: interval},
+		timeout:  timeout,
+		pending:  make(chan struct{}, 1),
 	}
 }
 
@@ -178,7 +181,8 @@ func (p *Provider) source() string { return sync.SanitizeURI(p.opts.Source) }
 // contained counts a panic of a component and logs it once: its type, its message with the URIs redacted, the stack.
 func (p *Provider) contained(component, what string, e *panics.Error) {
 	p.opts.Panics.Add(component)
-	p.opts.Logger.Error(fmt.Sprintf("%s of %s panicked: %s\n%s", what, p.source(), e.Describe(), e.Stack))
+	// a component that panics on every fetch is logged in full once, then one line a minute with the count
+	panics.LogRepeated(p.opts.Logger, &p.panicLog, e, fmt.Sprintf("%s of %s panicked", what, p.source()))
 }
 
 func (p *Provider) closeFetcher() {

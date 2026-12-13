@@ -96,3 +96,31 @@ func TestObserverPanicDoesNotEndTheProvider(t *testing.T) {
 	require.Equal(t, `{"flags":{"n2":{}}}`, r.next(t).FlagData)
 	require.NoError(t, r.stop(t))
 }
+
+// A fetcher that panics on every fetch is logged in full once, not once per fetch.
+func TestFetcherPanicOnEveryFetchIsNotAFlood(t *testing.T) {
+	log, logs := observed()
+	var calls atomic.Int32
+	fetcher := fetcherFunc(func(context.Context, string) (sync.FetchResult, error) {
+		if calls.Add(1) == 1 {
+			return result("v1", flagsV1), nil
+		}
+		panic("fetcher bug " + secretSource)
+	})
+	ticking := funcTrigger(func(ctx context.Context, signal func()) error {
+		for ctx.Err() == nil {
+			signal()
+			time.Sleep(time.Millisecond)
+		}
+		return nil
+	})
+	r := start(t, Options{Fetcher: fetcher, Triggers: []sync.Trigger{ticking}, Logger: log})
+	r.next(t)
+	require.Eventually(t, func() bool { return calls.Load() >= 30 }, timeout, time.Millisecond)
+	r.cancel()
+
+	errs := logs.FilterLevelExact(zapcore.ErrorLevel).All()
+	require.Len(t, errs, 1, "30 panicking fetches, one stack")
+	require.Contains(t, errs[0].Message, "panic_test.go")
+	requireNoSecret(t, logs)
+}

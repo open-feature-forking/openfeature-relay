@@ -358,9 +358,12 @@ func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.D
 	})
 	var panicked *panics.Error
 	if errors.As(err, &panicked) {
-		// Not contained. The format may have committed to the store before it panicked, or hold a lock of its own
-		// that the next delivery waits for while r.mu is held and the readiness stays up: the runtime cannot tell
-		// either from here. So the process ends, and whatever supervises it starts it again.
+		// This recovers only to log one line without the raw panic value, and then ends the process: nothing is
+		// contained. The format may have committed to the store before it panicked, or hold a lock of its own that
+		// the next delivery waits for while r.mu is held and the readiness stays up, and the runtime cannot tell
+		// either from here. os.Exit skips the shutdown hooks and the drain of the endpoints: the delivery goroutine
+		// that is running is itself one of the members the shutdown waits for, and the hooks and endpoints would
+		// act on state that is unknown. A supervisor starts the process again.
 		r.Logger.Error(fmt.Sprintf("configuration format %q panicked on source %q, exiting: %s\n%s",
 			format.Type(), sync.SanitizeURI(payload.Source), panicked.Describe(), panicked.Stack))
 		_ = r.Logger.Logger.Sync()

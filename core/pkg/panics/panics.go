@@ -106,6 +106,14 @@ func NewCounter(meter telemetry.Meter) *Counter {
 		telemetry.WithDescription("Panics of components that the runtime contained"), telemetry.WithUnit("{panic}"))}
 }
 
+// HTTPCounter is the counter for the servers of a telemetry provider; a nil provider counts nothing.
+func HTTPCounter(p telemetry.Provider) *Counter {
+	if p == nil {
+		return nil
+	}
+	return NewCounter(p.Meter("flagd.http"))
+}
+
 // Add counts one panic of component.
 func (c *Counter) Add(component string) {
 	if c == nil {
