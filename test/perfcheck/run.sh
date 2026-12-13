@@ -36,11 +36,12 @@ LOADGEN_PROCS=${LOADGEN_PROCS:-8}
 
 # Fixed arrival rates (requests per second), the same for every server, chosen from a smoke run so that released
 # flagd sustains them too: it fell behind at Connect 10000/s, OFREP bulk 2000/s and FetchAllFlags of 10,000 flags 50/s.
-# Every rate is one measurement per round.
-RATES_RPC=${RATES_RPC:-"1000 2500 5000"}
+# The 10000/s rates of RPC and OFREP are the exception: an overload point, where falling behind is the finding.
+# Every rate is one measurement per round. ONLY (a regular expression) limits the run to the matching measurements.
+RATES_RPC=${RATES_RPC:-"1000 2500 5000 10000"}
 RATES_CONNECT=${RATES_CONNECT:-"1000 2500 5000"}
-RATES_OFREP=${RATES_OFREP:-"1000 2500 5000"}
-RATES_OFREP_BULK=${RATES_OFREP_BULK:-"200 500 1000"}
+RATES_OFREP=${RATES_OFREP:-"1000 2500 5000 10000"}
+RATES_OFREP_BULK=${RATES_OFREP_BULK:-"200 500 1000 10000"}
 RATES_FETCH_SMALL=${RATES_FETCH_SMALL:-"500 1000 2000"}
 RATES_FETCH_LARGE=${RATES_FETCH_LARGE:-"5 10 20"}
 STREAMS=${STREAMS:-100}
@@ -203,6 +204,7 @@ run_lg() { GOMAXPROCS=$LOADGEN_PROCS taskset -c "$LOADGEN_CPUS" "$@"; }
 measure() {
   local impl=$1 round=$2 name=$3 file=$4
   shift 4
+  [[ -n ${ONLY:-} && ! $name =~ $ONLY ]] && return 0
   local tag="r$round-$impl-${name//[\/@]/_}"
   local summary="$OUT/k6/$tag.json" console="$OUT/k6/$tag.console.log"
   log "round $round $impl $name"
