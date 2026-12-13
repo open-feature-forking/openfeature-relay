@@ -36,13 +36,13 @@ LOADGEN_PROCS=${LOADGEN_PROCS:-8}
 
 # Fixed arrival rates (requests per second), the same for every server, chosen from a smoke run so that released
 # flagd sustains them too: it fell behind at Connect 10000/s, OFREP bulk 2000/s and FetchAllFlags of 10,000 flags 50/s.
-# The 10000/s rates of RPC and OFREP are the exception: an overload point, where falling behind is the finding.
+# The 10000/s rates of RPC, OFREP and FetchAllFlags of 10 flags are the exception: an overload point, where falling behind is the finding.
 # Every rate is one measurement per round. ONLY (a regular expression) limits the run to the matching measurements.
 RATES_RPC=${RATES_RPC:-"1000 2500 5000 10000"}
 RATES_CONNECT=${RATES_CONNECT:-"1000 2500 5000"}
 RATES_OFREP=${RATES_OFREP:-"1000 2500 5000 10000"}
 RATES_OFREP_BULK=${RATES_OFREP_BULK:-"200 500 1000 10000"}
-RATES_FETCH_SMALL=${RATES_FETCH_SMALL:-"500 1000 2000"}
+RATES_FETCH_SMALL=${RATES_FETCH_SMALL:-"500 1000 2000 10000"}
 RATES_FETCH_LARGE=${RATES_FETCH_LARGE:-"5 10 20"}
 STREAMS=${STREAMS:-100}
 STREAMS_LARGE=${STREAMS_LARGE:-20}
