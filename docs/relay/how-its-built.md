@@ -47,6 +47,9 @@ The agent definitions are in [`.claude/agents/`](https://github.com/open-feature
 
 The Builder, the reference Dockerfile and the release script stamp the version, the commit and the build date into the binary. The build date is `SOURCE_DATE_EPOCH` when it is set (seconds since 1970, in UTC), else the committer date of the commit the source is at, else `unknown`. The wall clock is never used, so one commit has one date.
 
-The build directory and the version control stamp are not reproducible by default: a binary keeps the directory it was built in, which exposes the build host's paths, and Go can record the repository's state when it builds inside one. The flags that remove both are `-trimpath -buildvcs=false`. Pass them through `GOFLAGS`: the Builder and the release script read it from the environment, and the reference Dockerfile takes it as the build argument `GOFLAGS`. Two builds of one commit with these flags give the same binary, whatever the directory they are made in.
+The build directory and the version control stamp are not reproducible by default: a binary keeps the directory it was built in, which exposes the build host's paths, and Go can record the repository's state when it builds inside one.
+The flags that remove both are `-trimpath -buildvcs=false`.
+Pass them through `GOFLAGS`: the Builder and the release script read it from the environment, and the reference Dockerfile takes it as the build argument `GOFLAGS`.
+Two builds of one commit with these flags give the same binary, whatever the directory they are made in.
 
 Not reproducible, whatever the flags: container image layers and the timestamps of the archives the release script writes (`tar` and `zip` keep the file times).
