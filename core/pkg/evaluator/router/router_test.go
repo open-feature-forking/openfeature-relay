@@ -59,7 +59,7 @@ type delivery struct {
 	sets           map[string][]string
 }
 
-func newStore(t *testing.T, sources []string, deliveries ...delivery) *store.Store {
+func newStore(t testing.TB, sources []string, deliveries ...delivery) *store.Store {
 	t.Helper()
 	st, err := store.NewStore(logger.NewLogger(nil, false), sources)
 	require.NoError(t, err)

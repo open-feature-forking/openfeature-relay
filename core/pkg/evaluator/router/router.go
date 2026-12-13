@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"sort"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator"
@@ -119,8 +118,13 @@ func winnersOf(entries []entry) map[pair]entry {
 // keysPerRoute lists the keys each route wins, indexed like the routes.
 func (r *Router) keysPerRoute(winners map[pair]entry) [][]string {
 	keysOf := make([][]string, len(r.routes))
+	seen := make([]map[string]struct{}, len(r.routes))
 	for p, e := range winners {
-		if !slices.Contains(keysOf[e.route], p.key) {
+		if seen[e.route] == nil {
+			seen[e.route] = map[string]struct{}{}
+		}
+		if _, ok := seen[e.route][p.key]; !ok {
+			seen[e.route][p.key] = struct{}{}
 			keysOf[e.route] = append(keysOf[e.route], p.key)
 		}
 	}
@@ -181,8 +185,12 @@ func routeFailed(results []evaluator.Result, route Route, keys []string, meta mo
 func fillNotFound(req evaluator.Request, results []evaluator.Result, meta model.Metadata) []evaluator.Result {
 	if req.FlagKeys != nil && !req.Bulk {
 		// an explicit list answers for every key it names
+		has := make(map[string]struct{}, len(results))
+		for _, res := range results {
+			has[res.FlagKey] = struct{}{}
+		}
 		for _, key := range req.FlagKeys {
-			if !hasResult(results, key) {
+			if _, ok := has[key]; !ok {
 				results = append(results, notFound(key, meta))
 			}
 		}
@@ -192,9 +200,17 @@ func fillNotFound(req evaluator.Request, results []evaluator.Result, meta model.
 
 // sortResults orders a bulk request by (flag set, key) and an explicit list by the request's order.
 func sortResults(req evaluator.Request, results []evaluator.Result) {
+	var position map[string]int
+	if !req.Bulk {
+		// the first position of a key, as slices.Index finds it
+		position = make(map[string]int, len(req.FlagKeys))
+		for i := len(req.FlagKeys) - 1; i >= 0; i-- {
+			position[req.FlagKeys[i]] = i
+		}
+	}
 	sort.SliceStable(results, func(a, b int) bool {
 		if !req.Bulk {
-			return slices.Index(req.FlagKeys, results[a].FlagKey) < slices.Index(req.FlagKeys, results[b].FlagKey)
+			return indexOf(position, results[a].FlagKey) < indexOf(position, results[b].FlagKey)
 		}
 		if results[a].FlagSet != results[b].FlagSet {
 			return results[a].FlagSet < results[b].FlagSet
@@ -280,13 +296,12 @@ func notFound(key string, meta model.Metadata) evaluator.Result {
 	}
 }
 
-func hasResult(results []evaluator.Result, key string) bool {
-	for _, res := range results {
-		if res.FlagKey == key {
-			return true
-		}
+// indexOf is slices.Index over the position map: -1 for a key the request did not name.
+func indexOf(position map[string]int, key string) int {
+	if i, ok := position[key]; ok {
+		return i
 	}
-	return false
+	return -1
 }
 
 // Close closes the evaluators of the routes that are an io.Closer, and returns their errors joined.
