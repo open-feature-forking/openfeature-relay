@@ -55,9 +55,9 @@ Each tool stamps the build date it is given:
 
 `SOURCE_DATE_EPOCH` is seconds since 1970, digits only, at most 253402300799 (the end of year 9999). Anything else fails the build before anything is generated. Dates are UTC, RFC 3339.
 
-The release workflow passes its own date to `release-build.sh` (`.github/workflows/release-please.yaml:35-37` and `:186`: the run's day). A release is therefore not reproducible in its date until the workflow passes a date derived from the commit. The workflow is disabled in this repository.
+The release workflow stamps the day of the commit it runs for (`.github/workflows/release-please.yaml`, the `date` step, from the push event's commit timestamp), in the format it always used (`2026-12-13`), and passes it to `release-build.sh` and to the images' `DATE`. It used to stamp the day of the run. The workflow is disabled in this repository.
 
-A binary keeps the directory it was built in, and Go can stamp the repository's state (commit, commit time, whether the tree is modified) into a binary built from a checkout. Both are off by default, and `GOFLAGS="-trimpath -buildvcs=false"` removes them. These flags are opt-in; the default is unchanged pending a decision.
+A binary keeps the directory it was built in, and Go can stamp the repository's state (commit, commit time, whether the tree is modified) into a binary built from a checkout. Both are off by default, and `GOFLAGS="-trimpath -buildvcs=false"` removes them. `release-build.sh` uses them unless `GOFLAGS` is set (to the empty string for the old behaviour), and the release workflow passes them as the `GOFLAGS` build argument of the images. `make` and the Dockerfiles' own defaults are unchanged: a build outside the release keeps them off.
 
 With those flags, two builds of one commit in different directories give the same binary, with the same Go toolchain and module versions. A build from a modified tree still carries the commit's date, and its source differs, so it is not that commit's binary.
 

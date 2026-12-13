@@ -32,9 +32,12 @@ jobs:
     if: github.repository == 'open-feature/flagd'
     # Release-please creates a PR that tracks all changes
     steps:
-      - name: Get current date
+      - name: Get the date of the commit
         id: date
-        run: echo "::set-output name=date::$(date +'%Y-%m-%d')"
+        # the day of the commit, not of the run, so that a release of one commit stamps the same date every time (#369)
+        env:
+          COMMIT_TIMESTAMP: ${{ github.event.head_commit.timestamp }}
+        run: echo "date=$(date -u -d "$COMMIT_TIMESTAMP" +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
         id: release
         with:
@@ -132,6 +135,7 @@ jobs:
             VERSION=${{ env.VERSION }}
             COMMIT=${{ github.sha }}
             DATE=${{ needs.release-please.outputs.date }}
+            GOFLAGS=-trimpath -buildvcs=false
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@e1523de7571e31dbe865fd2e80c5c7c23ae71eb4
