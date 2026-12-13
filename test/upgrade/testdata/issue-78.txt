@@ -12,6 +12,8 @@ Each item says why it differs from released flagd: a **correctness fix** (flagd'
 - [ ] **Deliberate deviation.** A `grpc` object on a source is read and validated: a key named `grpc` on a source used to be ignored, and now configures the source's opt-in gRPC sync settings; an unknown key or a value of the wrong type inside it, an invalid setting, or the object on a source whose provider is not `grpc` stops startup. Keys named as in the provider docs, set directly on a source, stay ignored (UC-023 Q16, #158).
 - [ ] **Deliberate deviation.** FIPS archives and images are not published; build one with the builder: the release ships no `flagd-fips_<version>_<OS>_<arch>` or `flagd-proxy-fips_<version>_<OS>_<arch>` archive and no `-fips` image tag; `docs/relay/fips.md` shows how to build and verify one with the relay builder (C-009, #245).
 - [ ] **Security fix.** `$ref`s that expand the document beyond 64 MiB are rejected as a broken `$evaluators`; flagd expands without bound. A cycle of references and a missing evaluator are still accepted and left unresolved, with a warning (UC-018 BR-012, #361).
+- [ ] **Security fix.** Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect: a redirect to another host, to a subdomain, or from https to http on the same host no longer carries them, where flagd sent the configured headers and the OAuth token on any redirect and `Authorization` to a subdomain or over http on the same host (#362, #380).
+- [ ] **Correctness fix.** The gRPC health check follows `/readyz`: the health service on the management port answers `NOT_SERVING` for the service `""` until every source has delivered and while flagd shuts down, where flagd always answered `SERVING`; a `grpc` readiness probe now keeps the pod out of rotation until flagd is ready, and a `grpc` liveness probe should be switched to `/healthz` (#364, #375).
 
 **Visible to clients, unlikely to break them**
 - [ ] **Correctness fix.** Flag sync's `Last-Modified` moves only on a configuration change (UC-004 Q10, #71).
@@ -23,9 +25,9 @@ Each item says why it differs from released flagd: a **correctness fix** (flagd'
 
 **Fixes for failure cases**
 - [ ] **Correctness fix.** A file read or decode error keeps the current flags instead of wiping them (Q4, #54).
-- [ ] **Correctness fix.** A closed file watch reconnects instead of stopping flagd (#54).
+- [ ] **Deliberate deviation.** A closed file watch reconnects instead of stopping flagd (#54).
 - [ ] **Correctness fix.** Unchanged file content is not delivered again. File metrics count an empty file's `{}` and skip unchanged content (#54).
-- [ ] **Correctness fix.** An empty blob object is skipped with a warning: zero bytes, whitespace or a byte order mark only, as an empty http body is. Nothing is delivered, so no received-configuration metric and no `flagSync` error span, where released flagd delivered the empty text, recorded the metric and ended the span with an error. The flags stay either way (#363).
+- [ ] **Deliberate deviation.** An empty blob object is skipped with a warning: zero bytes, whitespace or a byte order mark only, as an empty http body is. Nothing is delivered, so no received-configuration metric and no `flagSync` error span, where released flagd delivered the empty text, recorded the metric and ended the span with an error. The flags stay either way (#363).
 - [ ] **Correctness fix.** Every fetch has a default deadline of `max(interval, 30 s)`, and polling backs off after two failures (Q3, #54).
 - [ ] **Deliberate deviation.** `incrementalUpdates`, which is experimental and opt-in, is honoured for http, file and blob sources (#54).
 - [ ] **Correctness fix.** Telemetry is flushed on shutdown (step 6 T3).
@@ -36,15 +38,14 @@ Each item says why it differs from released flagd: a **correctness fix** (flagd'
 - [ ] **Correctness fix.** Idle evaluation and OFREP connections stay open for up to 5 minutes: flagd closes them after 5 s (HTTP/2 over TLS on the evaluation endpoint, HTTP/1.1 keep-alive on OFREP), and the flag sync endpoint already kept them 5 minutes (#370, #389).
 - [ ] **Deliberate deviation.** A panicking HTTP handler answers 500 instead of dropping the connection: the client gets the text `internal server error` and no panic text, where it saw EOF (#370, #382).
 - [ ] **Deliberate deviation.** Panics of event sinks, fetch triggers and fetchers are contained: they no longer end the process; the panic is logged in full with its stack once, then one line a minute with the count, the sink drops its batch, the trigger runs again with backoff and the fetch counts as failed, and flagd keeps serving, where a panic in such a goroutine ended flagd (#370, #382).
-- [ ] **Security fix.** Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect: a redirect to another host, to a subdomain, or from https to http on the same host no longer carries them, where flagd sent the configured headers and the OAuth token on any redirect and `Authorization` to a subdomain (#362, #380).
 - [ ] **Security fix.** Source names in logs and errors carry no userinfo, query or fragment: the same holds for startup errors, the `feature_flag.source` span attribute, the configuration change event and the webhook body, and the flag sync "documents match" error, where flagd showed the URI as configured; the selector key stays the URI as configured (#362, #380).
-- [ ] **Correctness fix.** The gRPC health check follows `/readyz`: the health service on the management port answers `NOT_SERVING` for the service `""` until every source has delivered and while flagd shuts down, where flagd always answered `SERVING`; a `grpc` readiness probe now keeps the pod out of rotation until flagd is ready, and a `grpc` liveness probe should be switched to `/healthz` (#364, #375).
 
 **Unchanged and pinned by tests:** CLI flags, ports, endpoints, management paths and status codes, payloads, metric and span names. Tick an item once the migration guide covers it.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 Provider migration is a follow-up (#156); this list stays the input for its migration guide.
+
 
 
 

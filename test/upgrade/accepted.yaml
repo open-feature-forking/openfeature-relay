@@ -73,7 +73,7 @@ accepted:
     covered_by: ["sync/file tests"]
   - kind: "#78"
     item: "A closed file watch reconnects"
-    change: correctness-fix
+    change: deliberate-deviation
     covered_by: ["sync/file tests"]
   - kind: "#78"
     item: "Unchanged file content is not delivered again"
@@ -81,7 +81,7 @@ accepted:
     covered_by: ["sync/file tests"]
   - kind: "#78"
     item: "An empty blob object is skipped with a warning"
-    change: correctness-fix
+    change: deliberate-deviation
     covered_by: ["core/pkg/sync/blobfetch TestEmptyObjectKeepsTheFlags", "core/pkg/sync/blobfetch TestEmptyObjectDelivery", "runtime TestEmptyDocumentsThroughTheRuntime"]
   - kind: "#78"
     item: "Every fetch has a default deadline"
@@ -111,6 +111,14 @@ accepted:
     item: "`$ref`s that expand the document beyond 64 MiB are rejected"
     change: security-fix
     covered_by: ["configformat/flagd TestExpansionIsBounded", "configformat/flagd TestExpansionCountsTheEncodedSize"]
+  - kind: "#78"
+    item: "Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect"
+    change: security-fix
+    covered_by: ["sync/http TestRedirectToAnotherHostDropsTheSecrets", "sync/http TestRedirectToAnotherHostDropsTheOAuthToken", "sync/http TestRedirectGuardRule", "sync/http TestRedirectOnTheSameHostKeepsTheSecrets"]
+  - kind: "#78"
+    item: "The gRPC health check follows `/readyz`"
+    change: correctness-fix
+    covered_by: ["service/transport TestGRPCHealthFollowsReadiness", "service/transport TestGRPCHealthUnknownService", "service/transport TestGRPCHealthDrain"]
   - kind: "#78"
     item: "Nested `$ref`s (an evaluator that refers to another) always resolve"
     change: correctness-fix
@@ -155,14 +163,6 @@ accepted:
     change: deliberate-deviation
     covered_by: ["core/pkg/eventsink TestPanickingDeliverDropsTheBatchAndGoesOn", "core/pkg/sync/fetching TestPanickingTriggerIsRunAgainWithBackoff", "core/pkg/sync/fetching TestFetcherPanicIsAFailedFetch"]
   - kind: "#78"
-    item: "Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect"
-    change: security-fix
-    covered_by: ["sync/http TestRedirectToAnotherHostDropsTheSecrets", "sync/http TestRedirectToAnotherHostDropsTheOAuthToken", "sync/http TestRedirectGuardRule", "sync/http TestRedirectOnTheSameHostKeepsTheSecrets"]
-  - kind: "#78"
     item: "Source names in logs and errors carry no userinfo, query or fragment"
     change: security-fix
     covered_by: ["runtime TestNoSourceCredentialLeavesTheRuntime", "runtime TestSourceCredentialsStayOutOfSpansAndLogs", "runtime TestChangeEventCarriesTheSourceKey", "eventsink/webhook TestPostedSourceHoldsNoCredential", "service/flag-sync TestAmbiguousDocumentsErrorHoldsNoSourceCredential", "core/pkg/secret TestRedactURIShapes"]
-  - kind: "#78"
-    item: "The gRPC health check follows `/readyz`"
-    change: correctness-fix
-    covered_by: ["service/transport TestGRPCHealthFollowsReadiness", "service/transport TestGRPCHealthUnknownService", "service/transport TestGRPCHealthDrain"]

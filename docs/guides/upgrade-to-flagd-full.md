@@ -32,7 +32,7 @@ The first group can break a setup that works today.
 
 #### A failed first fetch or connect no longer exits flagd
 
-**Deliberate deviation.** Released flagd exits on a failed first fetch, which is defensible for a supervisor that restarts it; the relay stays up and not ready on purpose.
+**Deliberate deviation.** Released flagd exits on purpose so that the supervisor restarts it; the relay stays up and not ready.
 
 When a source cannot be fetched or connected at startup, flagd now stays up, keeps retrying and reports not ready on `/readyz`.
 Before, flagd exited with code 1.
@@ -114,6 +114,28 @@ The relay rejects references that expand the document beyond 64 MiB, measured as
 Reference a shared evaluator fewer times.
 A `$ref` to an evaluator that does not exist, and a cycle of references, are still accepted and left in the targeting, as in flagd; the flags that use them fail at evaluation, and the relay logs one warning that names each.
 
+#### Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect
+
+**Security fix.** The configured secrets must not reach a host the operator did not configure; sending them on is a leak.
+
+An `http` source sends its configured headers, its `Authorization` header and its OAuth token to the host of the source only.
+When the upstream redirects to another host, to a subdomain of the source's host, or from https to http on the same host, the request that follows goes out without them.
+A redirect to another port of the same host keeps them.
+Redirects are still followed.
+Before, flagd sent the configured headers and the OAuth token on every redirect, and `Authorization` to a subdomain or over http on the same host.
+A source whose upstream redirects to a subdomain stops authenticating: configure the source with the URI it redirects to.
+
+#### The gRPC health check follows `/readyz`
+
+**Correctness fix.** Released flagd reports `SERVING` when it is not ready, which is untrue.
+
+The standard gRPC health service on the management port answered `SERVING` at all times.
+It now answers `NOT_SERVING` for the service `""` while `/readyz` answers 412: before every source has delivered and while flagd shuts down.
+The service names it knows are unchanged, and so are the answers for unknown names.
+A Kubernetes `grpc` readiness probe now keeps the pod out of rotation until flagd is ready.
+With a slow source the pod stays unready, and is not restarted, because a failing readiness probe does not restart a pod.
+If you use that probe as a liveness probe, switch it to `/healthz`, or flagd is restarted while a source is slow.
+
 ### Visible to clients, unlikely to break them
 
 #### Flag sync's `Last-Modified` moves only on a configuration change
@@ -149,38 +171,16 @@ Before, a panic in such a goroutine ended the process.
 A supervisor that relied on that exit to restart flagd should watch the log line or `feature_flag.flagd.panics_recovered{component}` instead: a trigger that keeps panicking leaves its source ready on its last flags until `staleAfter`, so readiness does not show it.
 A panic in a configuration format still ends flagd at once, with exit code 2.
 
-#### Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect
-
-**Security fix.** The configured secrets must not reach a host the operator did not configure; sending them on is a leak.
-
-An `http` source sends its configured headers, its `Authorization` header and its OAuth token to the host of the source only.
-When the upstream redirects to another host, to a subdomain of the source's host, or from https to http on the same host, the request that follows goes out without them.
-A redirect to another port of the same host keeps them.
-Redirects are still followed.
-Before, flagd sent the configured headers and the OAuth token on every redirect, and `Authorization` to a subdomain.
-A source whose upstream redirects to a subdomain stops authenticating: configure the source with the URI it redirects to.
-
 #### Source names in logs and errors carry no userinfo, query or fragment
 
 **Security fix.** Credentials in a log line, a span, an event or a client-visible error are a leak.
 
 A source is shown by its URI without userinfo, query and fragment: in log lines, startup errors, the `feature_flag.source` span attribute, the `source` of the configuration change event and so of the webhook body, and the flag sync "documents match" error (`InvalidArgument`, HTTP 400).
-Two sources that differ only in those parts are told apart by ` (source N)`, with N the position in the configuration.
+Two sources that differ only in those parts are told apart by a suffix `(source N)`, with N the position in the configuration.
 Before, flagd showed the URI as configured.
 The query of a blob source (`s3://bucket?region=x`) is no longer repeated in its startup errors.
 The selector key does not change: a client sends `source=<uri>` as configured, credentials included.
 Credentials belong in `headersFrom`, not in the URI; [Source credentials](../relay/source-credentials.md) lists the shapes whose shown name differs from the URI.
-
-#### The gRPC health check follows `/readyz`
-
-**Correctness fix.** Released flagd reports `SERVING` when it is not ready, which is untrue.
-
-The standard gRPC health service on the management port answered `SERVING` at all times.
-It now answers `NOT_SERVING` for the service `""` while `/readyz` answers 412: before every source has delivered and while flagd shuts down.
-The service names it knows are unchanged, and so are the answers for unknown names.
-A Kubernetes `grpc` readiness probe now keeps the pod out of rotation until flagd is ready.
-With a slow source the pod stays unready, and is not restarted, because a failing readiness probe does not restart a pod.
-If you use that probe as a liveness probe, switch it to `/healthz`, or flagd is restarted while a source is slow.
 
 #### OFREP `flagConfigEtag` values change
 
@@ -202,7 +202,7 @@ If a client sends this header with another value, remove it.
 
 #### Shutdown: event streams get `provider_shutdown`
 
-**Correctness fix.** Released flagd leaves event streams open until the process ends; the relay tells clients with `provider_shutdown`.
+**Correctness fix.** Released flagd has the `provider_shutdown` notification but calls it only after the streams are closed, so no client receives it.
 
 On `SIGTERM`, event streams receive `provider_shutdown` and end at once, and flag sync streams end cleanly in under 2 seconds.
 Shutdown can take up to about 11 seconds in total, because telemetry is flushed: see [A shutdown that does not finish ends with an error](#a-shutdown-that-does-not-finish-ends-with-an-error).
@@ -233,7 +233,7 @@ Before, it replaced them with an empty configuration.
 
 #### A closed file watch reconnects
 
-**Correctness fix.** Released flagd exits when the watch closes.
+**Deliberate deviation.** Released flagd exits on purpose so that the supervisor restarts it; the relay reconnects instead.
 
 When the watch on a `file:` source closes, flagd reconnects.
 Before, flagd exited.
@@ -247,7 +247,7 @@ The file metrics count an empty file's `{}` and skip unchanged content.
 
 #### An empty blob object is skipped with a warning
 
-**Correctness fix.** Released flagd delivers an empty document as a configuration.
+**Deliberate deviation.** Released flagd keeps the flags and logs an error; the relay treats an empty object as no change, as an empty `http` body is.
 
 An empty `gs://`, `azblob://` or `s3://` object, or one that holds only whitespace or a byte order mark, delivers nothing and keeps the flags, as an empty `http` body does.
 Released flagd delivered the empty text, which the evaluator rejected with an error, and kept the flags.
