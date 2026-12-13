@@ -140,14 +140,23 @@ OTel-aligned keys (recommended for new dashboards):
 - `feature_flag.flagd.sync.uri` - same as `flagd.sync.uri` (also sanitized)
 - `feature_flag.flagd.sync.selector` - same as `flagd.sync.selector`
 
-### Contained panics
+### Panics of components
 
-- `feature_flag.flagd.panics_recovered` - Panics of components that the runtime contained instead of exiting. Attribute `component`:
-    - `configuration_format`: the delivery counts as rejected, the flags of the source stay and the next delivery is accepted.
-    - `event_sink`: the batch is counted in `feature_flag.flagd.event_sink.dropped` with reason `panic` and is not retried.
-    - `fetch_trigger`: the trigger runs again after the retry backoff.
+A panic in a component ends only what it can be shown not to share with the rest. The runtime contains a panic where the state it could leave behind is isolated, counts it, and logs it once with its stack; everywhere else the process exits.
 
-Each panic is logged once at error level with its stack. A panic in a request handler is not counted here: the HTTP server closes that request or stream and goes on. A panic in flagd's own code outside these calls still ends the process.
+- `feature_flag.flagd.panics_recovered` - Panics the runtime contained. Attribute `component`:
+    - `event_sink`: `Deliver` runs in the pipeline's goroutine with no lock of the runtime or of the pipeline held, and the pipeline's state is changed only after it returns. The batch is counted in `feature_flag.flagd.event_sink.dropped` with reason `panic` and is not retried; the next batch goes to the same sink. A sink that keeps panicking is logged in full once, then one line a minute with the count.
+    - `fetch_trigger`: a trigger runs in a goroutine of its own with no lock held and talks to the provider only through the non-blocking signal. A panic of the trigger, or of its outcome observer, counts as a failed run: it runs again after the retry backoff. A trigger that panics every time leaves the source serving its last flags and ready; only `staleAfter` marks that source stale.
+    - `fetcher`: `Fetch` runs under the provider's fetch lock, which a panic releases, and the provider changes none of its state before `Fetch` returns. The fetch counts as failed, as one that returned an error.
+
+The log line of a contained panic holds the type of the panic value, its message and the stack. URIs in the message are reduced to scheme, host and path; a secret that is not in a URI cannot be found, so a component must not put one in a panic.
+
+Not contained, the process exits with code 2 after one log line:
+
+- A panic in a configuration format's `Accept`. The format may have committed to the store before it panicked, which leaves the flags, the readiness and the change events disagreeing, or it may hold a lock of its own that every later delivery then waits for while the runtime reports ready. The line names the format and the source (without userinfo and query). Whatever supervises flagd starts it again.
+- A panic in flagd's own code, in a goroutine a component starts for itself, and a fatal runtime error such as an out-of-memory.
+
+A panic in a request handler (flag evaluation, flag sync, OFREP, the management port) ends only that request or stream, as `net/http` does for every Go server; it is not counted here. State shared between requests is the handler's own to keep consistent.
 
 ## Traces
 

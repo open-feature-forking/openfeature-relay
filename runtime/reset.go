@@ -169,7 +169,9 @@ func (r *Runtime) WaitAccepted(ctx context.Context, source, version string) erro
 		return errors.New("WaitAccepted needs a source version")
 	}
 	for {
-		r.mu.Lock()
+		if err := r.lockContext(ctx); err != nil {
+			return fmt.Errorf("source %q was not delivered at version %q: %w", source, version, err)
+		}
 		if r.accepted[source] == version {
 			r.mu.Unlock()
 			return nil
@@ -186,6 +188,25 @@ func (r *Runtime) WaitAccepted(ctx context.Context, source, version string) erro
 		case <-ctx.Done():
 			return fmt.Errorf("source %q was not delivered at version %q: %w", source, version, ctx.Err())
 		}
+	}
+}
+
+// lockContext takes r.mu, or gives up when ctx ends; a lock that is taken after that is released at once.
+func (r *Runtime) lockContext(ctx context.Context) error {
+	got := make(chan struct{})
+	go func() {
+		r.mu.Lock()
+		close(got)
+	}()
+	select {
+	case <-got:
+		return nil
+	case <-ctx.Done():
+		go func() {
+			<-got
+			r.mu.Unlock()
+		}()
+		return ctx.Err()
 	}
 }
 

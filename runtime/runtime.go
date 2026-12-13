@@ -94,6 +94,9 @@ type Runtime struct {
 	rejected      map[string]rejection
 	acceptChanged chan struct{}
 
+	// exit ends the process; nil means os.Exit. Tests set it.
+	exit func(int)
+
 	mu msync.Mutex
 }
 
@@ -355,12 +358,14 @@ func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.D
 	})
 	var panicked *panics.Error
 	if errors.As(err, &panicked) {
-		// The store applies a delivery in one transaction that a panic aborts, so the flags of every source stay as
-		// they were. What the format keeps for itself is its own to keep consistent.
-		r.panicCounter().Add(panics.ConfigurationFormat)
-		r.Logger.Error(fmt.Sprintf("configuration format %q panicked on source %q: %v\n%s",
-			format.Type(), sync.SanitizeURI(payload.Source), panicked.Value, panicked.Stack))
-		return fmt.Errorf("configuration format %q panicked, see the log above", format.Type())
+		// Not contained. The format may have committed to the store before it panicked, or hold a lock of its own
+		// that the next delivery waits for while r.mu is held and the readiness stays up: the runtime cannot tell
+		// either from here. So the process ends, and whatever supervises it starts it again.
+		r.Logger.Error(fmt.Sprintf("configuration format %q panicked on source %q, exiting: %s\n%s",
+			format.Type(), sync.SanitizeURI(payload.Source), panicked.Describe(), panicked.Stack))
+		_ = r.Logger.Logger.Sync()
+		r.exitFn()(exitPanic)
+		return errors.New("configuration format panicked")
 	}
 	if err != nil {
 		return err
@@ -377,9 +382,14 @@ func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.D
 	return nil
 }
 
-// panicCounter is the counter of the panics the runtime contains, on the runtime's telemetry provider.
-func (r *Runtime) panicCounter() *panics.Counter {
-	return panics.NewCounter(telemetry.OrNoop(r.Telemetry).Meter("flagd.runtime"))
+// exitPanic is the exit code of a process that ends because a component panicked, as Go's own for an unrecovered panic.
+const exitPanic = 2
+
+func (r *Runtime) exitFn() func(int) {
+	if r.exit != nil {
+		return r.exit
+	}
+	return os.Exit
 }
 
 // anyStale reports whether a source with a staleAfter setting has not been in contact within it. A source that has

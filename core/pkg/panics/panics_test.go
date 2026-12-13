@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/telemetry"
@@ -55,4 +56,40 @@ func TestCounterCountsByComponentAndNilCountsNothing(t *testing.T) {
 
 	var none *panics.Counter
 	none.Add(panics.EventSink)
+}
+
+const secretURI = "https://user:pw-SECRET@host.example/flags?token=TOKSECRET#frag"
+
+func TestDescribeRedactsURIsOfThePanicValue(t *testing.T) {
+	err := panics.Run(func() error { panic("GET " + secretURI + ": unexpected status") })
+	var p *panics.Error
+	require.ErrorAs(t, err, &p)
+	for _, text := range []string{p.Describe(), p.Error()} {
+		require.NotContains(t, text, "pw-SECRET")
+		require.NotContains(t, text, "TOKSECRET")
+		require.Contains(t, text, "https://host.example/flags")
+		require.Contains(t, text, "string")
+	}
+	err = panics.Run(func() error { panic(errors.New("dial " + secretURI)) })
+	require.ErrorAs(t, err, &p)
+	require.NotContains(t, p.Describe(), "SECRET")
+	require.Contains(t, p.Describe(), "*errors.errorString")
+	require.Equal(t, "<uri>", panics.Redact("https://user:pw-SECRET@[bad"), "a URI that does not parse is dropped")
+}
+
+func TestThrottleLogsTheFirstInFullThenOnePerInterval(t *testing.T) {
+	now := time.Unix(0, 0)
+	th := &panics.Throttle{Interval: time.Minute, Now: func() time.Time { return now }}
+	log, first, n := th.Hit()
+	require.True(t, log && first)
+	require.Zero(t, n)
+	for range 5 {
+		log, _, _ = th.Hit()
+		require.False(t, log)
+	}
+	now = now.Add(time.Minute)
+	log, first, n = th.Hit()
+	require.True(t, log)
+	require.False(t, first)
+	require.Equal(t, 5, n)
 }

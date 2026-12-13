@@ -5,8 +5,12 @@ package panics
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"runtime/debug"
+	gosync "sync"
+	"time"
 
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/telemetry"
 )
 
@@ -15,9 +19,9 @@ const Metric = "feature_flag.flagd.panics_recovered"
 
 // Components that are contained.
 const (
-	ConfigurationFormat = "configuration_format"
-	EventSink           = "event_sink"
-	FetchTrigger        = "fetch_trigger"
+	EventSink    = "event_sink"
+	FetchTrigger = "fetch_trigger"
+	Fetcher      = "fetcher"
 )
 
 // Error is a panic that was recovered.
@@ -26,7 +30,62 @@ type Error struct {
 	Stack []byte
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("panic: %v", e.Value) }
+// Error does not carry the panic value: a value may hold a source URI with credentials.
+func (e *Error) Error() string { return "panic: " + e.Describe() }
+
+// Describe is the type of the panic value and its message with every URI reduced to scheme, host and path (no
+// userinfo, query or fragment). A secret that is not part of a URI cannot be found, so a component must not put one
+// in a panic.
+func (e *Error) Describe() string {
+	return fmt.Sprintf("%T: %s", e.Value, Redact(fmt.Sprint(e.Value)))
+}
+
+var uriPattern = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s"'<>]+`)
+
+// Redact reduces every URI in text with sync.SanitizeURI; one that does not parse becomes "<uri>".
+func Redact(text string) string {
+	return uriPattern.ReplaceAllStringFunc(text, func(raw string) string {
+		if clean := sync.SanitizeURI(raw); clean != "" {
+			return clean
+		}
+		return "<uri>"
+	})
+}
+
+// Throttle lets a panic that repeats be logged in full once, then as one line per interval with the count.
+type Throttle struct {
+	Interval time.Duration
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+
+	mu         gosync.Mutex
+	last       time.Time
+	logged     bool
+	suppressed int
+}
+
+// Hit records a panic. It reports whether to log it, and how many panics since the last log line were left out;
+// the first panic is logged in full (first), later ones as a count.
+func (t *Throttle) Hit() (log, first bool, suppressed int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := time.Now
+	if t.Now != nil {
+		now = t.Now
+	}
+	switch {
+	case !t.logged:
+		t.logged, t.last = true, now()
+		return true, true, 0
+	case now().Sub(t.last) >= t.Interval:
+		t.last = now()
+		n := t.suppressed
+		t.suppressed = 0
+		return true, false, n
+	}
+	t.suppressed++
+	return false, false, 0
+}
 
 // Run calls fn and returns its error. A panic of fn is returned as an *Error with the stack at the panic.
 func Run(fn func() error) (err error) {
