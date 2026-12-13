@@ -20,7 +20,11 @@ import (
 type stuckFormat struct {
 	entered chan struct{}
 	release chan struct{}
+	once    gosync.Once
 }
+
+// free lets the stuck calls return.
+func (f *stuckFormat) free() { f.once.Do(func() { close(f.release) }) }
 
 func (*stuckFormat) Type() string { return "stuck" }
 
@@ -35,15 +39,15 @@ func (f *stuckFormat) Accept(context.Context, configformat.Input) (configformat.
 
 // stuckRuntime runs a runtime with a source "slow" whose format is stuck in Accept and a source "fast", and returns
 // once both sources delivered for the first time.
-func stuckRuntime(t *testing.T) (slow, fast *fakeSource, st *store.Store) {
+func stuckRuntime(t *testing.T) (slow, fast *fakeSource, st *store.Store, rt *Runtime, stuck *stuckFormat) {
 	t.Helper()
 	log := logger.NewLogger(nil, false)
 	slow = newFakeSource("slow", `{}`, "v1")
 	fast = newFakeSource("fast", flagsJSON("f1"), "v1")
 	st, err := store.NewStore(log, []string{"slow", "fast"})
 	require.NoError(t, err)
-	stuck := &stuckFormat{entered: make(chan struct{}, 1), release: make(chan struct{})}
-	rt := &Runtime{
+	stuck = &stuckFormat{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	rt = &Runtime{
 		Logger:          log,
 		DefaultFormat:   flagdformat.NewFormat(st, log),
 		Formats:         map[string]configformat.ConfigurationFormat{"slow": stuck},
@@ -56,7 +60,7 @@ func stuckRuntime(t *testing.T) (slow, fast *fakeSource, st *store.Store) {
 	done := make(chan error, 1)
 	go func() { done <- rt.Run(ctx) }()
 	t.Cleanup(func() {
-		close(stuck.release)
+		stuck.free()
 		cancel()
 		select {
 		case <-done:
@@ -79,13 +83,13 @@ func stuckRuntime(t *testing.T) (slow, fast *fakeSource, st *store.Store) {
 		defer slow.mu.Unlock()
 		return slow.data != nil
 	}, resetTimeout, time.Millisecond)
-	return slow, fast, st
+	return slow, fast, st, rt, stuck
 }
 
 // A configuration format that is stuck in Accept stalls its own source only: the deliveries of the other sources
 // still reach their formats.
 func TestStuckFormatDoesNotStallOtherSources(t *testing.T) {
-	_, fast, st := stuckRuntime(t)
+	_, fast, st, _, _ := stuckRuntime(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), resetTimeout)
 	defer cancel()
@@ -100,7 +104,7 @@ func TestStuckFormatDoesNotStallOtherSources(t *testing.T) {
 // A stuck format holds its own provider back, as the shared channel did on main: the provider's pushes are not
 // accepted without bound, while the other source keeps delivering.
 func TestStuckFormatHoldsBackOnlyItsOwnSource(t *testing.T) {
-	slow, fast, st := stuckRuntime(t)
+	slow, fast, st, _, _ := stuckRuntime(t)
 
 	accepted := 0
 	for range 20 {
@@ -224,4 +228,63 @@ func TestProvidersOfOneSourceAreSerialized(t *testing.T) {
 		require.Equal(t, key, flags[0].Key, "WaitAccepted names version %s, the store holds another", v)
 	}
 	require.Equal(t, int32(1), format.maxActive.Load(), "Accept ran twice at once for one source")
+}
+
+// Reset does not wait for a stuck format until its context ends: once the delivery loops have had the barrier budget,
+// it returns an error that names the source whose delivery has not returned. A Reset after the format returned works.
+func TestResetNamesTheSourceOfAStuckFormat(t *testing.T) {
+	_, _, _, rt, stuck := stuckRuntime(t)
+	old := resetBarrierBudget
+	resetBarrierBudget = 300 * time.Millisecond
+	t.Cleanup(func() { resetBarrierBudget = old })
+
+	ctx, cancel := context.WithTimeout(context.Background(), resetTimeout)
+	defer cancel()
+	began := time.Now()
+	err := rt.Reset(ctx)
+	require.Error(t, err)
+	require.NoError(t, ctx.Err(), "Reset waited for its context")
+	require.Less(t, time.Since(began), 5*time.Second)
+	require.ErrorIs(t, err, errDeliveryStuck)
+	require.ErrorContains(t, err, `"slow"`)
+	require.NotContains(t, err.Error(), `"fast"`)
+
+	// a Reset after the format returned (the stale marker is covered by TestStaleMarkerDoesNotPassTheNextBarrier)
+	stuck.free()
+	require.NoError(t, rt.Reset(ctx))
+}
+
+// A marker that an earlier Reset left in a channel, because it gave up while the loop was stuck, must not count toward
+// the barrier of the next Reset: the new barrier would pass before the deliveries queued ahead of its own markers were
+// handled.
+func TestStaleMarkerDoesNotPassTheNextBarrier(t *testing.T) {
+	rt := &Runtime{}
+	ch := make(chan coresync.DataSync, 2)
+	stopped := make(chan struct{})
+
+	// the first barrier queues its marker, then gives up
+	expired, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, rt.awaitBarrier(expired, []chan coresync.DataSync{ch}, stopped), context.DeadlineExceeded)
+	stale := <-ch
+	require.Equal(t, barrierSource, stale.Source)
+
+	passed := make(chan error, 1)
+	go func() { passed <- rt.awaitBarrier(context.Background(), []chan coresync.DataSync{ch}, stopped) }()
+	current := <-ch
+	require.NotEqual(t, stale.Version, current.Version, "each barrier numbers its markers")
+
+	rt.passBarrier(stale.Version)
+	select {
+	case <-passed:
+		t.Fatal("the marker of an earlier Reset passed the barrier of this one")
+	case <-time.After(100 * time.Millisecond):
+	}
+	rt.passBarrier(current.Version)
+	select {
+	case err := <-passed:
+		require.NoError(t, err)
+	case <-time.After(resetTimeout):
+		t.Fatal("the marker of this barrier did not pass it")
+	}
 }

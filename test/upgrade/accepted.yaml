@@ -128,6 +128,10 @@ accepted:
     change: correctness-fix
     covered_by: ["configformat/flagd TestNestedRefsAlwaysResolve", "configformat/flagd TestIdenticalDeliveriesKeepOneVersion", "configformat/flagd TestRefNamesWithEscapedCharactersResolve"]
   - kind: "#78"
+    item: "The systemd unit runs flagd as an unprivileged, sandboxed user"
+    change: security-fix
+    covered_by: ["test/release TestSystemdUnitIsSandboxed"]
+  - kind: "#78"
     item: "Released binaries are built reproducibly"
     change: deliberate-deviation
     covered_by: ["test/release TestReleaseBuildDefaultsToReproducibleFlags", "test/release TestReleasedImagesTakeTheFlags", "test/release TestReleaseDateStepNeedsTheCommitTimestamp"]

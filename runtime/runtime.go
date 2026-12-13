@@ -91,6 +91,8 @@ type Runtime struct {
 	barrier chan struct{}
 	// barrierLeft counts the delivery loops that have yet to reach it.
 	barrierLeft int
+	// barrierGen numbers the barriers, so that a marker left in a channel by a Reset that gave up is told apart.
+	barrierGen uint64
 	// accepted holds, per source, the version of the last delivery a format accepted; rejected the last one it
 	// rejected. WaitAccepted reads them, and acceptChanged wakes it.
 	accepted      map[string]string

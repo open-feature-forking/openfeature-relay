@@ -286,9 +286,9 @@ run-flagd:
 run-flagd-selector-demo:
 	cd flagd; go run main.go start -f file:../config/samples/example_flags.flagd.json -f file:../config/samples/example_flags.flagd.2.json
 install:
-	cp systemd/flagd.service /etc/systemd/system/flagd.service
-	mkdir -p /etc/flagd
-	cp systemd/flags.json /etc/flagd/flags.json
+	install -m 0644 systemd/flagd.service /etc/systemd/system/flagd.service
+	install -d -m 0755 /etc/flagd
+	install -m 0644 systemd/flags.json /etc/flagd/flags.json
 	mkdir -p $(DESTDIR)$(PREFIX)/bin
 	cp bin/flagd $(DESTDIR)$(PREFIX)/bin/flagd
 	systemctl start flagd

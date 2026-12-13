@@ -19,7 +19,7 @@ import (
 const (
 	nightly     = "if: vars.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'"
 	nightlyOnly = "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
-	parts       = "part: [flagd-standard, flagd-proxy-standard, images, distributions]"
+	parts       = "part: [flagd-standard, flagd-proxy-standard, images, distributions, reproducible]"
 	onMain      = "github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')"
 )
 

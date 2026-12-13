@@ -2,7 +2,14 @@
 Description="A feature flag daemon with a Unix philosophy"
 
 [Service]
-User=root
+# An unprivileged user that systemd creates for the service. It can read /etc/flagd, write nowhere, and cannot gain
+# privileges, so a flag file readable by root only, or a port below 1024, no longer works.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadOnlyPaths=/etc/flagd
 WorkingDirectory=/etc/flagd
 ExecStart=flagd start --uri file:flags.json
 Restart=always
