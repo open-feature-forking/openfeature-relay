@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,7 +32,8 @@ type Options struct {
 	Commit string
 	// DistVersion is the version to stamp; empty means the manifest's dist.version.
 	DistVersion string
-	// Date is the build date to stamp, verbatim; empty means now, as an RFC 3339 time in UTC.
+	// Date is the build date to stamp, verbatim; empty means SOURCE_DATE_EPOCH, else the commit time, as an RFC 3339 time in
+	// UTC (see defaultDate).
 	Date string
 	// ProbeOutput, when set, is a file the output of the probe is written to.
 	ProbeOutput string
@@ -55,6 +58,12 @@ func (e *NoSourceError) Error() string {
 
 // Run builds the distribution of the manifest.
 func Run(ctx context.Context, m *manifest.Manifest, opts Options) (Result, error) {
+	// a bad SOURCE_DATE_EPOCH stops the build before anything is generated or resolved
+	if opts.Date == "" {
+		if _, _, err := sourceDateEpoch(); err != nil {
+			return Result{}, err
+		}
+	}
 	// the Go Toolchain runs in the source directory, so the paths handed to it are absolute
 	sourceDir, err := filepath.Abs(generate.OutputDirOf(m, opts.Generate))
 	if err != nil {
@@ -115,7 +124,11 @@ func Run(ctx context.Context, m *manifest.Manifest, opts Options) (Result, error
 	// a failed build must leave neither a partial binary nor a stale one that looks like the result
 	temp := filepath.Join(res.SourceDir, "."+m.BinaryName()+".tmp")
 	defer os.Remove(temp)
-	if err := tool.Build(ctx, res.SourceDir, temp, ldflags(m, opts), components); err != nil {
+	ld, err := ldflags(m, opts)
+	if err != nil {
+		return res, err
+	}
+	if err := tool.Build(ctx, res.SourceDir, temp, ld, components); err != nil {
 		return res, err
 	}
 	if err := os.Rename(temp, binary); err != nil {
@@ -178,20 +191,63 @@ func hasSource(dir string) bool {
 
 // ldflags stamps what flagd version prints: the distribution's version, the source revision and the build date, each
 // as given, or as the Builder defaults them (UC-001 Q10, UC-009 Q3).
-func ldflags(m *manifest.Manifest, opts Options) string {
+func ldflags(m *manifest.Manifest, opts Options) (string, error) {
 	commit := opts.Commit
 	if commit == "" {
 		commit = revision(m.Dir())
 	}
 	date := opts.Date
 	if date == "" {
-		date = time.Now().UTC().Format(time.RFC3339)
+		var err error
+		if date, err = defaultDate(m.Dir()); err != nil {
+			return "", err
+		}
 	}
 	version := opts.DistVersion
 	if version == "" {
 		version = m.Dist.Version
 	}
-	return "-X " + quoteFlag("main.version="+version) + " -X " + quoteFlag("main.commit="+commit) + " -X " + quoteFlag("main.date="+date)
+	return "-X " + quoteFlag("main.version="+version) + " -X " + quoteFlag("main.commit="+commit) + " -X " + quoteFlag("main.date="+date), nil
+}
+
+// maxEpoch is the last second of year 9999, the last year RFC 3339 writes with four digits.
+const maxEpoch = 253402300799
+
+var epochPattern = regexp.MustCompile(`^[0-9]{1,12}$`)
+
+// sourceDateEpoch returns SOURCE_DATE_EPOCH as seconds since 1970, and whether it is set. An empty value counts as unset.
+// Only digits are accepted, up to the last second of year 9999.
+func sourceDateEpoch() (int64, bool, error) {
+	epoch := os.Getenv("SOURCE_DATE_EPOCH")
+	if epoch == "" {
+		return 0, false, nil
+	}
+	seconds, err := strconv.ParseInt(epoch, 10, 64)
+	if !epochPattern.MatchString(epoch) || err != nil || seconds > maxEpoch {
+		return 0, false, fmt.Errorf("SOURCE_DATE_EPOCH %q is not a number of seconds since 1970, up to 253402300799 (the end of year 9999)", epoch)
+	}
+	return seconds, true, nil
+}
+
+// defaultDate is the build date when none is given: SOURCE_DATE_EPOCH when it is set, else the committer date of the
+// commit that dir is at, else "unknown" outside a repository. The wall clock is never used, so one commit builds one date.
+func defaultDate(dir string) (string, error) {
+	seconds, set, err := sourceDateEpoch()
+	if err != nil {
+		return "", err
+	}
+	if !set {
+		cmd := exec.Command("git", "log", "-1", "--format=%ct")
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		if err != nil {
+			return "unknown", nil
+		}
+		if seconds, err = strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64); err != nil {
+			return "unknown", nil
+		}
+	}
+	return time.Unix(seconds, 0).UTC().Format(time.RFC3339), nil
 }
 
 // quoteFlag quotes an argument of -ldflags that the Go Toolchain splits on spaces, with the quote the value lacks.

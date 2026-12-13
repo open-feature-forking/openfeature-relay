@@ -36,9 +36,38 @@ The agent definitions are in [`.claude/agents/`](https://github.com/open-feature
 
 [`builder/reference/Dockerfile`](https://github.com/open-feature-forking/openfeature-relay/blob/main/builder/reference/Dockerfile) packages a distribution's generated source as an image, the way flagd's own Dockerfile does: the same two pinned digests (Go toolchain and distroless `static:nonroot`), the same build flags, and the FIPS variant against the certified Go Cryptographic Module. It is a static file; the Builder does not emit it.
 
-- **Build arguments:** `DIST_PATH` (the source directory in the context, default `.`), `VERSION`, `COMMIT`, `DATE` and `FIPS=on` for the FIPS variant.
+- **Build arguments:** `DIST_PATH` (the source directory in the context, default `.`), `VERSION`, `COMMIT`, `DATE`, `FIPS=on` for the FIPS variant and `GOFLAGS` (empty by default; see [Reproducible builds](#reproducible-builds)).
 - **Context:** a custom distribution without `replaces` uses its source directory. A distribution of this repository replaces modules with directories of the repository, so its context is the repository root and `DIST_PATH` is the generated directory.
 - **Entrypoint:** `/flagd-build`, as in flagd's image, so that a Deployment with `command:` keeps working when it swaps flagd's image for a distribution's. The image runs as `65532:65532` and has no shell and no labels; `version --verbose` reports the distribution, its version, the commit and the date.
 - **Platforms:** the builder stage runs on the build platform and cross-compiles, so a multi-platform build needs no emulation.
 
 `flagd/build.Dockerfile` and `flagd-proxy/build.Dockerfile` stay as they are; flagd-full is still built from them.
+
+## Reproducible builds
+
+Each tool stamps the build date it is given:
+
+| Tool | Build date when none is given |
+|---|---|
+| Builder (`relay-builder`) | `SOURCE_DATE_EPOCH` if set and not empty, else the committer date of the commit the manifest's directory is at, else `unknown`. `--date` overrides it. |
+| `.github/scripts/release-build.sh` | its fourth argument if given; else `SOURCE_DATE_EPOCH`; else the committer date of the commit argument. Converting the date needs GNU `date`. |
+| `builder/reference/Dockerfile`, `flagd/build.Dockerfile` | the `DATE` build argument, as given. Neither reads `SOURCE_DATE_EPOCH` or git, and an empty `DATE` stamps an empty date. |
+
+`SOURCE_DATE_EPOCH` is seconds since 1970, digits only, at most 253402300799 (the end of year 9999). Anything else fails the build before anything is generated. Dates are UTC, RFC 3339.
+
+The release workflow passes its own date to `release-build.sh` (`.github/workflows/release-please.yaml:35-37` and `:186`: the run's day). A release is therefore not reproducible in its date until the workflow passes a date derived from the commit. The workflow is disabled in this repository.
+
+A binary keeps the directory it was built in, and Go can stamp the repository's state (commit, commit time, whether the tree is modified) into a binary built from a checkout. Both are off by default, and `GOFLAGS="-trimpath -buildvcs=false"` removes them. These flags are opt-in; the default is unchanged pending a decision.
+
+With those flags, two builds of one commit in different directories give the same binary, with the same Go toolchain and module versions. A build from a modified tree still carries the commit's date, and its source differs, so it is not that commit's binary.
+
+Effects of the flags:
+
+- Stack traces name module paths (`example.test/probe/main.go:3`) in place of the host's paths.
+- `go version -m` no longer shows the `-ldflags` setting. The version, commit and date stay in the binary: `flagd version` prints them.
+
+Not reproducible, whatever the flags:
+
+- The SBOM: each run writes a new serial number and a timestamp.
+- The release archives: their entries keep the file modification times of the checkout.
+- Container image layers: not checked here.
