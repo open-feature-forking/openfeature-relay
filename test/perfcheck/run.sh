@@ -18,6 +18,8 @@ SMOKE=0
 
 FLAGD_VERSION=${FLAGD_VERSION:-0.19.0}
 K6_VERSION=${K6_VERSION:-2.3.0}
+# The sha256 of the flagd release archive; for another FLAGD_VERSION the digest GitHub publishes for the asset.
+FLAGD_SHA256=${FLAGD_SHA256:-$([[ $FLAGD_VERSION == 0.19.0 ]] && echo 63a8a6c7adcb026b76e11f76fdd5c2b9bae74a4df30cbee81c82dac02061df8c)}
 ROUNDS=${ROUNDS:-3}
 WARMUP=${WARMUP:-10}
 DURATION=${DURATION:-20}
@@ -66,10 +68,24 @@ log() { printf '%s %s\n' "$(date -u +%T)" "$*" >&2; }
 
 # --- tools and binaries -----------------------------------------------------------------------------------------------
 
-fetch() { # url file
-  [[ -s "$2" ]] && return 0
+# fetch url file [sha256]: downloads url to file. With a sha256, a cached file is used only if it matches, and a
+# download that does not match is an error.
+fetch() {
+  if [[ -s "$2" ]] && { [[ -z ${3:-} ]] || sha_ok "$2" "$3"; }; then return 0; fi
+  rm -f "$2"
   curl -fsSL --retry 3 -o "$2.part" "$1"
   mv "$2.part" "$2"
+  [[ -z ${3:-} ]] || sha_ok "$2" "$3" || { log "sha256 of $2 is not $3"; rm -f "$2"; return 1; }
+}
+
+sha_ok() { [[ $(sha256sum "$1" | cut -d' ' -f1) == "$2" ]]; }
+
+# flagd_sha256 tgz: the expected sha256 of the release archive: FLAGD_SHA256 if set, else the digest GitHub publishes
+# for the release asset.
+flagd_sha256() {
+  if [[ -n $FLAGD_SHA256 ]]; then echo "$FLAGD_SHA256"; return; fi
+  curl -fsSL --retry 3 "https://api.github.com/repos/open-feature/flagd/releases/tags/flagd/v$FLAGD_VERSION" |
+    jq -er --arg n "$1" '.assets[] | select(.name == $n) | .digest | select(startswith("sha256:")) | ltrimstr("sha256:")'
 }
 
 prepare() {
@@ -87,16 +103,19 @@ prepare() {
 
   log "fetching flagd v$FLAGD_VERSION"
   local tgz="flagd_${FLAGD_VERSION}_Linux_x86_64.tar.gz"
-  fetch "https://github.com/open-feature/flagd/releases/download/flagd%2Fv${FLAGD_VERSION}/$tgz" "$DL/$tgz"
+  local sha
+  sha=$(flagd_sha256 "$tgz") || { log "no sha256 for $tgz: set FLAGD_SHA256"; return 1; }
+  fetch "https://github.com/open-feature/flagd/releases/download/flagd%2Fv${FLAGD_VERSION}/$tgz" "$DL/$tgz" "$sha"
   mkdir -p "$OUT/bin/released"
   tar -xzf "$DL/$tgz" -C "$OUT/bin/released" ./flagd_linux_x86_64
   RELEASED="$OUT/bin/released/flagd_linux_x86_64"
 
   log "fetching k6 v$K6_VERSION"
   local k6tgz="k6-v${K6_VERSION}-linux-amd64.tar.gz" sums="k6-v${K6_VERSION}-checksums.txt"
-  fetch "https://github.com/grafana/k6/releases/download/v${K6_VERSION}/$k6tgz" "$DL/$k6tgz"
+  rm -f "$DL/$sums"
   fetch "https://github.com/grafana/k6/releases/download/v${K6_VERSION}/$sums" "$DL/$sums"
-  (cd "$DL" && grep " $k6tgz\$" "$sums" | sha256sum -c --quiet -)
+  fetch "https://github.com/grafana/k6/releases/download/v${K6_VERSION}/$k6tgz" "$DL/$k6tgz" \
+    "$(awk -v f="$k6tgz" '$2 == f {print $1}' "$DL/$sums")"
   tar -xzf "$DL/$k6tgz" -C "$OUT/bin" --strip-components=1 "k6-v${K6_VERSION}-linux-amd64/k6"
   K6="$OUT/bin/k6"
 
