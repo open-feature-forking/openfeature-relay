@@ -88,6 +88,9 @@ func (sb *SyncBuilder) syncFromConfig(sourceConfig sync.SourceConfig, log *logge
 	if sourceConfig.GRPC != nil && sourceConfig.Provider != providerGRPC {
 		return nil, fmt.Errorf("source %q: the grpc object is for sources of the provider %q, not %q", sourceConfig.URI, providerGRPC, sourceConfig.Provider)
 	}
+	if err := sync.ValidateMaxBytes(sourceConfig); err != nil {
+		return nil, err
+	}
 	resolution, err := sb.Resolve(sourceConfig, log)
 	if err != nil {
 		return nil, err
