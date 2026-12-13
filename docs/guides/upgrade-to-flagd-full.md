@@ -139,6 +139,15 @@ The query of a blob source (`s3://bucket?region=x`) is no longer repeated in its
 The selector key does not change: a client sends `source=<uri>` as configured, credentials included.
 Credentials belong in `headersFrom`, not in the URI; [Source credentials](../relay/source-credentials.md) lists the shapes whose shown name differs from the URI.
 
+#### The gRPC health check follows `/readyz`
+
+The standard gRPC health service on the management port answered `SERVING` at all times.
+It now answers `NOT_SERVING` for the service `""` while `/readyz` answers 412: before every source has delivered and while flagd shuts down.
+The service names it knows are unchanged, and so are the answers for unknown names.
+A Kubernetes `grpc` readiness probe now keeps the pod out of rotation until flagd is ready.
+With a slow source the pod stays unready, and is not restarted, because a failing readiness probe does not restart a pod.
+If you use that probe as a liveness probe, switch it to `/healthz`, or flagd is restarted while a source is slow.
+
 #### OFREP `flagConfigEtag` values change
 
 The values are opaque, so clients that only send them back are not affected.
@@ -168,18 +177,6 @@ A Kubernetes source (`core.openfeature.dev/`) delivers the `spec.flagSpec` of th
 `flagd components` is a new command that lists the components compiled into the binary, as text or with `--output json`.
 It is hidden from `flagd --help`.
 A script that relied on the command failing as an unknown command now sees exit status 0.
-
-### Pending the maintainer's decision
-
-#### The gRPC health check follows `/readyz`
-
-Not yet decided: this follows the readiness, as implemented, and keeping `SERVING` always, as released flagd does, is the alternative.
-The standard gRPC health service on the management port answered `SERVING` at all times.
-As implemented it answers `NOT_SERVING` for the service `""` while `/readyz` answers 412: before every source has delivered and while flagd shuts down.
-The service names it knows are unchanged, and so are the answers for unknown names.
-A Kubernetes `grpc` readiness probe now keeps the pod out of rotation until flagd is ready.
-With a slow source the pod stays unready, and is not restarted, because a failing readiness probe does not restart a pod.
-If you use that probe as a liveness probe, switch it to `/healthz`, or flagd is restarted while a source is slow.
 
 ### Fixes for failure cases
 
