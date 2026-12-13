@@ -85,7 +85,7 @@ func (g *Sync) deadlineSlack() time.Duration {
 
 func (g *Sync) logStreamEnd(err error, recycled bool) {
 	if recycled {
-		g.Logger.Debug(fmt.Sprintf("stream to %s reached its deadline, opening it again", g.URI))
+		g.Logger.Debug(fmt.Sprintf("stream to %s reached its deadline, opening it again", secret.RedactURI(g.URI)))
 		return
 	}
 	g.Logger.Warn(fmt.Sprintf("error with stream listener: %s", err.Error()))

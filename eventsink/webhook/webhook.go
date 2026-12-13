@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"io"
 	"net/http"
 	"net/url"
@@ -210,7 +211,7 @@ func payloads(batch []events.Event) []map[string]any {
 		switch v := e.(type) {
 		case events.ConfigurationChange:
 			out = append(out, map[string]any{
-				"kind": events.KindConfigurationChange, "time": v.Time, "source": v.Source, "format": v.Format,
+				"kind": events.KindConfigurationChange, "time": v.Time, "source": secret.RedactURI(v.Source), "format": v.Format,
 				"flagSet": v.FlagSet, "version": v.Version, "added": v.Added, "updated": v.Updated, "removed": v.Removed,
 				"missed": v.Missed,
 			})

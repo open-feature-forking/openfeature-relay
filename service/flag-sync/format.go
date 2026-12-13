@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"net/http"
 	"slices"
 	"strings"
@@ -69,7 +70,7 @@ func formatDocument(s store.IStore, format string, selector *store.Selector) (st
 	default:
 		names := make([]string, len(matches))
 		for i, d := range matches {
-			names[i] = fmt.Sprintf("source %q flag set %q", d.Source, d.FlagSet)
+			names[i] = fmt.Sprintf("source %q flag set %q", secret.RedactURI(d.Source), d.FlagSet)
 		}
 		return store.Document{}, "", fetchError{kind: fetchDocumentAmbiguous, cause: fmt.Errorf(
 			"%d %s documents match, select one with source= or flagSetId=: %s", len(matches), format, strings.Join(names, "; "))}

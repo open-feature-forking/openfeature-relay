@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"slices"
 	msync "sync"
 	"time"
@@ -44,7 +45,7 @@ func (r *Runtime) publishChange(format, source string, d configformat.DocumentRe
 		return
 	}
 	events.PublishConfigurationChange(r.Bus, events.ConfigurationChange{
-		Time: time.Now(), Source: source, Format: format, FlagSet: d.FlagSet, Version: d.Version,
+		Time: time.Now(), Source: secret.RedactURI(source), Format: format, FlagSet: d.FlagSet, Version: d.Version,
 		Added: slices.Clone(d.Added), Updated: slices.Clone(d.Updated), Removed: slices.Clone(d.Removed),
 	})
 }

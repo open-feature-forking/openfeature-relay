@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"net/url"
 	"time"
 
@@ -117,19 +118,12 @@ func SourceAttributes(sourceType, uri, selector string) []telemetry.Attribute {
 	return attrs
 }
 
-// SanitizeURI strips userinfo, query, and fragment from a sync-source URI so token- or credential-bearing URIs
-// don't land as attribute values. Fails closed: any input url.Parse rejects returns "" rather than a partially
-// sanitized string that could still preserve userinfo.
+// SanitizeURI is the form of a sync-source URI that a metric attribute may hold: secret.RedactURI, the one redaction of
+// logs, errors, spans, events and labels, so a source has the same name everywhere, whatever its credentials. A URI
+// that url.Parse rejects gives "" as it always has: a label is never a guess.
 func SanitizeURI(raw string) string {
-	if raw == "" {
+	if _, err := url.Parse(raw); err != nil {
 		return ""
 	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	u.User = nil
-	u.RawQuery = ""
-	u.Fragment = ""
-	return u.String()
+	return secret.RedactURI(raw)
 }

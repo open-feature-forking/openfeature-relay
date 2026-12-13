@@ -380,3 +380,22 @@ func TestRedirectIsARefusalNotFollowed(t *testing.T) {
 		target.Close()
 	}
 }
+
+// TestPostedSourceHoldsNoCredential: the body goes to a third party, whatever published the event.
+func TestPostedSourceHoldsNoCredential(t *testing.T) {
+	h := newHook(t)
+	bus := events.NewBus()
+	p, err := eventsink.NewPipeline(bus, webhook.Factory{}, eventsink.Settings{Config: map[string]any{
+		webhook.SettingURL: h.srv.URL, eventsink.KeyFlushInterval: time.Hour,
+	}})
+	require.NoError(t, err)
+	bus.Publish(events.ConfigurationChange{Time: time.Now(), Source: "https://user:pa55word@host.example/f.json?token=tok3n", Format: "flagd"})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, p.Close(ctx))
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	require.Len(t, h.raw, 1)
+	require.Equal(t, "https://host.example/f.json", h.raw[0][0]["source"])
+}

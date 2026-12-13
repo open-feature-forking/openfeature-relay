@@ -76,7 +76,7 @@ type Config struct {
 	// leaves it unset.
 	EventSinksNeedMetrics bool
 
-	ContextValues             map[string]any
+	ContextValues              map[string]any
 	HeaderToContextKeyMappings map[string]string
 	MaxRequestBodyBytes        int64
 	MaxRequestHeaderBytes      int64
@@ -436,7 +436,7 @@ func staleLimitsOf(sources []sync.SourceConfig, syncs []sync.ISync) ([]staleLimi
 		reporter, ok := syncs[i].(sync.ContactReporter)
 		if !ok {
 			return nil, fmt.Errorf("source %q sets staleAfter, which the %s sync provider cannot honour: it does not report its last contact",
-				source.URI, source.Provider)
+				secret.RedactURI(source.URI), source.Provider)
 		}
 		limits = append(limits, staleLimit{
 			source: source.URI, provider: reporter, after: time.Duration(source.StaleAfter) * time.Second,
@@ -482,7 +482,7 @@ func defaultFormatOf(
 	for _, provider := range providers {
 		if usesDefaultFormat(provider) {
 			return nil, fmt.Errorf("source %q names no configuration format, and this distribution has no %q format; available formats: %s",
-				provider.URI, configformat.DefaultType, strings.Join(formatTypesOf(factories), ", "))
+				secret.RedactURI(provider.URI), configformat.DefaultType, strings.Join(formatTypesOf(factories), ", "))
 		}
 	}
 	return nil, nil
@@ -517,7 +517,7 @@ func sourcesWithKnownFormat(
 		if !usesDefaultFormat(provider) && !slices.Contains(available, provider.Format) {
 			logger.Error(fmt.Sprintf(
 				"skipping source %q: configuration format %q is not available, available formats: %s",
-				provider.URI, provider.Format, strings.Join(available, ", ")))
+				secret.RedactURI(provider.URI), provider.Format, strings.Join(available, ", ")))
 			continue
 		}
 		kept = append(kept, provider)
@@ -543,7 +543,7 @@ func configurationFormats(
 		format, err := factory.Create(configformat.Settings{Store: st, Logger: logger})
 		if err != nil {
 			return nil, fmt.Errorf("error creating configuration format %q for source %q: %w",
-				provider.Format, provider.URI, err)
+				provider.Format, secret.RedactURI(provider.URI), err)
 		}
 		formats[provider.URI] = format
 	}

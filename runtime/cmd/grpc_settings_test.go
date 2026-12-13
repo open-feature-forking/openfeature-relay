@@ -47,3 +47,19 @@ func TestConfigFileGRPCObjectIsStrict(t *testing.T) {
 		require.Contains(t, err.Error(), "grpc settings", name)
 	}
 }
+
+func TestGRPCSettingsErrorHoldsNoSourceCredential(t *testing.T) {
+	v := viper.New()
+	v.SetConfigType("yaml")
+	require.NoError(t, v.ReadConfig(strings.NewReader(
+		"sources:\n  - uri: grpcs://user:pa55word@host:8015?token=tok3n\n    provider: grpc\n    grpc:\n      nope: 1\n")))
+	var sources []sync.SourceConfig
+	require.NoError(t, v.UnmarshalKey("sources", &sources))
+
+	err := decodeGRPCSettings(v.Get("sources"), sources)
+
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "pa55word")
+	require.NotContains(t, err.Error(), "tok3n")
+	require.Contains(t, err.Error(), "host:8015")
+}

@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"testing"
 	"time"
 
@@ -219,4 +220,11 @@ func TestSourceAttributesGiveOneSeriesPerSourceWhateverItsCredentials(t *testing
 	first := SourceAttributes(SourceHTTP, "https://u:one@host.example/f.json?token=a&sig=b", "")
 	second := SourceAttributes(SourceHTTP, "https://u:two@host.example/f.json?token=c&sig=d", "")
 	require.Equal(t, first, second, "a rotated token forks no series")
+}
+
+func TestSanitizeURIAgreesWithTheRedactionOfLogsAndSpans(t *testing.T) {
+	for _, raw := range []string{"user:password@host:8013", "dns:///u:p@host:443", "https://u:p@h/f?token=t"} {
+		require.Equal(t, secret.RedactURI(raw), SanitizeURI(raw), raw)
+		require.NotContains(t, SanitizeURI(raw), "password")
+	}
 }

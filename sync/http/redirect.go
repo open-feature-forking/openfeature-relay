@@ -48,7 +48,10 @@ func (g *redirectGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	return g.other.RoundTrip(stripped)
 }
 
-// sameOrigin is the rule of Go's own redirect policy, the host without its port, and no step from https to http.
+// sameOrigin is the host without its port, compared case-insensitively, and no step from https to http. Go's own policy
+// is laxer in two ways, which makes the guard visible against released flagd: it also sends Authorization to a
+// subdomain of the host, and after a step from https to http on the same host. A different port on the same host is
+// the same origin here, as it is for Go, so it still receives the secrets.
 func (g *redirectGuard) sameOrigin(target *url.URL) bool {
 	if !strings.EqualFold(g.origin.Hostname(), target.Hostname()) {
 		return false

@@ -314,3 +314,24 @@ func TestVendorStreamFollowsConfigurationChangeEvents(t *testing.T) {
 	require.True(t, stream.Receive(), "the changed document: %v", stream.Err())
 	require.Equal(t, "second", stream.Msg().GetFlagConfiguration())
 }
+
+// TestAmbiguousDocumentsErrorHoldsNoSourceCredential: the error goes back to the client, and the sources are named by
+// their URIs. The URI stays the selector key a client sends; it is not shown.
+func TestAmbiguousDocumentsErrorHoldsNoSourceCredential(t *testing.T) {
+	const a, b = "https://user:pa55word@a.example/f.json?token=tok3n", "https://b.example/f.json?sig=s1gnature"
+	s := newVendorStore(t, a, b)
+	applyVendor(t, s, a, "a", "v1", "one")
+	applyVendor(t, s, b, "b", "v1", "two")
+	handler := newFormatHandler(s)
+
+	_, err := handler.FetchAllFlags(context.Background(), formatRequest(vendorFormat, ""))
+
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	for _, value := range []string{"pa55word", "tok3n", "s1gnature"} {
+		require.NotContains(t, err.Error(), value)
+	}
+	require.ErrorContains(t, err, "https://a.example/f.json")
+
+	_, err = handler.FetchAllFlags(context.Background(), formatRequest(vendorFormat, "source="+a))
+	require.NoError(t, err, "the selector still takes the URI as configured")
+}

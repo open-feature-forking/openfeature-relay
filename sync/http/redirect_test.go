@@ -190,3 +190,29 @@ func TestRequestCreationErrorHoldsNoQueryToken(t *testing.T) {
 		require.False(t, strings.Contains(err.Error(), value), "%q in the error %q", value, err)
 	}
 }
+
+// TestRedirectGuardRule pins what the guard treats as the host of the source. It is stricter than Go's redirect
+// policy, which sends Authorization to subdomains, and to http after https; it is as lax as Go's about the port.
+func TestRedirectGuardRule(t *testing.T) {
+	for name, tt := range map[string]struct {
+		source, target string
+		same           bool
+	}{
+		"same host":                {"https://example.test/a", "https://example.test/b", true},
+		"same host, other case":    {"https://Example.test/a", "https://example.TEST/b", true},
+		"same host, other port":    {"https://example.test:8443/a", "https://example.test:9443/b", true},
+		"http upgraded to https":   {"http://example.test/a", "https://example.test/b", true},
+		"subdomain":                {"https://example.test/a", "https://api.example.test/b", false},
+		"parent domain":            {"https://api.example.test/a", "https://example.test/b", false},
+		"another host":             {"https://example.test/a", "https://example.org/b", false},
+		"https downgraded to http": {"https://example.test/a", "http://example.test/b", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			origin, err := url.Parse(tt.source)
+			require.NoError(t, err)
+			target, err := url.Parse(tt.target)
+			require.NoError(t, err)
+			require.Equal(t, tt.same, (&redirectGuard{origin: origin}).sameOrigin(target))
+		})
+	}
+}

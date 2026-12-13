@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"log"
 	"math"
 	"os"
@@ -299,7 +300,7 @@ func decodeGRPCSettings(raw any, sources []sync.SourceConfig) error {
 			}
 			settings, err := sync.DecodeGRPCSettings(value)
 			if err != nil {
-				return fmt.Errorf("source %q: %w", sources[i].URI, err)
+				return fmt.Errorf("source %q: %w", secret.RedactURI(sources[i].URI), err)
 			}
 			sources[i].GRPC = settings
 		}
