@@ -78,9 +78,9 @@ func (r *Runtime) Reset(ctx context.Context) error {
 	}()
 
 	g, gCtx := errgroup.WithContext(runCtx)
-	for _, provider := range r.Syncs {
+	for i, provider := range r.Syncs {
 		g.Go(func() error {
-			if err := provider.ReSync(gCtx, deliveries); err != nil {
+			if err := provider.ReSync(gCtx, deliveries[i]); err != nil {
 				return fmt.Errorf("sync provider ReSync returned error: %w", err)
 			}
 			return nil
@@ -115,18 +115,24 @@ func (r *Runtime) Reset(ctx context.Context) error {
 
 var errRunStopped = errors.New("the runtime stopped during the reset")
 
-// awaitBarrier puts a marker on deliveries and waits until the delivery loop has processed it.
-func (r *Runtime) awaitBarrier(ctx context.Context, deliveries chan<- sync.DataSync, stopped <-chan struct{}) error {
+// awaitBarrier puts a marker on every provider's deliveries and waits until each delivery loop has processed it.
+func (r *Runtime) awaitBarrier(ctx context.Context, deliveries []chan sync.DataSync, stopped <-chan struct{}) error {
 	barrier := make(chan struct{})
 	r.mu.Lock()
 	r.barrier = barrier
+	r.barrierLeft = len(deliveries)
 	r.mu.Unlock()
-	select {
-	case deliveries <- sync.DataSync{Source: barrierSource}:
-	case <-stopped:
-		return errRunStopped
-	case <-ctx.Done():
-		return ctx.Err()
+	if len(deliveries) == 0 {
+		r.passBarrier()
+	}
+	for _, ch := range deliveries {
+		select {
+		case ch <- sync.DataSync{Source: barrierSource}:
+		case <-stopped:
+			return errRunStopped
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	select {
 	case <-barrier:
@@ -138,11 +144,14 @@ func (r *Runtime) awaitBarrier(ctx context.Context, deliveries chan<- sync.DataS
 	}
 }
 
-// passBarrier is the delivery loop's answer to the marker.
+// passBarrier is a delivery loop's answer to the marker; the barrier passes with the last one.
 func (r *Runtime) passBarrier() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.barrier != nil {
+	if r.barrier == nil {
+		return
+	}
+	if r.barrierLeft--; r.barrierLeft <= 0 {
 		close(r.barrier)
 		r.barrier = nil
 	}

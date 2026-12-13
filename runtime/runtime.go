@@ -78,16 +78,18 @@ type Runtime struct {
 
 	// store is the store FromConfig built, which Reset empties; nil for a runtime assembled by hand.
 	store *store.Store
-	// deliveries is the channel the sync providers deliver on while the runtime runs; Reset hands it to ReSync.
-	deliveries chan sync.DataSync
+	// deliveries are the channels the sync providers deliver on while the runtime runs, one per provider; Reset hands them to ReSync.
+	deliveries []chan sync.DataSync
 	// resetDone is closed once every source has been accepted again after a Reset; nil outside one.
 	resetDone chan struct{}
 	// resetMu serializes Reset calls.
 	resetMu msync.Mutex
 	// stopped is closed when the running runtime stops; nil before the first start.
 	stopped chan struct{}
-	// barrier is closed by the delivery loop when it reaches the marker Reset put on deliveries; nil outside a Reset.
+	// barrier is closed when every delivery loop has reached the marker Reset put on its channel; nil outside a Reset.
 	barrier chan struct{}
+	// barrierLeft counts the delivery loops that have yet to reach it.
+	barrierLeft int
 	// accepted holds, per source, the version of the last delivery a format accepted; rejected the last one it
 	// rejected. WaitAccepted reads them, and acceptChanged wakes it.
 	accepted      map[string]string
@@ -120,7 +122,11 @@ func (r *Runtime) start(ctx context.Context) error {
 	defer cancel()
 	g, gCtx := errgroup.WithContext(ctx)
 	running := &members{running: map[string]int{}}
-	dataSync := make(chan sync.DataSync, len(r.Syncs))
+	// one channel per sync provider, so that a stuck configuration format holds back only its own provider
+	dataSync := make([]chan sync.DataSync, len(r.Syncs))
+	for i := range dataSync {
+		dataSync[i] = make(chan sync.DataSync, deliveryBuffer)
+	}
 	r.mu.Lock()
 	r.deliveries = dataSync
 	stopped := make(chan struct{})
@@ -133,9 +139,11 @@ func (r *Runtime) start(ctx context.Context) error {
 		r.mu.Unlock()
 	}()
 	// Initialize DataSync channel watcher
-	running.Go(g, "flag configuration deliveries", func() error {
-		return r.deliver(gCtx, g, running, dataSync)
-	})
+	for _, deliveries := range dataSync {
+		running.Go(g, "flag configuration deliveries", func() error {
+			return r.deliver(gCtx, deliveries)
+		})
+	}
 	// Init sync providers
 	for _, s := range r.Syncs {
 		if err := s.Init(gCtx); err != nil {
@@ -149,8 +157,9 @@ func (r *Runtime) start(ctx context.Context) error {
 	// Start sync provider
 	for i, s := range r.Syncs {
 		p := s
+		deliveries := dataSync[i]
 		running.Go(g, fmt.Sprintf("sync provider %d (%T)", i, p), func() error {
-			if err := p.Sync(gCtx, dataSync); err != nil {
+			if err := p.Sync(gCtx, deliveries); err != nil {
 				return fmt.Errorf("sync provider returned error: %w", err)
 			}
 			return nil
