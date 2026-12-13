@@ -47,7 +47,7 @@ func newConnectServer(
 		mux.Handle(flagsPath, instrumentFlagsRoute(cfg, flagsPath, http.HandlerFunc(methodNotAllowed)))
 	}
 
-	var h http.Handler = panics.HTTP(mux, cfg.Logger, panics.HTTPCounter(cfg.Telemetry))
+	h := panics.HTTP(mux, cfg.Logger, panics.HTTPCounter(cfg.Telemetry))
 	if cfg.HTTPMiddleware != nil {
 		h = cfg.HTTPMiddleware(h)
 	}

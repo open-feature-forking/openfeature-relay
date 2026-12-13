@@ -117,7 +117,7 @@ func NewOfrepService(
 	}
 	mux.Handle("/", evaluateHandler)
 
-	var h http.Handler = panics.HTTP(mux, cfg.Logger, panics.HTTPCounter(cfg.Telemetry))
+	h := panics.HTTP(mux, cfg.Logger, panics.HTTPCounter(cfg.Telemetry))
 	if cfg.HTTPMiddleware != nil {
 		h = cfg.HTTPMiddleware(h)
 	}
