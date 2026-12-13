@@ -237,6 +237,13 @@ func parseFractionalEvaluationDistributions(values []any, data any, logger *logg
 				return nil, fmt.Errorf("flag %q: weight must be a number", flagKey)
 			}
 			if ok {
+				// the conversion of a float outside the int64 range is implementation-defined, so range-check first
+				if distributionWeight >= math.MaxInt32+1 && !math.IsInf(distributionWeight, -1) {
+					return nil, fmt.Errorf("flag %q: weight %v exceeds maximum allowed value %d", flagKey, distributionWeight, math.MaxInt32)
+				}
+				if distributionWeight < math.MinInt64 {
+					return nil, fmt.Errorf("flag %q: weight %v is out of range", flagKey, distributionWeight)
+				}
 				weight = int64(distributionWeight)
 			}
 		}
