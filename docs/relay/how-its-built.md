@@ -66,6 +66,8 @@ Effects of the flags:
 - Stack traces name module paths (`example.test/probe/main.go:3`) in place of the host's paths.
 - `go version -m` no longer shows the `-ldflags` setting. The version, commit and date stay in the binary: `flagd version` prints them.
 
+The check that proves it, `.github/scripts/release-reproducible-check.sh`, is the `reproducible` part of the release dry run (`release-dry-run.sh`, `DRY_RUN_PART=reproducible`; the matrix of `build.yaml` and `release-check.yaml`). It clones the commit twice, into directories of different names and depths, builds `flagd`, `flagd-proxy` and the five standard distributions with `release-build.sh` for linux/amd64 (the second checkout has older file times and its build starts later), and compares the SHA-256 of every binary. The builds run with `REPRO_GOFLAGS`, which defaults to `-trimpath -buildvcs=false`, so the check does not depend on the default of `release-build.sh`. When two binaries differ it prints the diff of their `go version -m` and runs `diffoscope` if installed. Without the flags the two builds differ, as expected: the build directory is in the binary. With them, all seven binaries are identical.
+
 Not reproducible, whatever the flags:
 
 - The SBOM: each run writes a new serial number and a timestamp.
