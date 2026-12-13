@@ -137,9 +137,14 @@ func TestManagementPort(t *testing.T) {
 	t.Cleanup(func() { _ = watchConn.Close() })
 	watch, err := grpc_health_v1.NewHealthClient(watchConn).Watch(context.Background(), &grpc_health_v1.HealthCheckRequest{})
 	require.NoError(t, err)
+	// Watch returns before the server has registered the stream, so the first status is received here: releasing the
+	// HTTP source earlier lets the runtime become ready first, and the stream would start with SERVING
+	first, err := watch.Recv()
+	require.NoError(t, err)
+	require.Equal(t, grpc_health_v1.HealthCheckResponse_NOT_SERVING, first.GetStatus())
 	watched := make(chan []grpc_health_v1.HealthCheckResponse_ServingStatus, 1)
 	go func() {
-		var seen []grpc_health_v1.HealthCheckResponse_ServingStatus
+		seen := []grpc_health_v1.HealthCheckResponse_ServingStatus{first.GetStatus()}
 		for {
 			resp, err := watch.Recv()
 			if err != nil {

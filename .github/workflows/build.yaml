@@ -223,6 +223,9 @@ jobs:
         env:
           # test/contract-external.sh fetches core at this commit; a pull request's merge commit is on no branch
           CONTRACT_EXTERNAL_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      # A few seconds of mutation per fuzz target on top of the seed replay that make test already does (#368).
+      - name: Fuzz smoke
+        run: make test-fuzz-smoke
       # Report-only (#190): each failed test with its package, time and first error.
       - name: Summarize the failed tests
         if: failure()
@@ -983,13 +986,39 @@ jobs:
           path: ${{ runner.temp }}/load-logs
           if-no-files-found: ignore
 
+  # Native Go fuzz targets (#368): a few minutes of mutation per target, nightly and from a manual run. A crasher is
+  # kept as testdata/fuzz input in the artifact.
+  fuzz:
+    name: Fuzz (nightly)
+    if: vars.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
+      - name: Setup go
+        uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5
+        with:
+          go-version-file: 'flagd/go.mod'
+          cache: false
+      - run: make workspace-init
+      - name: Fuzz every target
+        run: make test-fuzz FUZZTIME=3m
+      - name: Keep the crashers
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fuzz-crashers
+          path: '**/testdata/fuzz'
+          if-no-files-found: ignore
+
   # A failing scheduled run on main opens one tracking issue (or comments on the open one); the next green scheduled
   # run closes it (#309). A skipped job counts as neither: only failed and cancelled jobs turn the run red.
   report-scheduled:
     name: Report the scheduled run
     needs: [changes, lint, benchmark, test, docker-local, integration-test, upgrade-test, image-test, testbed-control, publish-gate,
       release-dry-run, image-build, testbed, publish-images, move-main, testbed-rpc-outages, testbed-grpc-sync,
-      testbed-v4-contract, load-smoke, load-test]
+      testbed-v4-contract, load-smoke, load-test, fuzz]
     if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'open-feature-forking/openfeature-relay'
     runs-on: ubuntu-latest
     timeout-minutes: 5

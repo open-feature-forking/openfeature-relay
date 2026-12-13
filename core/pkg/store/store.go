@@ -279,9 +279,16 @@ func (s *Store) Apply(req ApplyRequest) error {
 		// same as above - remove when we remove "NewFlags" constructor
 		priority = 0
 	}
-	newFlags := make(map[flagIdentifier]model.Flag)
+	newFlags := make(map[flagIdentifier]model.Flag, len(flags))
+	// the flags are inserted in the order of the delivery: inserting them in map order costs a write transaction
+	// far more copies of the index trees' nodes
+	order := make([]flagIdentifier, 0, len(flags))
+	// formatting the per-flag debug lines costs more than the rest of the loop
+	debug := s.logger.Logger.Core().Enabled(zap.DebugLevel)
 	for _, newFlag := range flags {
-		s.logger.Debug(fmt.Sprintf("got metadata %v", metadata))
+		if debug {
+			s.logger.Debug(fmt.Sprintf("got metadata %v", metadata))
+		}
 
 		newFlag.Source = source
 		newFlag.Priority = priority
@@ -289,7 +296,11 @@ func (s *Store) Apply(req ApplyRequest) error {
 
 		flagSetId := internalFlagSetID(FlagSetID(newFlag, metadata))
 		newFlag.FlagSetId = flagSetId
-		newFlags[flagIdentifier{flagSetId: newFlag.FlagSetId, key: newFlag.Key}] = newFlag
+		id := flagIdentifier{flagSetId: newFlag.FlagSetId, key: newFlag.Key}
+		if _, seen := newFlags[id]; !seen {
+			order = append(order, id)
+		}
+		newFlags[id] = newFlag
 	}
 
 	txn := s.db.Txn(true)
@@ -351,7 +362,8 @@ func (s *Store) Apply(req ApplyRequest) error {
 			}
 		}
 
-		for _, newFlag := range newFlags {
+		for _, id := range order {
+			newFlag := newFlags[id]
 			raw, err := txn.First(flagsTable, idIndex, newFlag.FlagSetId, newFlag.Key)
 			if err != nil {
 				s.logger.Error(fmt.Sprintf("unable to get flag %s from source %s: %v", newFlag.Key, newFlag.FlagSetId, err))
@@ -368,9 +380,11 @@ func (s *Store) Apply(req ApplyRequest) error {
 			}
 
 			// Store the new version of the flag
-			shown := newFlag
-			shown.Source = secret.SourceName(shown.Source)
-			s.logger.Debug(fmt.Sprintf("storing flag: %v", shown))
+			if debug {
+				shown := newFlag
+				shown.Source = secret.SourceName(shown.Source)
+				s.logger.Debug(fmt.Sprintf("storing flag: %v", shown))
+			}
 
 			err = txn.Insert(flagsTable, newFlag)
 			if err != nil {

@@ -236,9 +236,20 @@ func getFileInfo(path string) (fs.FileInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error from os.Open(%s): %w", path, err)
 	}
+	return statAndClose(path, f)
+}
 
+// statFile is what getFileInfo needs of an open file
+type statFile interface {
+	Stat() (fs.FileInfo, error)
+	Close() error
+}
+
+// statAndClose stats f and closes it, also when the stat fails
+func statAndClose(path string, f statFile) (fs.FileInfo, error) {
 	info, err := f.Stat()
 	if err != nil {
+		_ = f.Close()
 		return info, fmt.Errorf("error from fs.Stat(%s): %w", path, err)
 	}
 
