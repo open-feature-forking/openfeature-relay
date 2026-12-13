@@ -14,6 +14,8 @@ ARG DATE
 # Set to "on" for the FIPS variant, built against the CMVP-certified Go
 # Cryptographic Module v1.0.0 (certificate #5247).
 ARG FIPS=off
+# Build flags for the release (the release workflow passes -trimpath -buildvcs=false); empty by default, as before.
+ARG GOFLAGS=
 
 # Download dependencies as a separate step to take advantage of Docker's caching.
 # Leverage a cache mount to /go/pkg/mod/ to speed up subsequent builds.

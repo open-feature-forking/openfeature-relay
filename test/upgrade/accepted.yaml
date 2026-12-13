@@ -127,6 +127,10 @@ accepted:
     item: "The systemd unit runs flagd as an unprivileged, sandboxed user"
     change: security-fix
     covered_by: ["test/release TestSystemdUnitIsSandboxed"]
+  - kind: "#78"
+    item: "Released binaries are built reproducibly"
+    change: deliberate-deviation
+    covered_by: ["test/release TestReleaseBuildDefaultsToReproducibleFlags", "test/release TestReleasedImagesTakeTheFlags", "test/release TestReleaseDateStepNeedsTheCommitTimestamp"]
   - kind: known-break
     item: "go install github.com/open-feature/flagd/flagd@<version> fails: flagd/go.mod carries local replace directives"
     owner: UC-012

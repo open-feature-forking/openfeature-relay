@@ -233,6 +233,16 @@ A Kubernetes source (`core.openfeature.dev/`) delivers the `spec.flagSpec` of th
 It is hidden from `flagd --help`.
 A script that relied on the command failing as an unknown command now sees exit status 0.
 
+#### Released binaries are built reproducibly
+
+**Deliberate deviation.** A build that two people can repeat and compare is worth more to a release than the host's paths in a stack trace; released flagd stamps the run, the relay stamps the commit.
+
+Released binaries, archives and images are built with `-trimpath -buildvcs=false`.
+A stack trace names the module path (`github.com/open-feature/flagd/core/pkg/...`) in place of the path on the build host.
+`go version -m` shows `-trimpath=true` and no longer lists the `-ldflags` setting or the `vcs.*` settings, which scanners and SBOM tools may read from a binary.
+`flagd version` prints the day of the release commit as its build date, in the same format, where it printed the day of the release run.
+Nothing else changes: the version and the commit are still stamped, and a build outside the release keeps today's flags.
+
 ### Fixes for failure cases
 
 #### A file read or decode error keeps the current flags
