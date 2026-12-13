@@ -7,7 +7,6 @@ import (
 	"math"
 	"reflect"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -275,6 +274,15 @@ func parsePre(s string) ([]string, bool) {
 	return ids, true
 }
 
+func isNumeric(id string) bool {
+	for _, r := range id {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return id != ""
+}
+
 func cmpInt(a, b int) int {
 	switch {
 	case a < b:
@@ -302,16 +310,19 @@ func compareVersions(a, b testVersion) int {
 	}
 	for i := 0; i < len(a.pre) && i < len(b.pre); i++ {
 		x, y := a.pre[i], b.pre[i]
-		xn, xerr := strconv.Atoi(x)
-		yn, yerr := strconv.Atoi(y)
+		xNumeric, yNumeric := isNumeric(x), isNumeric(y)
 		switch {
-		case xerr == nil && yerr == nil:
-			if c := cmpInt(xn, yn); c != 0 {
+		case xNumeric && yNumeric:
+			// identifiers have no leading zeros, so the longer one is the larger number, whatever its size
+			if c := cmpInt(len(x), len(y)); c != 0 {
 				return c
 			}
-		case xerr == nil:
+			if c := strings.Compare(x, y); c != 0 {
+				return c
+			}
+		case xNumeric:
 			return -1
-		case yerr == nil:
+		case yNumeric:
 			return 1
 		default:
 			if c := strings.Compare(x, y); c != 0 {
@@ -331,6 +342,8 @@ func FuzzSemVerOperators(f *testing.F) {
 		f.Add(op, uint8(2), uint8(0), uint8(0), "", uint8(1), uint8(9), uint8(9), "")
 		f.Add(op, uint8(1), uint8(2), uint8(3), "alpha.1", uint8(1), uint8(2), uint8(3), "alpha.beta")
 		f.Add(op, uint8(1), uint8(2), uint8(3), "rc.1", uint8(1), uint8(2), uint8(3), "")
+		f.Add(op, uint8(1), uint8(0), uint8(0), "1000000000000000000000", uint8(1), uint8(0), uint8(0), "99999999999999999999")
+		f.Add(op, uint8(1), uint8(0), uint8(0), "99999999999999999999", uint8(1), uint8(0), uint8(0), "1000000000000000000000")
 	}
 	ops := []string{"=", "!=", "<", "<=", ">", ">=", "^", "~"}
 	f.Fuzz(func(t *testing.T, op, a1, a2, a3 uint8, preA string, b1, b2, b3 uint8, preB string) {
