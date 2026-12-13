@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	flagdservice "github.com/open-feature-forking/openfeature-relay/service/transport"
 )
 
@@ -19,7 +20,7 @@ func (r *Runtime) serveManagement(ctx context.Context) error {
 	r.Logger.Info(fmt.Sprintf("metrics and probes listening at %d", r.ServiceConfig.ManagementPort))
 	server, drain := flagdservice.NewDrainableManagementServer(r.ServiceConfig.ManagementPort, func() bool {
 		return !r.shuttingDown.Load() && r.isReady()
-	}, r.MetricsHandler)
+	}, r.MetricsHandler, flagdservice.WithPanics(r.Logger, panics.HTTPCounter(r.Telemetry)))
 
 	errs := make(chan error, 1)
 	go func() {

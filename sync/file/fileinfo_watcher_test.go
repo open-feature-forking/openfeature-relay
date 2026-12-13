@@ -286,5 +286,64 @@ func (mfi *mockFileInfo) IsDir() bool {
 }
 
 func (mfi *mockFileInfo) Sys() any {
-	return "foo"
+	return nil
+}
+
+func Test_fileInfoWatcher_update_replacementWithOlderMtime(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/flags.json"
+	mtime := time.Now().Add(-time.Hour).Truncate(time.Second)
+
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(name, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tests := []struct {
+		name    string
+		replace func(t *testing.T)
+	}{
+		{"rewrite with other size, same mtime", func(t *testing.T) { write(path, "{\"flags\":{}}") }},
+		{"rename of a same-size file over it, same mtime", func(t *testing.T) {
+			write(path+".new", "{\"a\":2}")
+			if err := os.Rename(path+".new", path); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			write(path, "{\"a\":1}")
+			w := &fileInfoWatcher{
+				evChan:   make(chan fsnotify.Event, 8),
+				erChan:   make(chan error, 8),
+				statFunc: getFileInfo,
+				watches:  map[string]fs.FileInfo{},
+				done:     make(chan struct{}),
+			}
+			info, err := getFileInfo(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.watches[path] = info
+
+			tt.replace(t)
+			if err := w.update(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case ev := <-w.evChan:
+				if ev.Op != fsnotify.Write {
+					t.Fatalf("want a write event, got %v", ev)
+				}
+			default:
+				t.Fatal("no event for a replaced file whose mtime is not newer")
+			}
+		})
+	}
 }

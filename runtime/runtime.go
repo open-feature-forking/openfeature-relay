@@ -19,6 +19,7 @@ import (
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/events"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/service"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/store"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
@@ -95,6 +96,9 @@ type Runtime struct {
 	accepted      map[string]string
 	rejected      map[string]rejection
 	acceptChanged chan struct{}
+
+	// exit ends the process; nil means os.Exit. Tests set it.
+	exit func(int)
 
 	mu msync.Mutex
 	// sharedMu serializes the deliveries that reach the default format or the evaluator, which several sources share.
@@ -355,12 +359,32 @@ func (r *Runtime) updateAndEmit(payload sync.DataSync) {
 	}
 }
 
-// callFormat hands a payload to the configuration format of its source. A rejection names source and entry.
+// callFormat hands a payload to the configuration format of its source. A rejection names source and entry. A format
+// that panics ends the process.
 func (r *Runtime) callFormat(format configformat.ConfigurationFormat, payload sync.DataSync) (configformat.Result, error) {
-	return format.Accept(context.Background(), configformat.Input{
-		Source: payload.Source, Data: payload.FlagData, Selector: payload.Selector,
-		IncrementalUpdate: payload.IncrementalUpdates,
+	var result configformat.Result
+	err := panics.Run(func() (err error) {
+		result, err = format.Accept(context.Background(), configformat.Input{
+			Source: payload.Source, Data: payload.FlagData, Selector: payload.Selector,
+			IncrementalUpdate: payload.IncrementalUpdates,
+		})
+		return err
 	})
+	var panicked *panics.Error
+	if errors.As(err, &panicked) {
+		// This recovers only to log one line without the raw panic value, and then ends the process: nothing is
+		// contained. The format may have committed to the store before it panicked, or hold a lock of its own that
+		// the next delivery waits for while the readiness stays up, and the runtime cannot tell either from here.
+		// os.Exit skips the shutdown hooks and the drain of the endpoints: the delivery goroutine that is running
+		// is itself one of the members the shutdown waits for, and the hooks and endpoints would act on state that
+		// is unknown. A supervisor starts the process again.
+		r.Logger.Error(fmt.Sprintf("configuration format %q panicked on source %q, exiting: %s\n%s",
+			format.Type(), secret.SourceName(payload.Source), panicked.Describe(), panicked.Stack))
+		_ = r.Logger.Logger.Sync()
+		r.exitFn()(exitPanic)
+		return configformat.Result{}, errors.New("configuration format panicked")
+	}
+	return result, err
 }
 
 // reportAccepted logs and publishes what a format accepted. The lock is held.
@@ -374,6 +398,16 @@ func (r *Runtime) reportAccepted(format configformat.ConfigurationFormat, payloa
 	for _, dropped := range result.Dropped {
 		r.Logger.Warn(fmt.Sprintf("dropped: %v", dropped))
 	}
+}
+
+// exitPanic is the exit code of a process that ends because a component panicked, as Go's own for an unrecovered panic.
+const exitPanic = 2
+
+func (r *Runtime) exitFn() func(int) {
+	if r.exit != nil {
+		return r.exit
+	}
+	return os.Exit
 }
 
 // anyStale reports whether a source with a staleAfter setting has not been in contact within it. A source that has

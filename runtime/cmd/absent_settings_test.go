@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	coresync "github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/telemetry"
 	"github.com/open-feature-forking/openfeature-relay/runtime"
+	syncbuilder "github.com/open-feature-forking/openfeature-relay/sync/builder"
 	"github.com/stretchr/testify/require"
 )
 
@@ -257,4 +259,22 @@ func TestUnsupportedSourceNamesTheSchemes(t *testing.T) {
 
 	ComponentsHint = false
 	require.Equal(t, original, unsupportedSourceError(original, uris, c))
+}
+
+// TestUnsupportedProviderNamesTheDistribution pins UC-010 A2 for the sources of the configuration file (#370, item 5):
+// a distribution with the hint on names itself and points to the components command; with the hint off the error keeps
+// its text, and so does an error that is not about the provider.
+func TestUnsupportedProviderNamesTheDistribution(t *testing.T) {
+	defer func(hint bool, name string) { ComponentsHint, Distribution = hint, name }(ComponentsHint, Distribution)
+	Distribution = "flagd-minimal"
+	wrapped := fmt.Errorf("could not create sync sources from config: %w", &syncbuilder.UnknownProviderError{Provider: "s3"})
+
+	ComponentsHint = true
+	require.EqualError(t, unsupportedProviderError(wrapped), wrapped.Error()+
+		`; the distribution flagd-minimal has no sync provider named s3; run "flagd components" to list the components of this distribution`)
+	other := errors.New("some other failure")
+	require.Equal(t, other, unsupportedProviderError(other))
+
+	ComponentsHint = false
+	require.Equal(t, wrapped, unsupportedProviderError(wrapped))
 }

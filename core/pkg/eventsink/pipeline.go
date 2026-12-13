@@ -2,6 +2,7 @@ package eventsink
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/events"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/telemetry"
 )
@@ -16,12 +18,16 @@ import (
 // DroppedMetric counts the events a sink did not get, with the attributes sink, kind and reason.
 const DroppedMetric = "feature_flag.flagd.event_sink.dropped"
 
+// panicLogInterval is how often a sink that keeps panicking is logged.
+const panicLogInterval = time.Minute
+
 // The reasons an event is dropped.
 const (
 	ReasonBufferFull       = "buffer_full"
 	ReasonRetriesExhausted = "retries_exhausted"
 	ReasonPermanent        = "permanent"
 	ReasonShutdown         = "shutdown"
+	ReasonPanic            = "panic"
 )
 
 // DropLogInterval is the least time between two lines that report the drops of one cause. A line is written for the
@@ -37,6 +43,8 @@ type Pipeline struct {
 	opts     Options
 	sub      *events.Subscription
 	dropped  telemetry.Int64Counter
+	panics   *panics.Counter
+	panicLog panics.Throttle
 	backoff  func(attempt int) time.Duration
 	logger   *logger.Logger
 	logEvery time.Duration
@@ -97,9 +105,11 @@ func NewPipeline(bus *events.Bus, f Factory, settings Settings, opts ...Option) 
 	p := &Pipeline{
 		sinkType: f.Type(), sink: sink, opts: o, backoff: defaultBackoff, done: make(chan struct{}),
 		logger: settings.Logger, logEvery: DropLogInterval, now: time.Now, drops: newDropLines(),
+		panics: panics.NewCounter(settings.Telemetry.Meter("flagd.eventsink")),
 		dropped: settings.Telemetry.Meter("flagd.eventsink").Int64Counter(DroppedMetric,
 			telemetry.WithDescription("Events an event sink did not get"), telemetry.WithUnit("{event}")),
 	}
+	p.panicLog.Interval = panicLogInterval
 	for _, opt := range opts {
 		opt(p)
 	}
@@ -250,11 +260,33 @@ func (p *Pipeline) flush() {
 	}
 }
 
+// logPanic logs the first panic of the sink with its stack, then one line per panicLogInterval with the count of
+// the panics since the last line: a sink that always panics does it once per batch.
+func (p *Pipeline) logPanic(e *panics.Error, events int) {
+	log, first, suppressed := p.panicLog.Hit()
+	switch {
+	case !log:
+	case first:
+		p.logger.Error(fmt.Sprintf("event sink %q panicked, its batch of %d events is dropped, and so is every batch that panics: %s\n%s",
+			p.sinkType, events, e.Describe(), e.Stack))
+	default:
+		p.logger.Error(fmt.Sprintf("event sink %q panicked again, %d times in the last %s besides this one: %s",
+			p.sinkType, suppressed, panicLogInterval, e.Describe()))
+	}
+}
+
 // deliver returns the reason the batch is dropped with the error of its last attempt, or "" and nil where the batch
 // was delivered or the pipeline is being abandoned.
 func (p *Pipeline) deliver(batch []events.Event) (string, error) {
 	for attempt := 1; ; attempt++ {
-		err := p.sink.Deliver(p.deliverCtx, batch)
+		err := panics.Run(func() error { return p.sink.Deliver(p.deliverCtx, batch) })
+		var panicked *panics.Error
+		if errors.As(err, &panicked) {
+			// the sink may be in any state, so the batch is not offered again; the next batch goes to it as usual
+			p.panics.Add(panics.EventSink)
+			p.logPanic(panicked, len(batch))
+			return ReasonPanic, fmt.Errorf("the sink panicked: %s", panicked.Describe())
+		}
 		switch {
 		case err == nil:
 			return "", nil

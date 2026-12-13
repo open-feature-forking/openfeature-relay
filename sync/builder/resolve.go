@@ -48,8 +48,18 @@ func (sb *SyncBuilder) Resolve(source sync.SourceConfig, log *logger.Logger) (Re
 			return Resolution{Factory: f, Source: source, Streaming: provider}, nil
 		}
 	}
-	return Resolution{}, fmt.Errorf("invalid sync provider: %s, must be one of with %s",
-		source.Provider, quoteAnd(sb.providerNames()))
+	return Resolution{}, &UnknownProviderError{Provider: source.Provider, names: quoteAnd(sb.providerNames())}
+}
+
+// UnknownProviderError is the error for a source whose provider none of the builder's sync providers has.
+type UnknownProviderError struct {
+	// Provider is the provider name the source asked for.
+	Provider string
+	names    string
+}
+
+func (e *UnknownProviderError) Error() string {
+	return fmt.Sprintf("invalid sync provider: %s, must be one of with %s", e.Provider, e.names)
 }
 
 // fetcherTriggers reports whether the source's provider name selects the fetcher factory, and the fetch triggers it
