@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"github.com/tetratelabs/wazero"
 )
@@ -47,6 +48,10 @@ func openCompilationCache(dir string) (wazero.CompilationCache, error) {
 	return cache, nil
 }
 
+// checkCacheDir checks the directory and everything already in it: wazero's version subdirectory and the cache files
+// it loads. Each must be what the process user alone can change: not a symbolic link, owned by that user and without
+// a group or other write bit. Read and search bits are not refused, so a 0750 directory is accepted, because nothing
+// in it may be writable by the group either.
 func checkCacheDir(dir string) error {
 	info, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -58,18 +63,38 @@ func checkCacheDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() {
-		return errors.New("is not a directory (a symbolic link is refused too)")
+	if info.Mode()&fs.ModeSymlink == 0 && !info.IsDir() {
+		return errors.New("is not a directory")
 	}
-	if err := checkOwner(info); err != nil {
+	if err := checkEntry(dir, info); err != nil {
 		return err
 	}
+	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == dir {
+			return nil
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		return checkEntry(path, info)
+	})
+}
+
+// checkEntry refuses an entry of the cache directory that someone other than the process user could change.
+func checkEntry(path string, info fs.FileInfo) error {
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf("%s is a symbolic link; the cache directory and its contents must not be links", path)
+	}
+	if err := checkOwner(info); err != nil {
+		return fmt.Errorf("%s %w", path, err)
+	}
 	if perm := info.Mode().Perm(); perm&0o022 != 0 {
-		return fmt.Errorf("is writable by its group or by others (mode %04o); the runtime executes the machine code it "+
-			"finds there, so make it writable only by the service user, for example with chmod 700", perm)
+		return fmt.Errorf("%s is writable by its group or by others (mode %04o); the runtime executes the machine "+
+			"code it finds there, so make it writable only by the service user, for example with chmod -R go-w", path, perm)
 	}
 	return nil
 }
-
-// checkEntry is a stub until the contents are checked.
-func checkEntry(string, fs.FileInfo) error { return nil }

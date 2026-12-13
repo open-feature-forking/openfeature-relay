@@ -118,7 +118,7 @@ func TestUnsafeCompilationCacheDirectoriesAreRefused(t *testing.T) {
 		"group-writable": {mk("group", 0o770), "writable by its group or by others"},
 		"world-writable": {mk("world", 0o707), "writable by its group or by others"},
 		"a file":         {file, "is not a directory"},
-		"a symlink":      {link, "is not a directory"},
+		"a symlink":      {link, "is a symbolic link"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := createWithSettings(t, map[string]any{CompilationCacheDirKey: tc.dir})

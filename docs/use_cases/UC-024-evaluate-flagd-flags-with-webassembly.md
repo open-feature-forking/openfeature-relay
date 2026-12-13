@@ -72,7 +72,7 @@
 **Flow:**
 
 1. System creates the directory with mode 0700 if it does not exist.
-2. System refuses to start, naming the setting and the directory, if the path is not a directory (a symbolic link included), is writable by its group or by others, or is not owned by the user the distribution runs as (BR-007).
+2. System refuses to start, naming the setting and the offending path, if the directory or anything already in it is a symbolic link, is not a directory where one is expected, is writable by its group or by others, or is not owned by the user the distribution runs as (BR-007).
 3. System loads the compiled flagd-evaluator module from the directory, or compiles it and writes it there when the directory holds none.
 4. Use case continues at step 4.
 
@@ -116,7 +116,7 @@ The WASM evaluator implements `io.Closer`; the runtime closes it when the distri
 
 ### BR-007: Compilation Cache Is Opt-In
 
-Without `compilationCacheDir` the WASM evaluator compiles flagd-evaluator in memory at every start and writes nothing to disk. With it, the machine code in the directory is executed as it is found, so the directory must be writable only by the user the distribution runs as; anything else is refused at startup (A5). The setting is supported on Unix systems only.
+Without `compilationCacheDir` the WASM evaluator compiles flagd-evaluator in memory at every start and writes nothing to disk. With it, the machine code in the directory is executed as it is found, so the directory and everything in it must be writable only by the user the distribution runs as; anything else is refused at startup (A5). The parents of the directory and changes after startup are not checked. The setting is supported on Unix systems only.
 
 ## Accepted Test Gaps
 
