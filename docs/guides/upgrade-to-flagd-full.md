@@ -123,6 +123,8 @@ A panic in a configuration format still ends flagd at once, with exit code 2.
 
 #### Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect
 
+**Security fix.** The configured secrets must not reach a host the operator did not configure; sending them on is a leak.
+
 An `http` source sends its configured headers, its `Authorization` header and its OAuth token to the host of the source only.
 When the upstream redirects to another host, to a subdomain of the source's host, or from https to http on the same host, the request that follows goes out without them.
 A redirect to another port of the same host keeps them.
@@ -132,6 +134,8 @@ A source whose upstream redirects to a subdomain stops authenticating: configure
 
 #### Source names in logs and errors carry no userinfo, query or fragment
 
+**Security fix.** Credentials in a log line, a span, an event or a client-visible error are a leak.
+
 A source is shown by its URI without userinfo, query and fragment: in log lines, startup errors, the `feature_flag.source` span attribute, the `source` of the configuration change event and so of the webhook body, and the flag sync "documents match" error (`InvalidArgument`, HTTP 400).
 Two sources that differ only in those parts are told apart by ` (source N)`, with N the position in the configuration.
 Before, flagd showed the URI as configured.
@@ -140,6 +144,8 @@ The selector key does not change: a client sends `source=<uri>` as configured, c
 Credentials belong in `headersFrom`, not in the URI; [Source credentials](../relay/source-credentials.md) lists the shapes whose shown name differs from the URI.
 
 #### The gRPC health check follows `/readyz`
+
+**Correctness fix.** Released flagd reports `SERVING` when it is not ready, which is untrue.
 
 The standard gRPC health service on the management port answered `SERVING` at all times.
 It now answers `NOT_SERVING` for the service `""` while `/readyz` answers 412: before every source has delivered and while flagd shuts down.
