@@ -72,6 +72,41 @@ All terms are defined in the [glossary](docs/glossary.md).
 | **vendor distribution** | a vendor's sync provider and engine behind OFREP | e.g. the Flagsmith engine or GO Feature Flag's, serving OpenFeature clients in place of the vendor's edge proxy |
 | your own | whatever your manifest lists | custom sources, endpoints, sinks |
 
+## Performance
+
+flagd-minimal against released flagd **v0.19.0**, measured on 2026-12-13 on one laptop (Intel Core Ultra X9 388H, Linux, `performance` power profile) with both servers as native binaries, built with go1.27.4.
+Method: k6 at fixed arrival rates, identical for both servers, with each server pinned to the same 4 P-cores and `GOMAXPROCS=4`, and k6 on separate cores; 2 interleaved rounds per server, a warm-up before each 20 s measurement.
+Values are the median of the rounds, with the range in brackets; the Δ is flagd-minimal against v0.19.0, in bold where the ranges do not overlap and flagd-minimal is worse.
+
+| | flagd v0.19.0 | flagd-minimal | Δ |
+|---|---|---|---|
+| Binary / image size | 121 / 124 MB | 29.6 / 32.9 MB | -76% / -73% |
+| Ready, 100 flags | 26.1 ms (26.0–26.1) | 15.1 ms (15.1–15.2) | -42% |
+| Ready, 10,000 flags | 184 ms (180–189) | 217 ms (216–218) | **+18%** |
+| Idle RSS, 100 flags | 62.8 MB (62.3–63.4) | 24.0 MB (24.0–24.1) | -62% |
+| gRPC `ResolveBoolean` with targeting, 5000/s: p99, server CPU | 0.44 ms (0.44–0.45), 0.90 cores | 0.43 ms (0.43–0.44), 0.80 cores | -1.9%, -11% |
+| OFREP single, 5000/s: p99, server CPU | 0.50 ms (0.49–0.51), 0.70 cores | 0.42 ms (0.41–0.42), 0.54 cores | -16%, -23% |
+| OFREP single, 10,000/s: p50 | 0.08 ms (0.08–0.08) | 0.15 ms (0.15–0.15) | **+81%** |
+| OFREP bulk (100 flags) at 10,000/s: achieved | 7,962/s (7,941–7,983), p99 326 ms | 9,989/s (9,977–10,000), p99 3.8 ms | +25% |
+| `FetchAllFlags`, 10,000 flags, 10/s: p50 | 21.6 ms (21.5–21.8) | 22.1 ms (21.5–22.7) | +2.1% |
+| A flag file change on all 20 sync streams, 10,000 flags: max | 686 ms (634–738) | 756 ms (744–769) | **+10%** |
+| Ceiling at 50,000/s offered, gRPC with targeting | 30,883/s (30,541–31,225) | 37,300/s (37,297–37,302) | +21% |
+| _flagd-minimal-wasm (experimental): ready, 100 flags_ | 26.1 ms | _1,001 ms (999–1,003)_ | **+3740%** |
+| _flagd-minimal-wasm (experimental): idle RSS, 100 flags_ | 62.8 MB | _120 MB (82.4–158)_ | **+91%** |
+
+flagd-minimal is slower than v0.19.0 in these places:
+
+- it needs 18–28% longer to become ready with 10,000 flags;
+- a change to a 10,000-flag file takes up to 10% longer to reach every sync stream, with 8% more CPU while it does;
+- the median of a single OFREP evaluation at 10,000/s is 0.15 ms instead of 0.08 ms, with the same p99;
+- the median of a plain gRPC evaluation at 1000/s is 4.5% higher (0.254 ms instead of 0.243 ms), and the p95 with targeting at 5000/s 10% higher.
+
+Everywhere else it was as fast or faster with the same or up to 35% less CPU, used less memory (about half under evaluation load), and sustained more load where v0.19.0 fell behind.
+flagd-minimal-wasm, the experimental WASM evaluator, matches flagd-minimal's latency and CPU, but takes about 1 s to become ready and uses more memory than v0.19.0: 14–150% more when idle and 5–50% more under load.
+The time from a flag file change to the sync streams varied between 39 ms and 1 s on every server, so it is not compared beyond the 10,000-flag case above.
+No request failed in any run, and no server dropped a request below 10,000/s.
+The script is [`test/perfcheck`](test/perfcheck/README.md); the full tables are in [`test/perfcheck/results/2026-12-13-flagd-0.19.0.md`](test/perfcheck/results/2026-12-13-flagd-0.19.0.md), and the method and discussion in [#399](https://github.com/open-feature-forking/openfeature-relay/issues/399).
+
 ## Status
 
 Proof of concept. The specification is complete enough to build against, and the code follows it: the component types, the runtime, the builder (`relay-builder`) and the standard distributions are on `main`, and flagd-full is built by the builder from its manifest.

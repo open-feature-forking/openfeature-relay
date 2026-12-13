@@ -81,6 +81,9 @@ type record struct {
 // skipped are metrics the tables leave out; they stay in results.jsonl.
 var skipped = regexp.MustCompile(`_count$|^(rpc|ofrep|fetch|connect)_max$|^server_rss_end_kb$|^changes$|^updates_expected$`)
 
+// noVerdict names the metrics shown without a verdict.
+var noVerdict = regexp.MustCompile(`^loadgen_cpu_cores$`)
+
 // higherIsBetter names the metrics where a larger value is the better one.
 var higherIsBetter = regexp.MustCompile(`_rps$|^updates_received$`)
 
@@ -103,8 +106,8 @@ func cmdSummarize(args []string) error {
 		head, _, _ := strings.Cut(string(b), "\n\n")
 		fmt.Printf("```text\n%s\n```\n\n", head)
 	}
-	fmt.Println("Median across rounds, range min..max in brackets. Δ is each relay build against released flagd;")
-	fmt.Println("\"worse\"/\"better\" only when the ranges of two rounds or more do not overlap, \"overlap\" otherwise.")
+	fmt.Println("Median across rounds, range min..max in brackets.")
+	fmt.Println("Δ is each relay build against released flagd; \"worse\"/\"better\" only when the ranges of two rounds or more do not overlap, \"overlap\" otherwise.")
 	var order []string
 	byScenario := map[string][]record{}
 	for _, r := range recs {
@@ -245,8 +248,13 @@ func delta(rel, mini []float64) string {
 }
 
 func verdict(metric string, rel, mini []float64) string {
-	if len(rel) < 2 || len(mini) < 2 {
-		return "" // one round has no spread to compare
+	if len(rel) < 2 || len(mini) < 2 || noVerdict.MatchString(metric) {
+		return "" // one round has no spread to compare; k6's own CPU describes the client, not the server
+	}
+	if r, _, _ := stats(rel); higherIsBetter.MatchString(metric) && r != 0 {
+		if m, _, _ := stats(mini); math.Abs(m-r)/r < 0.01 {
+			return "" // a fixed arrival rate met by both: the achieved rates differ by rounding
+		}
 	}
 	_, rlo, rhi := stats(rel)
 	_, mlo, mhi := stats(mini)
