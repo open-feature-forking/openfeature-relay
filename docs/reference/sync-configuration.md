@@ -168,6 +168,12 @@ types; flagd provides:
 | `fsnotify` | when the file changes (the `file` provider inside Kubernetes)                                   |
 | `fileinfo` | when the status of the file changes (the `file` provider outside Kubernetes)                    |
 
+The `fileinfo` trigger compares what `os.Stat` reports: the modification time, the size, the mode and which file the
+path points to. It does not see a rewrite in place that keeps the size, the modification time and the file (the
+inode): the change time that would show it also moves on a `chmod`, which would then reload the file. A tool that
+rewrites a file like that, for example one that restores the modification time afterwards, needs the file replaced
+(a rename over the path), its size changed or its modification time moved forward; with `fsnotify` the write is seen.
+
 ```yaml
 sources:
   - uri: https://my-flags.com/flags

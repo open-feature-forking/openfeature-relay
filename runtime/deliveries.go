@@ -18,7 +18,7 @@ func (r *Runtime) deliver(ctx context.Context, deliveries <-chan sync.DataSync) 
 		select {
 		case data := <-deliveries:
 			if data.Source == barrierSource {
-				r.passBarrier()
+				r.passBarrier(data.Version)
 				continue
 			}
 			r.updateAndEmit(data)
