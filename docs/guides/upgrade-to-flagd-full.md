@@ -100,6 +100,27 @@ A `$ref` to an evaluator that does not exist, and a cycle of references, are sti
 
 The `Last-Modified` of the flag sync service endpoint changes when the flag configuration changes, and not on every reload.
 
+#### Idle evaluation and OFREP connections stay open for up to 5 minutes
+
+flagd closes an idle connection of the evaluation endpoint (HTTP/2 over TLS) and of OFREP (HTTP/1.1 keep-alive) after 5 seconds, so clients that wait between requests reconnect.
+Now such a connection stays open for up to 5 minutes, as on the flag sync endpoint.
+Plaintext HTTP/2 on the evaluation endpoint already behaved this way.
+The read timeouts, which protect against slow clients, are unchanged.
+A load balancer or proxy that counts on the server closing idle connections should have its own idle timeout.
+
+#### A panicking HTTP handler answers 500 instead of dropping the connection
+
+When a handler of a service endpoint or the management port panics, the client gets `500` with the text `internal server error`, and the panic text stays in the log, redacted and rate limited.
+Before, flagd dropped the connection and the client saw EOF.
+
+#### Panics of event sinks, fetch triggers and fetchers are contained
+
+A panic in an event sink, a fetch trigger or a fetcher no longer ends flagd.
+It is logged with its stack, once for repeated panics: the sink drops its batch, the trigger runs again with a back-off, and the fetch counts as failed.
+Before, a panic in such a goroutine ended the process.
+A supervisor that relied on that exit to restart flagd should watch the log line or readiness instead.
+A panic in a configuration format still ends flagd at once, with exit code 2.
+
 #### OFREP `flagConfigEtag` values change
 
 The values are opaque, so clients that only send them back are not affected.

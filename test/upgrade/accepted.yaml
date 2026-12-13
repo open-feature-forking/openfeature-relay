@@ -116,3 +116,12 @@ accepted:
         key: "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp | POST / | SPAN_KIND_SERVER | STATUS_CODE_UNSET | parent=<root>"
         baseline: "client.address=<varies>,http.request.body.size=int_value:27,http.request.method=POST,http.response.body.size=int_value:116,http.response.status_code=int_value:200,http.route=/,network.peer.address=<varies>,network.peer.port=<varies>,network.protocol.version=1.1,server.address=<varies>,server.port=<varies>,url.path=/ofrep/v1/evaluate/flags/string-flag,url.scheme=http,user_agent.original=Go-http-client/1.1"
         candidate: "client.address=<varies>,feature_flag.key=string-flag,feature_flag.provider.name=flagd,feature_flag.result.variant=b,http.request.body.size=int_value:27,http.request.method=POST,http.response.body.size=int_value:116,http.response.status_code=int_value:200,http.route=/,network.peer.address=<varies>,network.peer.port=<varies>,network.protocol.version=1.1,server.address=<varies>,server.port=<varies>,url.path=/ofrep/v1/evaluate/flags/string-flag,url.scheme=http,user_agent.original=Go-http-client/1.1"
+  - kind: "#78"
+    item: "Idle evaluation and OFREP connections stay open for up to 5 minutes"
+    covered_by: ["service/flag-evaluation TestIdleConnectionOutlivesReadTimeout", "service/ofrep TestIdleKeepAliveConnectionOutlivesReadTimeout"]
+  - kind: "#78"
+    item: "A panicking HTTP handler answers 500 instead of dropping the connection"
+    covered_by: ["core/pkg/panics TestHTTPAnswers500WithoutThePanicTextAndLogsOneRedactedLine", "core/pkg/panics TestHTTPAbortsARequestThatHasStarted"]
+  - kind: "#78"
+    item: "Panics of event sinks, fetch triggers and fetchers are contained"
+    covered_by: ["core/pkg/eventsink TestPanickingDeliverDropsTheBatchAndGoesOn", "core/pkg/sync/fetching TestPanickingTriggerIsRunAgainWithBackoff", "core/pkg/sync/fetching TestFetcherPanicIsAFailedFetch"]
