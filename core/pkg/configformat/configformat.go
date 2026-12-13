@@ -20,8 +20,10 @@ const DefaultType = "flagd"
 // ConfigurationFormat accepts the flag configuration of sources.
 //
 // Accept applies all documents of the delivery to the store, or none: on error the store is
-// unchanged. Accept reads the source's previous documents before it applies the new ones, so
-// callers serialize Accept per store.
+// unchanged. Accept reads the source's previous documents before it applies the new ones.
+// The runtime serializes the calls of Accept for one source, and calls for different sources may run
+// concurrently; a factory that returns the same instance for several sources must make that instance
+// safe for concurrent use.
 type ConfigurationFormat interface {
 	Type() string
 	Accept(ctx context.Context, in Input) (Result, error)

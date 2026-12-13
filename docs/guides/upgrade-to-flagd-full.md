@@ -40,7 +40,7 @@ If you relied on the exit to restart a container, use the readiness probe instea
 
 #### An unbuildable telemetry configuration stops startup
 
-**Correctness fix.** Released flagd logs the error and runs without the telemetry the operator configured.
+**Deliberate deviation.** Logging the error and running without telemetry is defensible and what flagd does; the relay stops on purpose, so that a typo in an exporter does not leave a flagd that nobody can observe.
 
 When the telemetry configuration cannot be built, flagd stops at startup.
 From flagd's command line that is an unknown value of `OTEL_TRACES_EXPORTER` or `OTEL_METRICS_EXPORTER`.
@@ -171,6 +171,14 @@ A configuration format that a source brings of its own and that blocks stalls on
 Sources that use flagd's configuration format, as every source of flagd-full does, still share one delivery at a time, so a flagd-full operator sees no difference.
 The deliveries of one source stay in order.
 
+#### Under `--debug`, per-request evaluation errors are logged at DEBUG without the request ID
+
+**Deliberate deviation.** Released flagd logs a failed evaluation of a request at ERROR with the request ID; the relay logs it at DEBUG on purpose, because a client's bad request is not an error of flagd, and the typed adapter does not carry the request ID.
+
+Without `--debug` such a request writes no line, today and before.
+The response to the client does not change, and a bulk response still reports every failed flag.
+An alert on those ERROR lines no longer fires; count the failed evaluations with the evaluation metrics instead.
+
 #### A panicking HTTP handler answers 500 instead of dropping the connection
 
 **Deliberate deviation.** Dropping the connection is `net/http`'s default and defensible; the relay answers 500 on purpose.
@@ -275,7 +283,12 @@ Now flagd logs a warning once for the object and records no received-configurati
 **Correctness fix.** Released flagd can wait for a fetch for ever.
 
 Every fetch of a `file:`, `http://`, `https://` or blob source has a deadline of the larger of the polling interval and 30 seconds.
-Polling backs off after two failures.
+
+#### Polling backs off after two failures
+
+**Deliberate deviation.** Released flagd polls at the same interval however often the source fails; the relay slows down on purpose, so that a source that is down is not hit at full rate.
+
+The first failed fetch stays on the schedule. After two failed fetches in a row, the wait doubles with each failure, up to the larger of the interval and 60 seconds, plus up to half of that as random jitter. The first success returns polling to the configured schedule.
 
 #### `incrementalUpdates`, which is experimental and opt-in
 

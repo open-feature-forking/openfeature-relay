@@ -152,6 +152,10 @@ A `{"$ref":"<name>"}` object anywhere outside `$evaluators` is replaced by the e
 
 A panic in a configuration format's `Accept` is not contained (NFR-019): the format may have committed to the store before it panicked, or hold a lock of its own that every later delivery waits for, and the runtime cannot tell. The runtime logs one line that names the format and the source (without userinfo and query), the type and redacted message of the panic and the stack, and exits with code 2, without the shutdown hooks and the drain of the endpoints. Whatever supervises flagd starts it again.
 
+### BR-014: Calls of Accept Are Serialized per Source
+
+The runtime serializes the calls of Accept for one source, and calls for different sources may run concurrently; a factory that returns the same instance for several sources must make that instance safe for concurrent use.
+
 ## Accepted Test Gaps
 
 - A2: a client receiving evaluation results of the paired evaluator is tested with UC-007. The client half for documents through the flag sync endpoint is tested by UC-017's `TestVendorConfigurationProxy`.
