@@ -136,8 +136,23 @@ func TestNoSourceCredentialLeavesTheRuntime(t *testing.T) {
 	go func() { _ = rt.start(ctx); close(finished) }()
 	t.Cleanup(func() { stop(); <-finished })
 
-	change, ok := nextChange(t, changes)
-	require.True(t, ok, "the served source delivers")
+	// the sources deliver in any order: wait for the event of the one under test, and keep every event
+	var change events.ConfigurationChange
+	var delivered []events.ConfigurationChange
+	require.Eventually(t, func() bool {
+		for {
+			select {
+			case ev := <-changes.C():
+				e := ev.(events.ConfigurationChange)
+				delivered = append(delivered, e)
+				if e.Source == up {
+					change = e
+				}
+			default:
+				return change.Source != ""
+			}
+		}
+	}, 15*time.Second, 10*time.Millisecond, "the served source delivers")
 	require.Equal(t, up, change.Source, "the event carries the source key as configured")
 	require.Eventually(t, func() bool {
 		return logs.FilterMessageSnippet("failed").Len() > 0 || logs.FilterMessageSnippet("retrying").Len() > 0
@@ -164,8 +179,10 @@ func TestNoSourceCredentialLeavesTheRuntime(t *testing.T) {
 	metrics, err := recorder.Collect(context.Background())
 	require.NoError(t, err)
 	seen.WriteString(fmt.Sprintf("%+v", metrics))
-	change.Source = secret.SourceName(change.Source) // what a sink shows
-	seen.WriteString(fmt.Sprintf("%+v", change))
+	for _, e := range delivered {
+		e.Source = secret.SourceName(e.Source) // what a sink shows
+		seen.WriteString(fmt.Sprintf("%+v\n", e))
+	}
 	for _, marker := range []string{password, token} {
 		require.False(t, strings.Contains(seen.String(), marker), "%s reached a log line, span, metric or event:\n%s", marker, seen.String())
 	}

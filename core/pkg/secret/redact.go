@@ -7,53 +7,82 @@ import (
 	"strings"
 )
 
-// RedactURI is a source URI as a log line, an error or a label may show it: without userinfo, query and fragment,
-// which carry passwords, tokens, signatures and presigned parameters. The result is the same for every credential
-// of one source, so a label built from it does not fork a series per token.
+// RedactURI is the display name of a source URI: what a log line, an error, a label, a span or a payload may show. It
+// never holds userinfo, query or fragment, which carry passwords, tokens, signatures and presigned parameters, and it
+// is the same for every credential of one source, so a label built from it does not fork a series per token.
 //
-// The rule works on the text, because a password may hold "/", "?", "#" or "@" unencoded, or start with digits, and a
-// parser then reads it as a port or a path:
+// The output is assembled only from pieces that matched a strict grammar; nothing is copied through unmatched, and
+// url.Parse decides nothing, because a password may hold "/", "?", "#" or "@" unencoded, or start with digits, and a
+// parser then reads it as a port or a path. The scheme is copied after it matched the scheme grammar. The rest, S
+// (the text after "://", or the whole text), is read as follows. S' is S up to its first "?" or "#", and H is S' up to
+// its first "/".
 //
-//   - A path is never touched: a URI that starts with "/", "./", "../" or a drive letter, or has the scheme file.
-//   - A URI with a scheme, no userinfo and a plain host (letters, digits, dots, hyphens, or a bracketed IPv6) without a
-//     port holds its "@" in the path ("https://host/@scope/f.json"); it is kept.
-//   - Any other URI has userinfo: everything between "://" (or the start, for "user:pw@host:port") and the last "@"
-//     of the text is dropped. That is a URI with userinfo, one that url.Parse rejects, one with an implausible host,
-//     one with a port ("user:12/pw@host" parses as the host "user", the port 12), and one with an empty host but
-//     for file ("dns:///user:pw@host").
-//   - Then everything from the first "?" or "#" is dropped.
+//  1. Without "://", without "@" and without ":" the text is a file path or a Kubernetes namespace/name: it is shown
+//     as it is, up to its first "?" or "#". So is a Windows drive path, and a URI "file:" without an authority
+//     ("file:/path", "file:///path"); a "file://" with an authority is read as below.
+//  2. S' without "@", or an H that is a plain host without a port (and so an "@" in the path or the query, as in
+//     "https://host/@scope/f.json"), is shown as strict(S').
+//  3. An S' with an "@" is shown as strict(T), T the text after its last "@": the userinfo is everything up to it.
+//  4. An S with an "@" only after its first "?" or "#", and an H with a port, is shown as the host of S' alone: that
+//     "@" may end a password that holds "?" or "#".
 //
-// Where keeping a path and hiding a credential cannot both hold, the credential wins: "https://host:8443/@scope/f.json"
-// loses "host:8443/@", a userinfo without ":" that holds "/" ("https://user/pw@host") reads as a host with a path and is
-// kept, and a relative path "etc/flags@v1.json" without "./" is read as "user@host". Whatever follows the
-// last "@" is shown, so a credential after the last "@" (a query token is cut with the query) is not covered by it.
+// strict(X) is the longest prefix of X that matches HOST[:PORT][/PATH], HOST being letters, digits, dots, hyphens and
+// underscores, or a bracketed IPv6, PORT one to five digits and PATH any text up to a "?" or "#"; "redacted" if X does
+// not start with a HOST. See docs/relay/source-credentials.md for what this costs.
 func RedactURI(raw string) string {
-	prefix, rest := "", raw
-	scheme, hasScheme := schemeOf(raw)
-	if hasScheme {
-		prefix, rest = raw[:len(scheme)+3], raw[len(scheme)+3:]
+	if raw == "" {
+		return ""
+	}
+	if len(raw) >= 5 && strings.EqualFold(raw[:5], "file:") && !strings.HasPrefix(raw[5:], "//") {
+		return upToQuery(raw)
+	}
+	scheme, rest := "", raw
+	if i := strings.Index(raw, "://"); i > 0 && isScheme(raw[:i]) {
+		scheme, rest = raw[:i+3], raw[i+3:]
+		if strings.EqualFold(raw[:i], "file") && strings.HasPrefix(rest, "/") {
+			return scheme + upToQuery(rest)
+		}
+	} else if isPlainText(raw) {
+		return upToQuery(raw)
+	}
+	// the slashes of an empty authority ("dns:///host:443") and of an absolute path are structure, not text
+	lead := rest[:len(rest)-len(strings.TrimLeft(rest, "/"))]
+	scheme += lead
+	rest = rest[len(lead):]
+	trimmed := upToQuery(rest)
+	authority := trimmed
+	if i := strings.Index(authority, "/"); i >= 0 {
+		authority = authority[:i]
 	}
 	switch {
-	case isPath(raw, scheme, hasScheme):
-	case hasScheme && atSignIsInThePath(raw):
+	case !strings.Contains(trimmed, "@") && !strings.Contains(rest, "@"):
+		return scheme + strict(trimmed)
+	case !strings.Contains(authority, "@") && hostOnly.MatchString(authority):
+		return scheme + strict(trimmed)
+	case strings.Contains(trimmed, "@"):
+		return scheme + strict(trimmed[strings.LastIndex(trimmed, "@")+1:])
 	default:
-		if i := strings.LastIndex(rest, "@"); i >= 0 {
-			rest = rest[i+1:]
-		}
+		return scheme + strictHost(trimmed)
 	}
-	if i := strings.IndexAny(rest, "?#"); i >= 0 {
-		rest = rest[:i]
-	}
-	return prefix + rest
 }
 
-// schemeOf is the scheme of a "scheme://" URI.
-func schemeOf(raw string) (string, bool) {
-	i := strings.Index(raw, "://")
-	if i <= 0 || !isScheme(raw[:i]) {
-		return "", false
+func upToQuery(s string) string {
+	if i := strings.IndexAny(s, "?#"); i >= 0 {
+		return s[:i]
 	}
-	return raw[:i], true
+	return s
+}
+
+// isPlainText reports what has no scheme and no sign of credentials or of an address: a path or a namespace/name.
+func isPlainText(raw string) bool {
+	if strings.Contains(raw, "@") {
+		return false
+	}
+	if len(raw) >= 3 && (raw[0] >= 'a' && raw[0] <= 'z' || raw[0] >= 'A' && raw[0] <= 'Z') && raw[1] == ':' &&
+		(raw[2] == '\\' || raw[2] == '/') {
+		return true
+	}
+	return !strings.Contains(raw, ":")
 }
 
 func isScheme(s string) bool {
@@ -67,31 +96,27 @@ func isScheme(s string) bool {
 	return s != ""
 }
 
-// isPath reports a file path, which holds no credential: a file URI, or a path that names itself as one.
-func isPath(raw, scheme string, hasScheme bool) bool {
-	if hasScheme {
-		return strings.EqualFold(scheme, "file")
+const hostPattern = `(?:[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])`
+
+var (
+	strictAddress = regexp.MustCompile(`^` + hostPattern + `(?::[0-9]{1,5})?(?:/[^?#]*)?`)
+	strictHostRe  = regexp.MustCompile(`^` + hostPattern)
+	hostOnly      = regexp.MustCompile(`^` + hostPattern + `$`)
+)
+
+// strict is the part of x that matches the grammar of an address, which is all that is shown of it.
+func strict(x string) string {
+	if m := strictAddress.FindString(x); m != "" {
+		return m
 	}
-	if len(raw) >= 5 && strings.EqualFold(raw[:5], "file:") {
-		return true
-	}
-	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, "./") || strings.HasPrefix(raw, "../") {
-		return true
-	}
-	return len(raw) >= 3 && (raw[0] >= 'a' && raw[0] <= 'z' || raw[0] >= 'A' && raw[0] <= 'Z') &&
-		raw[1] == ':' && (raw[2] == '\\' || raw[2] == '/')
+	return "redacted"
 }
 
-var plainHost = regexp.MustCompile(`^([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:.]+(%[A-Za-z0-9._~-]+)?\])$`)
-
-// atSignIsInThePath reports a URI that url.Parse reads without userinfo, with a plain host and no port, so that an
-// "@" in it belongs to the path, the query or the fragment.
-func atSignIsInThePath(raw string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.User != nil || u.Port() != "" || strings.HasSuffix(u.Host, ":") {
-		return false
+func strictHost(x string) string {
+	if m := strictHostRe.FindString(x); m != "" {
+		return m
 	}
-	return plainHost.MatchString(u.Host)
+	return "redacted"
 }
 
 // RedactError returns err with the URL of a *url.Error redacted. The standard library repeats the request URL in such

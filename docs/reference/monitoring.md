@@ -131,7 +131,7 @@ Recorded on every sync provider (`grpc`, `http`, `file`, `kubernetes`, `blob`) e
 Legacy keys (kept for back-compat during the transition):
 
 - `flagd.sync.provider` - sync source type (`grpc`, `http`, `file`, `kubernetes`, `blob`)
-- `flagd.sync.uri` - the source URI. Sanitized before emission: userinfo, query string, and fragment are stripped so `?token=…`, S3/GCS signed-URL params, and `user:pass@` do not land in metric attribute values.
+- `flagd.sync.uri` - the source URI. Sanitized before emission: userinfo, query string, and fragment are stripped so `?token=…`, S3/GCS signed-URL params, and `user:pass@` do not land in metric attribute values. Logs, errors, spans and event payloads show the same name; see [Source credentials](../relay/source-credentials.md).
 - `flagd.sync.selector` - the selector, when non-empty
 
 OTel-aligned keys (recommended for new dashboards):

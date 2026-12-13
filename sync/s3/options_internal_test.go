@@ -66,7 +66,7 @@ func TestQueryOptionErrors(t *testing.T) {
 
 func TestOpenUnparsableURL(t *testing.T) {
 	_, err := open(context.Background(), "s3://bucket\x7f", "flags.json", nil)
-	require.EqualError(t, err, `parse "s3://bucket\x7f": net/url: invalid control character in URL`)
+	require.EqualError(t, err, `parse "s3://bucket": net/url: invalid control character in URL`)
 }
 
 // TestClientOptions pins the options of the client a bucket URL builds.
