@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -146,4 +147,121 @@ func TestUnknownOrMalformedSettingsAreRefused(t *testing.T) {
 	require.ErrorContains(t, createWithSettings(t, map[string]any{"cacheDir": "/x"}), `no setting "cacheDir"`)
 	require.ErrorContains(t, createWithSettings(t, map[string]any{CompilationCacheDirKey: 3}), "must name a directory")
 	require.ErrorContains(t, createWithSettings(t, map[string]any{CompilationCacheDirKey: ""}), "must name a directory")
+}
+
+// populatedCache returns a copy of a cache directory a first start has filled: the top directory, wazero's version
+// subdirectory and the compiled module in it.
+func populatedCache(t *testing.T) (top, sub, entry string) {
+	t.Helper()
+	templateOnce.Do(func() {
+		templateDir, templateErr = os.MkdirTemp("", "flagd-wasm-cache-template-")
+		if templateErr == nil {
+			templateDir = filepath.Join(templateDir, "cache")
+			templateErr = createWithSettings(t, map[string]any{CompilationCacheDirKey: templateDir})
+		}
+	})
+	require.NoError(t, templateErr)
+	top = filepath.Join(t.TempDir(), "cache")
+	require.NoError(t, os.CopyFS(top, os.DirFS(templateDir)))
+	require.NoError(t, filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		switch {
+		case p == top:
+		case d.IsDir():
+			sub = p
+		default:
+			entry = p
+		}
+		mode := fs.FileMode(0o600)
+		if d.IsDir() {
+			mode = 0o700
+		}
+		return os.Chmod(p, mode)
+	}))
+	require.NotEmpty(t, sub, "wazero writes a version subdirectory")
+	require.NotEmpty(t, entry, "wazero writes the compiled module")
+	return top, sub, entry
+}
+
+var (
+	templateOnce sync.Once
+	templateDir  string
+	templateErr  error
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if templateDir != "" {
+		_ = os.RemoveAll(filepath.Dir(templateDir))
+	}
+	os.Exit(code)
+}
+
+// The contents of the cache directory are checked as the directory is: what wazero loads from there is executed.
+func TestUnsafeCompilationCacheContentsAreRefused(t *testing.T) {
+	for name, tc := range map[string]struct {
+		loosen func(t *testing.T, top, sub, entry string) string // returns the path the error must name
+	}{
+		"subdirectory 0777": {func(t *testing.T, _, sub, _ string) string {
+			require.NoError(t, os.Chmod(sub, 0o777))
+			return sub
+		}},
+		"subdirectory 0770": {func(t *testing.T, _, sub, _ string) string {
+			require.NoError(t, os.Chmod(sub, 0o770))
+			return sub
+		}},
+		"cache file 0666": {func(t *testing.T, _, _, entry string) string {
+			require.NoError(t, os.Chmod(entry, 0o666))
+			return entry
+		}},
+		"cache file 0620": {func(t *testing.T, _, _, entry string) string {
+			require.NoError(t, os.Chmod(entry, 0o620))
+			return entry
+		}},
+		"symlinked cache file": {func(t *testing.T, _, _, entry string) string {
+			elsewhere := filepath.Join(t.TempDir(), "module")
+			require.NoError(t, os.Rename(entry, elsewhere))
+			require.NoError(t, os.Symlink(elsewhere, entry))
+			return entry
+		}},
+		"symlinked subdirectory": {func(t *testing.T, _, sub, _ string) string {
+			elsewhere := filepath.Join(t.TempDir(), "version")
+			require.NoError(t, os.Rename(sub, elsewhere))
+			require.NoError(t, os.Symlink(elsewhere, sub))
+			return sub
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			top, sub, entry := populatedCache(t)
+			path := tc.loosen(t, top, sub, entry)
+			err := createWithSettings(t, map[string]any{CompilationCacheDirKey: top})
+			require.Error(t, err)
+			require.ErrorContains(t, err, CompilationCacheDirKey)
+			require.ErrorContains(t, err, path, "the error names the entry")
+		})
+	}
+}
+
+// A top directory with group read and search but no write (0750) is accepted when nothing in it is writable by
+// others: the contents are checked too.
+func TestGroupReadableCompilationCacheIsAccepted(t *testing.T) {
+	top, sub, entry := populatedCache(t)
+	require.NoError(t, os.Chmod(top, 0o750))
+	require.NoError(t, os.Chmod(sub, 0o750))
+	require.NoError(t, os.Chmod(entry, 0o640))
+	require.NoError(t, createWithSettings(t, map[string]any{CompilationCacheDirKey: top}))
+}
+
+// An entry of another user is refused; without root the owner is faked.
+func TestCompilationCacheEntryOfAnotherUserIsRefused(t *testing.T) {
+	_, _, entry := populatedCache(t)
+	info, err := os.Lstat(entry)
+	require.NoError(t, err)
+	st := *info.Sys().(*syscall.Stat_t)
+	st.Uid++
+	err = checkEntry(entry, otherOwner{info, &st})
+	require.ErrorContains(t, err, entry)
+	require.ErrorContains(t, err, "is owned by user")
 }

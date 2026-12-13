@@ -70,3 +70,6 @@ func checkCacheDir(dir string) error {
 	}
 	return nil
 }
+
+// checkEntry is a stub until the contents are checked.
+func checkEntry(string, fs.FileInfo) error { return nil }
