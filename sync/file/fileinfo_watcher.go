@@ -205,6 +205,13 @@ func (f *fileInfoWatcher) generateEvent(path string, newInfo fs.FileInfo) *fsnot
 			Name: path,
 			Op:   fsnotify.Write,
 		}
+	// a rewrite within the mtime granularity, or a copy that keeps the mtime (cp -p, rsync -t), changes the size
+	// or, when the file was replaced, the file itself
+	case newInfo.Size() != info.Size(), replacedFile(info, newInfo):
+		return &fsnotify.Event{
+			Name: path,
+			Op:   fsnotify.Write,
+		}
 		// the file modes changed, generate a chmod event
 	case info.Mode() != newInfo.Mode():
 		return &fsnotify.Event{
@@ -215,6 +222,12 @@ func (f *fileInfoWatcher) generateEvent(path string, newInfo fs.FileInfo) *fsnot
 	default:
 		return nil
 	}
+}
+
+// replacedFile reports whether newInfo describes another file than info, such as after a rename over the path.
+// FileInfos without system data, which only test doubles are, are never reported as replaced.
+func replacedFile(info, newInfo fs.FileInfo) bool {
+	return info.Sys() != nil && newInfo.Sys() != nil && !os.SameFile(info, newInfo)
 }
 
 // getFileInfo returns the fs.FileInfo for the given path
