@@ -73,7 +73,7 @@
 **Trigger:** An event sink's buffer is full when a new event of its kinds is published (step 11)  
 **Flow:**
 
-1. System drops the event for that event sink, counts the drop and reports the count on the management port.
+1. System drops the event for that event sink, counts the drop, reports the count on the management port and logs the cause under the rule of UC-020 A2.
 2. System answers the evaluation without waiting for the event sink.
 3. Use case continues at step 11.
 
@@ -82,7 +82,7 @@
 **Trigger:** An external system refuses or does not answer a delivery (step 11)  
 **Flow:**
 
-1. The core module keeps the undelivered batch and retries it with backoff; once its retries are exhausted, it drops and counts the batch (UC-020 BR-002, A2).
+1. The core module keeps the undelivered batch and retries it with backoff; once its retries are exhausted, it drops and counts the batch and logs the cause at most once per minute (UC-020 BR-002, A2). A drop for a full buffer is counted and logged the same way (UC-020 A5).
 2. System keeps answering evaluations and keeps reporting readiness unchanged.
 3. Use case continues at step 11; once the buffer is full, A5 applies.
 

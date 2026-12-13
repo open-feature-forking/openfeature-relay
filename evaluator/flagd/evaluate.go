@@ -120,7 +120,7 @@ func (je *Resolver) evaluateBulk(
 		}
 		result := je.resolveFlag(ctx, current, flag, metadata, req.Context, true)
 		if result.ErrorCode != "" {
-			je.Logger.Error(fmt.Sprintf("bulk evaluation: key: %s returned error: %s", flag.Key, result.ErrorCode))
+			je.Logger.Debug(fmt.Sprintf("bulk evaluation: key: %s returned error: %s", flag.Key, result.ErrorCode))
 		}
 		dst = append(dst, result)
 	}
@@ -240,7 +240,7 @@ func (je *Resolver) evaluateFlag(ctx context.Context, flag model.Flag, metadata 
 
 		b, err := json.Marshal(evalCtx)
 		if err != nil {
-			je.Logger.Error(fmt.Sprintf("error parsing context for flag: %s, %s, %v", flagKey, err, evalCtx))
+			je.Logger.Debug(fmt.Sprintf("error parsing context for flag: %s, %s, %v", flagKey, err, evalCtx))
 
 			return "", flag.Variants, model.ErrorReason, metadata, errors.New(model.GeneralErrorCode)
 		}
@@ -248,7 +248,7 @@ func (je *Resolver) evaluateFlag(ctx context.Context, flag model.Flag, metadata 
 		// evaluate JsonLogic rules to determine the variant
 		output, err := applyTargeting(targetingBytes, b)
 		if err != nil {
-			je.Logger.Error(fmt.Sprintf("error applying targeting rules: %s", err))
+			je.Logger.Debug(fmt.Sprintf("error applying targeting rules: %s", err))
 			return "", flag.Variants, model.ErrorReason, metadata, errors.New(model.ParseErrorCode)
 		}
 
@@ -260,7 +260,7 @@ func (je *Resolver) evaluateFlag(ctx context.Context, flag model.Flag, metadata 
 
 		result, err := json.Marshal(output)
 		if err != nil {
-			je.Logger.Error(fmt.Sprintf("error applying targeting rules: %s", err))
+			je.Logger.Debug(fmt.Sprintf("error applying targeting rules: %s", err))
 			return "", flag.Variants, model.ErrorReason, metadata, errors.New(model.ParseErrorCode)
 		}
 
@@ -279,7 +279,7 @@ func (je *Resolver) evaluateFlag(ctx context.Context, flag model.Flag, metadata 
 		if _, ok := flag.Variants[variant]; ok {
 			return variant, flag.Variants, model.TargetingMatchReason, metadata, nil
 		}
-		je.Logger.Error(fmt.Sprintf("invalid or missing variant: %s for flagKey: %s, variant is not valid", variant, flagKey))
+		je.Logger.Debug(fmt.Sprintf("invalid or missing variant: %s for flagKey: %s, variant is not valid", variant, flagKey))
 		return "", flag.Variants, model.ErrorReason, metadata, errors.New(model.GeneralErrorCode)
 	}
 
