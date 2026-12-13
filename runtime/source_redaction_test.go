@@ -176,6 +176,11 @@ func TestNoSourceCredentialLeavesTheRuntime(t *testing.T) {
 		}
 	}
 	seen.WriteString(renderSpans(recorder.Ended()))
+	for _, source := range []string{up, down} { // the error a caller of WaitAccepted gets
+		waitCtx, giveUp := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		seen.WriteString(fmt.Sprint(rt.WaitAccepted(waitCtx, source, "never")) + "\n")
+		giveUp()
+	}
 	metrics, err := recorder.Collect(context.Background())
 	require.NoError(t, err)
 	seen.WriteString(fmt.Sprintf("%+v", metrics))

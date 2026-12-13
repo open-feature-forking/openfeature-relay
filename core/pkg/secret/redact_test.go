@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -47,6 +48,9 @@ func TestRedactURIShapes(t *testing.T) {
 		"etc/flags@v1.json",
 		"file://host/p@q",
 		"https://MKPW/x@host/f.json",
+		"https://host/@scope/pkg:1.json",
+		"https://cafe\u0301.example/f.json", // a host in decomposed Unicode form
+		"file:C:/flags.json", "file:C:\\flags\\f.json", "FILE:d:/x/y.json",
 	}
 	for _, raw := range plain {
 		require.Equal(t, raw, RedactURI(raw), "a source without credentials is shown as it is")
@@ -80,9 +84,23 @@ func TestRedactURIShapes(t *testing.T) {
 		"https://user:pa#ss@host/f.json": "https://redacted",
 		"https://user:pa?ss@host/f.json": "https://redacted",
 		// query and fragment; an "@" in them may end a password with "?" or "#", so nothing of the address is shown
-		"https://host/f.json?user=me@corp.com":                                          "https://redacted",
-		"https://host/@scope/f.json?token=a@b":                                          "https://redacted",
-		"https://host/f.json?email=a@b#c@d":                                             "https://redacted",
+		"https://host/f.json?user=me@corp.com":               "https://host/f.json",
+		"https://host/@scope/f.json?token=a@b":               "https://host/@scope/f.json",
+		"https://host/f.json?email=a@b#c@d":                  "https://host/f.json",
+		"https://host/?user=me@corp.com":                     "https://host/",
+		"https://host?user=me@corp.com":                      "https://redacted",
+		"https://host/f.json?user=me@corp.com:8080":          "https://redacted",
+		"https://host/f.json?next=http://x&user=me@corp.com": "https://redacted",
+		"file:C:/f.json?user=me@corp.com":                    "file:redacted",
+		"file:C:/MKPW@host/f":                                "file:redacted",
+		"file:C:/x:MKPW":                                     "file:redacted",
+		"https://MKPW/x@host:8443/f":                         "https://host:8443/f",
+		"https://host/@scope:8443/f":                         "https://scope:8443/f",
+		// a userinfo that closes a bracket and holds a slash is no IPv6 address unless it is a valid one
+		"https://[::1:]/MKPW@host/f":                                                    "https://host/f",
+		"https://[::1:]/MKPW@host/f?x=a@b":                                              "https://redacted",
+		"https://[zz::1]/MKPW@host/f":                                                   "https://host/f",
+		"https://[::1]:8443/@scope/f.json?x=a@b":                                        "https://redacted",
 		"https://host/f.json#MKTK":                                                      "https://host/f.json",
 		"https://host/f.json?next=https://user:MKPW@other/x":                            "https://redacted",
 		"https://acct.blob.core.windows.net/c/f.json?sv=2022-11-02&sig=MKTK%3D&se=2030": "https://acct.blob.core.windows.net/c/f.json",
@@ -98,20 +116,21 @@ func TestRedactURIShapes(t *testing.T) {
 		"host:8013?x=a@MKTK":         "redacted",
 		"https://host:8443/f#x@MKTK": "https://redacted",
 		// what the rule costs
-		"https://host:8443/@scope/f.json": "https://scope/f.json",
-		"./flags@v1.json":                 "v1.json",
-		"../x/flags@v1.json":              "v1.json",
-		"C:\\flags\\f@v1.json":            "v1.json",
-		"https://host.example/a b/c":      "https://host.example/a",
-		"https://host/a\nuser:MKPW@evil":  "https://evil",
-		"file:user:MKPW@host/x":           "file:redacted",
-		"FILE:MKPW@host":                  "file:redacted",
-		"file:a:b":                        "file:redacted",
-		"https://MKTK:pa#ss@host/f":       "https://redacted",
-		"https://MKTK:pa?ss@host/f":       "https://redacted",
-		"https://host./x":                 "https://host",
-		"https://":                        "https://redacted",
-		"":                                "",
+		"https://host:8443/@scope/f.json":  "https://scope/f.json",
+		"https://host/@scope/pkg:1@2.json": "https://2.json",
+		"./flags@v1.json":                  "v1.json",
+		"../x/flags@v1.json":               "v1.json",
+		"C:\\flags\\f@v1.json":             "v1.json",
+		"https://host.example/a b/c":       "https://host.example/a",
+		"https://host/a\nuser:MKPW@evil":   "https://evil",
+		"file:user:MKPW@host/x":            "file:redacted",
+		"FILE:MKPW@host":                   "file:redacted",
+		"file:a:b":                         "file:redacted",
+		"https://MKTK:pa#ss@host/f":        "https://redacted",
+		"https://MKTK:pa?ss@host/f":        "https://redacted",
+		"https://host./x":                  "https://host",
+		"https://":                         "https://redacted",
+		"":                                 "",
 	} {
 		require.Equal(t, want, RedactURI(raw), raw)
 		require.NotContains(t, RedactURI(raw), "MKPW", raw)
@@ -143,7 +162,7 @@ func FuzzRedactURIHidesThePassword(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, user, pass, query, fragment string, at uint8, port uint16, withPort, withFragment bool) {
 		const marker = "MKXZ"
-		if strings.HasPrefix(user, "[") {
+		if strings.HasPrefix(strings.TrimLeft(user, "/"), "[") {
 			t.Skip("a userinfo that reads as an IPv6 host with a path: documented")
 		}
 		insert := func(s string) string { // the marker at a position of s that is not inside a UTF-8 sequence
@@ -176,6 +195,37 @@ func FuzzRedactURIHidesThePassword(f *testing.F) {
 			require.NotContains(t, RedactURI(raw), marker, raw)
 			raw = scheme + "://" + user + ":" + pass + "@" + host + "/path#" + fragment + "?" + query
 			require.NotContains(t, RedactURI(raw), marker, raw)
+		}
+	})
+}
+
+// FuzzRedactURIKeepsAPlainName builds a URI without credentials, a host (with combining marks), an optional drive
+// path or "@scope" segment, and a query or fragment with an email address, and requires the name to be the URI up to
+// its query.
+func FuzzRedactURIKeepsAPlainName(f *testing.F) {
+	f.Add("cafe\u0301", "pkg:1.json", "user=me@corp.com", true, false)
+	f.Add("host", "a", "x=a@b#c@d", false, true)
+	f.Fuzz(func(t *testing.T, host, seg, query string, scope, drive bool) {
+		for _, r := range host + seg {
+			if r == '?' || r == '#' || r == '/' || r == '@' || r == ':' || r == '\\' || r <= ' ' || r == 0x7f || r == 0xfffd {
+				t.Skip()
+			}
+		}
+		if !strings.HasPrefix(query, "") || strings.Contains(query, ":") || strings.ContainsAny(query, "?#") || seg == "" {
+			t.Skip()
+		}
+		if !regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]*[\p{L}\p{M}\p{N}]$`).MatchString(host) {
+			t.Skip()
+		}
+		path := "/" + seg
+		if scope {
+			path = "/@scope" + path
+		}
+		want := "https://" + host + path
+		require.Equal(t, want, RedactURI(want+"?"+query+"@x.example"), "email in a query")
+		require.Equal(t, want, RedactURI(want))
+		if drive {
+			require.Equal(t, "file:C:/"+seg, RedactURI("file:C:/"+seg))
 		}
 	})
 }

@@ -562,3 +562,20 @@ func TestResetEndsWhenTheRuntimeStops(t *testing.T) {
 		t.Fatal("Reset did not return after the runtime stopped")
 	}
 }
+
+// TestWaitAcceptedErrorsNameTheSourceRedacted: the error of a wait that ends before the lock is held shows the display
+// name of the source, never its credentials.
+func TestWaitAcceptedErrorsNameTheSourceRedacted(t *testing.T) {
+	const source = "https://user:MARKER-PASSWORD@flags.example/f.json?token=MARKER-TOKEN"
+	r := newResettable(t, newFakeSource("a", flagsJSON("f1"), "v1"))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	r.rt.mu.Lock() // the wait cannot take the lock, so it ends on the context
+	err := r.rt.WaitAccepted(ctx, source, "v1")
+	r.rt.mu.Unlock()
+
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotContains(t, err.Error(), "MARKER")
+	require.Contains(t, err.Error(), "https://flags.example/f.json")
+}
