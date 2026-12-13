@@ -155,7 +155,7 @@ func (f *Fetcher) Fetch(ctx context.Context, previous string) (sync.FetchResult,
 	body, err := sync.ReadAllLimited(resp.Body, f.maxBytes, resp.ContentLength)
 	if err != nil {
 		if errors.Is(err, sync.ErrPayloadTooLarge) {
-			return sync.FetchResult{}, fmt.Errorf("the body of %s is too large: %w", f.uri, err)
+			return sync.FetchResult{}, fmt.Errorf("the body of %s is too large: %w", secret.RedactURI(f.uri), err)
 		}
 		return sync.FetchResult{}, fmt.Errorf("unable to read body to bytes: %w", err)
 	}

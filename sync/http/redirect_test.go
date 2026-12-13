@@ -216,3 +216,18 @@ func TestRedirectGuardRule(t *testing.T) {
 		})
 	}
 }
+
+func TestTooLargeBodyErrorHoldsNoCredentialOfTheURI(t *testing.T) {
+	server := newRecorder(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(strings.Repeat("x", 100))) })
+	u, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	f := NewFetcher(sync.SourceConfig{
+		URI: "http://user:pa55word@" + u.Host + "/f.json?token=tok3n", MaxBytes: 10,
+	}, logger.NewLogger(nil, false))
+
+	_, err = f.Fetch(context.Background(), "")
+
+	require.ErrorIs(t, err, sync.ErrPayloadTooLarge)
+	require.NotContains(t, err.Error(), "pa55word")
+	require.NotContains(t, err.Error(), "tok3n")
+}

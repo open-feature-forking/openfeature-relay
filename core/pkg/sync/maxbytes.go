@@ -3,6 +3,7 @@ package sync
 import (
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"io"
 	"math"
 )
@@ -27,7 +28,7 @@ func MaxBytesOf(config SourceConfig) int64 {
 // ValidateMaxBytes rejects a negative maxBytes, which names no size.
 func ValidateMaxBytes(config SourceConfig) error {
 	if config.MaxBytes < 0 {
-		return fmt.Errorf("source %q: maxBytes must not be negative, got %d (zero or absent sets no limit)", config.URI, config.MaxBytes)
+		return fmt.Errorf("source %q: maxBytes must not be negative, got %d (zero or absent sets no limit)", secret.RedactURI(config.URI), config.MaxBytes)
 	}
 	return nil
 }
