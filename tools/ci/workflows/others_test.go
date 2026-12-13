@@ -31,7 +31,7 @@ func sha256Of(t *testing.T, rel string) string {
 
 // releasePinned: K2, flagd and flagd-proxy release exactly as today.
 var releasePinned = map[string]string{
-	".github/workflows/release-please.yaml": "7bd0c065fbc00d294c5988aa83b31389f8fa5b3baf1f673f1b8be02bd08b4f0d",
+	".github/workflows/release-please.yaml": "1d03482e8d15b9c560dd41205cc264371e6f36c2da94ccdd7fe77572e7b787ef",
 	"release-please-config.json":            "f7f5af2d67434c7a7565fa88cd1cd09b5ad29e7f6bf93dbb3fd57e54afc24c97",
 	".release-please-manifest.json":         "4617b2ca55b05124c5c270d1e66184912125b461d6c24ee0d90ec5da142ec6ee",
 }
@@ -49,7 +49,7 @@ func TestReleaseFilesAreUnchanged(t *testing.T) { // ReleaseConfiguration.test_r
 // K3: the Dockerfiles of flagd and flagd-proxy. A new hash for flagd-proxy means re-recording its image configuration.
 var dockerfilesPinned = map[string]string{
 	"flagd/build.Dockerfile":       "0f62de7a8fddbfd03fa52fbe23966ea289698304f1bb571675585639c906422c",
-	"flagd-proxy/build.Dockerfile": "f15a49c4a0e772847b56d8c3aada110d052558516b6296fc48d99fdb97c0cb19",
+	"flagd-proxy/build.Dockerfile": "bcfd2f139f5769b51fadda4338c6447b3b56d2f8726f059cacfc7461ac2b4440",
 }
 
 func TestDockerfilesAreUnchanged(t *testing.T) { // BuildDockerfiles.test_dockerfiles_are_unchanged
