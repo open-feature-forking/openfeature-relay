@@ -23,6 +23,7 @@ flagd built from this repository is a drop-in replacement for today's flagd: int
 - [ ] A file read or decode error keeps the current flags instead of wiping them (Q4, #54).
 - [ ] A closed file watch reconnects instead of stopping flagd (#54).
 - [ ] Unchanged file content is not delivered again. File metrics count an empty file's `{}` and skip unchanged content (#54).
+- [ ] An empty blob object is skipped with a warning: zero bytes, whitespace or a byte order mark only, as an empty http body is. Nothing is delivered, so no received-configuration metric and no `flagSync` error span, where released flagd delivered the empty text, recorded the metric and ended the span with an error. The flags stay either way (#363).
 - [ ] Every fetch has a default deadline of `max(interval, 30 s)`, and polling backs off after two failures (Q3, #54).
 - [ ] `incrementalUpdates`, which is experimental and opt-in, is honoured for http, file and blob sources (#54).
 - [ ] Telemetry is flushed on shutdown (step 6 T3).
@@ -36,6 +37,7 @@ flagd built from this repository is a drop-in replacement for today's flagd: int
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 Provider migration is a follow-up (#156); this list stays the input for its migration guide.
+
 
 
 

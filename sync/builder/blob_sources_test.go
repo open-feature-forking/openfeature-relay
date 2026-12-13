@@ -113,3 +113,10 @@ func TestBlobSourcesCharacterization(t *testing.T) {
 		})
 	}
 }
+
+func TestANegativeMaxBytesStopsStartup(t *testing.T) {
+	sb := NewSyncBuilder()
+	_, err := sb.SyncsFromConfig([]sync.SourceConfig{{URI: "https://flags.example/f.json", Provider: "http", MaxBytes: -1}}, logger.NewLogger(nil, false))
+	require.ErrorContains(t, err, "maxBytes must not be negative")
+	require.ErrorContains(t, err, "https://flags.example/f.json")
+}
