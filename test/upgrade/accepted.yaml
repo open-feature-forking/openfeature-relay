@@ -63,6 +63,9 @@ accepted:
     item: "Unchanged file content is not delivered again"
     covered_by: ["sync/file tests"]
   - kind: "#78"
+    item: "An empty blob object is skipped with a warning"
+    covered_by: ["core/pkg/sync/blobfetch TestEmptyObjectKeepsTheFlags", "core/pkg/sync/blobfetch TestEmptyObjectDelivery", "runtime TestEmptyDocumentsThroughTheRuntime"]
+  - kind: "#78"
     item: "Every fetch has a default deadline"
     covered_by: ["core/pkg/sync/fetching tests"]
   - kind: "#78"
@@ -77,6 +80,9 @@ accepted:
   - kind: "#78"
     item: "A SyncFlags stream sends no empty configuration at its end"
     covered_by: ["service/flag-sync TestStreamEndSendsNoEmptyConfiguration", "service/flag-sync TestStoreErrorEndsStreamWithDataLoss"]
+  - kind: "#78"
+    item: "A shutdown that does not finish ends with an error"
+    covered_by: ["runtime TestStartReturnsWhenAnEndpointDoesNotStop", "runtime TestStartReportsTheEndpointsOwnErrorAtItsBudget", "service/flag-evaluation TestServeReturnsWithinItsBudgetWhileAnEventStreamClientStopsReading"]
   - kind: "#78"
     item: "`$ref`s that expand the document beyond 64 MiB are rejected"
     covered_by: ["configformat/flagd TestExpansionIsBounded", "configformat/flagd TestExpansionCountsTheEncodedSize"]

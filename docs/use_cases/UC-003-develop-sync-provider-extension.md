@@ -128,11 +128,11 @@ Each delivery replaces all flags of its source, unless the Operator has enabled 
 
 ### BR-008: Recoverable Source Errors Do Not Stop flagd
 
-Errors the extension can recover from, such as an unreachable source, never stop the distribution, not even a failed first fetch or first connection: a fetcher reports the failed fetch and is fetched again after a backoff; a streaming sync provider reconnects. The sync provider stays up and not ready until its first delivery. A sync provider that loses its source after a first delivery reconnects and stays ready with its last accepted flag configuration; readiness is lost only while the last contact with a source that sets staleAfter is older than that (BR-005). A streaming sync provider ends with an error only when it can never deliver again, because that error stops the whole distribution. A source that cannot be configured, such as a file path that does not exist at startup, is a configuration error and still stops flagd at startup.
+Errors the extension can recover from, such as an unreachable source, never stop the distribution, not even a failed first fetch or first connection: a fetcher reports the failed fetch and is fetched again after a backoff; a streaming sync provider reconnects. The sync provider stays up and not ready until its first delivery. A sync provider that loses its source after a first delivery reconnects and stays ready with its last accepted flag configuration; readiness is lost only while the last contact with a source that sets staleAfter is older than that (BR-005). A streaming sync provider ends with an error only when it can never deliver again, because that error stops the whole distribution. A source that cannot be configured, such as a file path that does not exist at startup, is a configuration error and still stops flagd at startup. A sync provider whose initialization fails stops the start the same way, and the distribution still releases what it opened and runs its shutdown: the listeners of its endpoints are closed, the event sinks and telemetry are flushed (`TestFailedSyncInitStillRunsTheShutdown`).
 
 ### BR-009: Stop on Shutdown
 
-When the distribution shuts down, a fetcher abandons a running fetch, a fetch trigger stops listening, and a streaming sync provider stops receiving and delivering; each returns without an error.
+When the distribution shuts down, a fetcher abandons a running fetch, a fetch trigger stops listening, and a streaming sync provider stops receiving and delivering; each returns without an error. A delivery the runtime no longer takes is abandoned, not waited for (`TestWatcherReturnsWhenShutdownInterruptsADelivery`, `TestSyncReturnsWhenShutdownInterruptsTheFirstDelivery`), and a store watch whose reader has left ends with its context (`TestWatchEndsWhenItsReaderLeavesDuringASend`).
 
 ### BR-010: Encoding- and Format-Neutral Delivery
 
@@ -144,7 +144,7 @@ An extension is referenced in a manifest by Go module path and version in the sa
 
 ### BR-012: Sources That Disappear
 
-A deleted file is an empty flag configuration: the sync provider delivers `{}`, which removes the flags of its source. A deleted FeatureFlag resource delivers nothing, and the flags last accepted from it stay in force. A file that exists but cannot be read, and content that cannot be decoded, deliver nothing and keep the last accepted flags.
+A deleted file is an empty flag configuration: the sync provider delivers `{}`. flagd's configuration format rejects `{}` and keeps the flags of the source (only `{"flags":{}}` removes them), so the flags last accepted stay in force and the runtime logs an error; a format that reads `{}` as a document without flags removes them. A deleted FeatureFlag resource delivers nothing, and the flags last accepted from it stay in force. A file that exists but cannot be read, and content that cannot be decoded, deliver nothing and keep the last accepted flags.
 
 ## Delivered by Later Use Cases
 

@@ -45,10 +45,12 @@ rectangle "OpenFeature Relay" {
     usecase "UC-021\nExport Evaluation Data" as UC021
     usecase "UC-022\nRun Provider Test Suites Against the Testbed" as UC022
     usecase "UC-023\nSync From an Upstream Flag Sync Endpoint" as UC023
+    usecase "UC-024\nEvaluate flagd Flags With WebAssembly" as UC024
 }
 
 builder --> UC001
 builder --> UC002
+builder --> UC024
 
 author --> UC003
 author --> UC004

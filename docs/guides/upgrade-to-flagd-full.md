@@ -117,8 +117,8 @@ If a client sends this header with another value, remove it.
 #### Shutdown: event streams get `provider_shutdown`
 
 On `SIGTERM`, event streams receive `provider_shutdown` and end at once, and flag sync streams end cleanly in under 2 seconds.
-Shutdown can take up to 10 seconds in total, because telemetry is flushed.
-If you set a termination grace period, keep it above 10 seconds.
+Shutdown can take up to about 11 seconds in total, because telemetry is flushed: see [A shutdown that does not finish ends with an error](#a-shutdown-that-does-not-finish-ends-with-an-error).
+If you set a termination grace period, keep it above 11 seconds.
 
 #### The operator source delivers `spec.flagSpec` as written
 
@@ -129,6 +129,18 @@ A Kubernetes source (`core.openfeature.dev/`) delivers the `spec.flagSpec` of th
 `flagd components` is a new command that lists the components compiled into the binary, as text or with `--output json`.
 It is hidden from `flagd --help`.
 A script that relied on the command failing as an unknown command now sees exit status 0.
+
+### Pending the maintainer's decision
+
+#### The gRPC health check follows `/readyz`
+
+Not yet decided: this follows the readiness, as implemented, and keeping `SERVING` always, as released flagd does, is the alternative.
+The standard gRPC health service on the management port answered `SERVING` at all times.
+As implemented it answers `NOT_SERVING` for the service `""` while `/readyz` answers 412: before every source has delivered and while flagd shuts down.
+The service names it knows are unchanged, and so are the answers for unknown names.
+A Kubernetes `grpc` readiness probe now keeps the pod out of rotation until flagd is ready.
+With a slow source the pod stays unready, and is not restarted, because a failing readiness probe does not restart a pod.
+If you use that probe as a liveness probe, switch it to `/healthz`, or flagd is restarted while a source is slow.
 
 ### Fixes for failure cases
 
@@ -146,6 +158,12 @@ Before, flagd exited.
 
 A `file:` source delivers a configuration only when its content changed.
 The file metrics count an empty file's `{}` and skip unchanged content.
+
+#### An empty blob object is skipped with a warning
+
+An empty `gs://`, `azblob://` or `s3://` object, or one that holds only whitespace or a byte order mark, delivers nothing and keeps the flags, as an empty `http` body does.
+Released flagd delivered the empty text, which the evaluator rejected with an error, and kept the flags.
+Now flagd logs a warning once for the object and records no received-configuration metric and no `flagSync` error span for it.
 
 #### Every fetch has a default deadline
 
@@ -180,6 +198,12 @@ Today's flagd replaces each `$ref` once, in the random order of the `$evaluators
 The relay resolves references in dependency order: a nested `$ref` always resolves, and the same configuration always gives the same flags and the same document version, so repeated identical deliveries cause no change events.
 An evaluator whose name contains a character that JSON escapes (`<`, `>`, `&` or a quotation mark) did not resolve in flagd and now does.
 A configuration that worked only by luck now works every time; one that never used nested references behaves as before.
+
+#### A shutdown that does not finish ends with an error
+
+Once flagd stops, each service endpoint has 5 seconds to end its streams and requests, even when a client has stopped reading its event stream.
+A service endpoint, sync provider or the management port that has not returned within 6 seconds is logged by name (`shutdown: not stopped within 6s: service endpoint "…"`) and left behind; the event bus closes and the shutdown hooks still run, within 5 more seconds.
+flagd then exits with a non-zero code. Before, such a shutdown hung until the container was killed, with nothing flushed.
 
 ## Known breaks
 

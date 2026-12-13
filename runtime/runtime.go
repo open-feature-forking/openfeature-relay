@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
+	"strings"
 	msync "sync"
 	"sync/atomic"
 	"syscall"
@@ -112,7 +114,10 @@ func (r *Runtime) start(ctx context.Context) error {
 	if r.Evaluator == nil && r.DefaultFormat == nil {
 		return errors.New("no evaluator set")
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	g, gCtx := errgroup.WithContext(ctx)
+	running := &members{running: map[string]int{}}
 	dataSync := make(chan sync.DataSync, len(r.Syncs))
 	r.mu.Lock()
 	r.deliveries = dataSync
@@ -126,7 +131,7 @@ func (r *Runtime) start(ctx context.Context) error {
 		r.mu.Unlock()
 	}()
 	// Initialize DataSync channel watcher
-	g.Go(func() error {
+	running.Go(g, "flag configuration deliveries", func() error {
 		for {
 			select {
 			case data := <-dataSync:
@@ -143,13 +148,17 @@ func (r *Runtime) start(ctx context.Context) error {
 	// Init sync providers
 	for _, s := range r.Syncs {
 		if err := s.Init(gCtx); err != nil {
+			// what FromConfig and the earlier Init calls opened is released as on any other stop
+			cancel()
+			r.closeUnserved()
+			_ = r.stop(gCtx, g, running)
 			return fmt.Errorf("sync provider Init returned error: %w", err)
 		}
 	}
 	// Start sync provider
-	for _, s := range r.Syncs {
+	for i, s := range r.Syncs {
 		p := s
-		g.Go(func() error {
+		running.Go(g, fmt.Sprintf("sync provider %d (%T)", i, p), func() error {
 			if err := p.Sync(gCtx, dataSync); err != nil {
 				return fmt.Errorf("sync provider returned error: %w", err)
 			}
@@ -162,7 +171,7 @@ func (r *Runtime) start(ctx context.Context) error {
 		r.Logger.Info("Server successfully shutdown.")
 	}()
 
-	g.Go(func() error {
+	running.Go(g, "management port", func() error {
 		if err := r.serveManagement(gCtx); err != nil {
 			return fmt.Errorf("error from the management port: %w", err)
 		}
@@ -170,7 +179,7 @@ func (r *Runtime) start(ctx context.Context) error {
 	})
 
 	for _, named := range r.Endpoints {
-		g.Go(func() error {
+		running.Go(g, fmt.Sprintf("service endpoint %q", named.Type), func() error {
 			if err := named.Endpoint.Serve(gCtx); err != nil {
 				return fmt.Errorf("error from service endpoint %q: %w", named.Type, err)
 			}
@@ -178,16 +187,94 @@ func (r *Runtime) start(ctx context.Context) error {
 		})
 	}
 
-	err := g.Wait()
+	if err := r.stop(gCtx, g, running); err != nil {
+		return fmt.Errorf("errgroup closed with error: %w", err)
+	}
+	return nil
+}
+
+// memberBudget is how long a service endpoint has to return from Serve once the runtime stops (the service endpoint
+// contract's budget); the management port uses the same.
+const memberBudget = 5 * time.Second
+
+// stopBudget is how long the runtime waits, once it stops, for its sync providers, endpoints and management port to
+// return. The margin over memberBudget lets a member that uses its whole budget report its own error.
+const stopBudget = memberBudget + time.Second
+
+// stop waits for the members of g, at most stopBudget once gCtx has ended, then closes the event bus and runs the
+// shutdown hooks. A member that did not return is logged by name and left behind.
+func (r *Runtime) stop(gCtx context.Context, g *errgroup.Group, running *members) error {
+	err := r.wait(gCtx, g, running)
 	// the endpoints are done: later events are dropped, and the shutdown hooks run in the order they were registered
 	if r.Bus != nil {
 		r.Bus.Close()
 	}
 	r.runShutdownHooks()
-	if err != nil {
-		return fmt.Errorf("errgroup closed with error: %w", err)
+	return err
+}
+
+func (r *Runtime) wait(gCtx context.Context, g *errgroup.Group, running *members) error {
+	waited := make(chan error, 1)
+	go func() { waited <- g.Wait() }()
+	select {
+	case err := <-waited:
+		return err
+	case <-gCtx.Done():
 	}
-	return nil
+	timer := time.NewTimer(stopBudget)
+	defer timer.Stop()
+	select {
+	case err := <-waited:
+		return err
+	case <-timer.C:
+	}
+	err := fmt.Errorf("not stopped within %s: %s", stopBudget, strings.Join(running.names(), ", "))
+	r.Logger.Error(fmt.Sprintf("shutdown: %v", err))
+	return err
+}
+
+// closeUnserved closes the endpoints that hold a resource although they were never served, as the flag sync endpoint
+// holds its listener from its creation.
+func (r *Runtime) closeUnserved() {
+	endpoints := make([]service.Endpoint, 0, len(r.Endpoints))
+	for _, named := range r.Endpoints {
+		endpoints = append(endpoints, named.Endpoint)
+	}
+	closeEndpoints(endpoints)
+}
+
+// members are the goroutines of the runtime's errgroup that have not returned yet, by name.
+type members struct {
+	mu      msync.Mutex
+	running map[string]int
+}
+
+// Go runs fn in g under name.
+func (m *members) Go(g *errgroup.Group, name string, fn func() error) {
+	m.mu.Lock()
+	m.running[name]++
+	m.mu.Unlock()
+	g.Go(func() error {
+		defer func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.running[name]--; m.running[name] == 0 {
+				delete(m.running, name)
+			}
+		}()
+		return fn()
+	})
+}
+
+func (m *members) names() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	names := make([]string, 0, len(m.running))
+	for name := range m.running {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
 }
 
 func (r *Runtime) isReady() bool {

@@ -29,6 +29,10 @@
       "test": "make test-module MODULE=evaluator/flagd",
       "coverage": true
     },
+    "evaluator/flagd-wasm": {
+      "test": "make test-module MODULE=evaluator/flagd-wasm",
+      "coverage": true
+    },
     "eventsink/webhook": {
       "test": "make test-module MODULE=eventsink/webhook",
       "coverage": true
