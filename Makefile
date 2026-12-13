@@ -207,7 +207,7 @@ test-load:
 # Native Go fuzz targets: <module dir>:<package>:<target>. `go test` always replays their seed corpora (the f.Add
 # seeds and testdata/fuzz); these targets also let the engine mutate them. Run them by hand; the CI smoke step and the
 # nightly job are tracked in #384.
-FUZZ_TARGETS := configformat/flagd:.:FuzzValidateAccept evaluator/flagd:.:FuzzCustomOperators evaluator/flagd:.:FuzzFractionalWeights evaluator/flagd:.:FuzzOperatorArguments \
+FUZZ_TARGETS := configformat/flagd:.:FuzzValidateAccept evaluator/flagd:.:FuzzCustomOperators evaluator/flagd:.:FuzzFractionalWeights evaluator/flagd:.:FuzzOperatorArguments evaluator/flagd:.:FuzzSemVerOperators \
     service/ofrep:.:FuzzExtractOfrepRequest service/event-collector:.:FuzzParseEvent sync/sse:.:FuzzReadEvents sync/sse:.:FuzzSplitLines \
     core:./pkg/utils:FuzzConvertToJSON
 FUZZTIME ?= 3s

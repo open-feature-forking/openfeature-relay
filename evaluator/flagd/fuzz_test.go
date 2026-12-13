@@ -3,8 +3,11 @@ package flagd
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -104,8 +107,8 @@ func FuzzCustomOperators(f *testing.F) {
 	})
 }
 
-// FuzzFractionalWeights builds the distribution from fuzzed weights: the evaluation does not panic, is
-// repeatable, and with valid weights picks one of the variants given a non-zero weight.
+// FuzzFractionalWeights builds the distribution from fuzzed weights: the evaluation does not panic, is repeatable,
+// and with valid weights picks the variant an independent computation of the bucket names.
 func FuzzFractionalWeights(f *testing.F) {
 	f.Add("user-1", 50.0, 50.0, 0.0)
 	f.Add("user-2", 1e30, 1.0, 0.0)
@@ -239,6 +242,139 @@ func FuzzOperatorArguments(f *testing.F) {
 			if first.variant != want {
 				t.Fatalf("%s: variant %s, want %s", targeting, first.variant, want)
 			}
+		}
+	})
+}
+
+type testVersion struct {
+	major, minor, patch int
+	pre                 []string
+}
+
+func (v testVersion) String() string {
+	out := fmt.Sprintf("%d.%d.%d", v.major, v.minor, v.patch)
+	if len(v.pre) > 0 {
+		out += "-" + strings.Join(v.pre, ".")
+	}
+	return out
+}
+
+var preIdentifier = regexp.MustCompile(`^(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)$`)
+
+// parsePre accepts the pre-release of SemVer 2.0.0 section 9.
+func parsePre(s string) ([]string, bool) {
+	if s == "" {
+		return nil, true
+	}
+	ids := strings.Split(s, ".")
+	for _, id := range ids {
+		if !preIdentifier.MatchString(id) {
+			return nil, false
+		}
+	}
+	return ids, true
+}
+
+func cmpInt(a, b int) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
+}
+
+// compareVersions is SemVer 2.0.0 section 11, written out for the test.
+func compareVersions(a, b testVersion) int {
+	for _, c := range []int{cmpInt(a.major, b.major), cmpInt(a.minor, b.minor), cmpInt(a.patch, b.patch)} {
+		if c != 0 {
+			return c
+		}
+	}
+	switch {
+	case len(a.pre) == 0 && len(b.pre) == 0:
+		return 0
+	case len(a.pre) == 0:
+		return 1
+	case len(b.pre) == 0:
+		return -1
+	}
+	for i := 0; i < len(a.pre) && i < len(b.pre); i++ {
+		x, y := a.pre[i], b.pre[i]
+		xn, xerr := strconv.Atoi(x)
+		yn, yerr := strconv.Atoi(y)
+		switch {
+		case xerr == nil && yerr == nil:
+			if c := cmpInt(xn, yn); c != 0 {
+				return c
+			}
+		case xerr == nil:
+			return -1
+		case yerr == nil:
+			return 1
+		default:
+			if c := strings.Compare(x, y); c != 0 {
+				return c
+			}
+		}
+	}
+	return cmpInt(len(a.pre), len(b.pre))
+}
+
+// FuzzSemVerOperators evaluates sem_ver with versions built from numbers and a pre-release, for every operator, and
+// compares the result with a comparison written for the test.
+func FuzzSemVerOperators(f *testing.F) {
+	for op := uint8(0); op < 8; op++ {
+		f.Add(op, uint8(1), uint8(2), uint8(3), "", uint8(1), uint8(2), uint8(3), "") // equal
+		f.Add(op, uint8(1), uint8(2), uint8(3), "", uint8(1), uint8(2), uint8(4), "")
+		f.Add(op, uint8(2), uint8(0), uint8(0), "", uint8(1), uint8(9), uint8(9), "")
+		f.Add(op, uint8(1), uint8(2), uint8(3), "alpha.1", uint8(1), uint8(2), uint8(3), "alpha.beta")
+		f.Add(op, uint8(1), uint8(2), uint8(3), "rc.1", uint8(1), uint8(2), uint8(3), "")
+	}
+	ops := []string{"=", "!=", "<", "<=", ">", ">=", "^", "~"}
+	f.Fuzz(func(t *testing.T, op, a1, a2, a3 uint8, preA string, b1, b2, b3 uint8, preB string) {
+		pa, okA := parsePre(preA)
+		pb, okB := parsePre(preB)
+		if !okA || !okB {
+			t.Skip()
+		}
+		a := testVersion{int(a1), int(a2), int(a3), pa}
+		b := testVersion{int(b1), int(b2), int(b3), pb}
+		operator := ops[int(op)%len(ops)]
+		targeting, err := json.Marshal(map[string]any{"if": []any{
+			map[string]any{"sem_ver": []any{a.String(), operator, b.String()}}, "a", "b"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := fuzzResolve(t, string(targeting), `{}`)
+
+		c := compareVersions(a, b)
+		var want bool
+		switch operator {
+		case "=":
+			want = c == 0
+		case "!=":
+			want = c != 0
+		case "<":
+			want = c < 0
+		case "<=":
+			want = c <= 0
+		case ">":
+			want = c > 0
+		case ">=":
+			want = c >= 0
+		case "^":
+			want = a.major == b.major
+		case "~":
+			want = a.major == b.major && a.minor == b.minor
+		}
+		wantVariant := "b"
+		if want {
+			wantVariant = "a"
+		}
+		if got.variant != wantVariant || got.err != "" {
+			t.Fatalf("%s: %+v, want variant %s", targeting, got, wantVariant)
 		}
 	})
 }
