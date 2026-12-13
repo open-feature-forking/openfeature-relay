@@ -79,16 +79,18 @@ type Runtime struct {
 
 	// store is the store FromConfig built, which Reset empties; nil for a runtime assembled by hand.
 	store *store.Store
-	// deliveries is the channel the sync providers deliver on while the runtime runs; Reset hands it to ReSync.
-	deliveries chan sync.DataSync
+	// deliveries are the channels the sync providers deliver on while the runtime runs, one per provider; Reset hands them to ReSync.
+	deliveries []chan sync.DataSync
 	// resetDone is closed once every source has been accepted again after a Reset; nil outside one.
 	resetDone chan struct{}
 	// resetMu serializes Reset calls.
 	resetMu msync.Mutex
 	// stopped is closed when the running runtime stops; nil before the first start.
 	stopped chan struct{}
-	// barrier is closed by the delivery loop when it reaches the marker Reset put on deliveries; nil outside a Reset.
+	// barrier is closed when every delivery loop has reached the marker Reset put on its channel; nil outside a Reset.
 	barrier chan struct{}
+	// barrierLeft counts the delivery loops that have yet to reach it.
+	barrierLeft int
 	// accepted holds, per source, the version of the last delivery a format accepted; rejected the last one it
 	// rejected. WaitAccepted reads them, and acceptChanged wakes it.
 	accepted      map[string]string
@@ -99,6 +101,10 @@ type Runtime struct {
 	exit func(int)
 
 	mu msync.Mutex
+	// sourceLocks holds a mutex per source, made on first use.
+	sourceLocks msync.Map
+	// sharedMu serializes the deliveries that reach the default format or the evaluator, which several sources share.
+	sharedMu msync.Mutex
 }
 
 func (r *Runtime) Start() error {
@@ -122,7 +128,11 @@ func (r *Runtime) start(ctx context.Context) error {
 	defer cancel()
 	g, gCtx := errgroup.WithContext(ctx)
 	running := &members{running: map[string]int{}}
-	dataSync := make(chan sync.DataSync, len(r.Syncs))
+	// one channel per sync provider, so that a stuck configuration format holds back only its own provider
+	dataSync := make([]chan sync.DataSync, len(r.Syncs))
+	for i := range dataSync {
+		dataSync[i] = make(chan sync.DataSync, deliveryBuffer)
+	}
 	r.mu.Lock()
 	r.deliveries = dataSync
 	stopped := make(chan struct{})
@@ -135,20 +145,11 @@ func (r *Runtime) start(ctx context.Context) error {
 		r.mu.Unlock()
 	}()
 	// Initialize DataSync channel watcher
-	running.Go(g, "flag configuration deliveries", func() error {
-		for {
-			select {
-			case data := <-dataSync:
-				if data.Source == barrierSource {
-					r.passBarrier()
-					continue
-				}
-				r.updateAndEmit(data)
-			case <-gCtx.Done():
-				return nil
-			}
-		}
-	})
+	for _, deliveries := range dataSync {
+		running.Go(g, "flag configuration deliveries", func() error {
+			return r.deliver(gCtx, deliveries)
+		})
+	}
 	// Init sync providers
 	for _, s := range r.Syncs {
 		if err := s.Init(gCtx); err != nil {
@@ -162,8 +163,9 @@ func (r *Runtime) start(ctx context.Context) error {
 	// Start sync provider
 	for i, s := range r.Syncs {
 		p := s
+		deliveries := dataSync[i]
 		running.Go(g, fmt.Sprintf("sync provider %d (%T)", i, p), func() error {
-			if err := p.Sync(gCtx, dataSync); err != nil {
+			if err := p.Sync(gCtx, deliveries); err != nil {
 				return fmt.Errorf("sync provider returned error: %w", err)
 			}
 			return nil
@@ -296,31 +298,49 @@ func (r *Runtime) isReady() bool {
 
 // updateAndEmit helps to update state, notify changes and trigger sync updates
 func (r *Runtime) updateAndEmit(payload sync.DataSync) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	// The deliveries of one source are handled one at a time, from the format call to the bookkeeping after it, as
+	// on one delivery loop, although two providers can deliver the same source. Different sources are independent.
+	lock := r.sourceLock(payload.Source)
+	lock.Lock()
+	defer lock.Unlock()
 
 	_, span := telemetry.OrNoop(r.Telemetry).Tracer("jsonEvaluator").Start(
 		context.Background(),
 		"flagSync",
 		telemetry.WithAttributes(telemetry.String("feature_flag.source", secret.SourceName(payload.Source))))
 	var err error
+	var result configformat.Result
+	var accepting configformat.ConfigurationFormat
 	if format, ok := r.Formats[payload.Source]; ok {
-		err = r.accept(format, payload)
+		// the source's own format: only the deliveries of this source reach it, one at a time
+		accepting = format
+		result, err = r.callFormat(format, payload)
 	} else if r.DefaultFormat != nil {
-		err = r.accept(r.DefaultFormat, payload)
+		accepting = r.DefaultFormat
+		r.sharedMu.Lock()
+		result, err = r.callFormat(r.DefaultFormat, payload)
+		r.sharedMu.Unlock()
 		// flagd's log text stays what the evaluator wrote; the span and the debug line name the source
 		var rejection configformat.Rejection
 		if errors.As(err, &rejection) {
 			err = errors.New(rejection.Reason)
 		}
 	} else {
+		r.sharedMu.Lock()
 		err = r.Evaluator.SetState(payload)
+		r.sharedMu.Unlock()
 	}
 	if err != nil {
 		span.SetError("flagSync error")
 		span.RecordError(err)
 	}
 	span.End()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err == nil && accepting != nil {
+		r.reportAccepted(accepting, payload, result)
+	}
 	r.noteDelivery(payload, err)
 	if err != nil {
 		r.Logger.Error(fmt.Sprintf("error setting state: %v", err))
@@ -347,8 +367,9 @@ func (r *Runtime) updateAndEmit(payload sync.DataSync) {
 	}
 }
 
-// accept hands a payload to the configuration format of its source. A rejection names source and entry.
-func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.DataSync) error {
+// callFormat hands a payload to the configuration format of its source. A rejection names source and entry. A format
+// that panics ends the process.
+func (r *Runtime) callFormat(format configformat.ConfigurationFormat, payload sync.DataSync) (configformat.Result, error) {
 	var result configformat.Result
 	err := panics.Run(func() (err error) {
 		result, err = format.Accept(context.Background(), configformat.Input{
@@ -361,19 +382,21 @@ func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.D
 	if errors.As(err, &panicked) {
 		// This recovers only to log one line without the raw panic value, and then ends the process: nothing is
 		// contained. The format may have committed to the store before it panicked, or hold a lock of its own that
-		// the next delivery waits for while r.mu is held and the readiness stays up, and the runtime cannot tell
-		// either from here. os.Exit skips the shutdown hooks and the drain of the endpoints: the delivery goroutine
-		// that is running is itself one of the members the shutdown waits for, and the hooks and endpoints would
-		// act on state that is unknown. A supervisor starts the process again.
+		// the next delivery waits for while the readiness stays up, and the runtime cannot tell either from here.
+		// os.Exit skips the shutdown hooks and the drain of the endpoints: the delivery goroutine that is running
+		// is itself one of the members the shutdown waits for, and the hooks and endpoints would act on state that
+		// is unknown. A supervisor starts the process again.
 		r.Logger.Error(fmt.Sprintf("configuration format %q panicked on source %q, exiting: %s\n%s",
 			format.Type(), secret.SourceName(payload.Source), panicked.Describe(), panicked.Stack))
 		_ = r.Logger.Logger.Sync()
 		r.exitFn()(exitPanic)
-		return errors.New("configuration format panicked")
+		return configformat.Result{}, errors.New("configuration format panicked")
 	}
-	if err != nil {
-		return err
-	}
+	return result, err
+}
+
+// reportAccepted logs and publishes what a format accepted. The lock is held.
+func (r *Runtime) reportAccepted(format configformat.ConfigurationFormat, payload sync.DataSync, result configformat.Result) {
 	for _, d := range result.Documents {
 		r.Logger.Debug(fmt.Sprintf(
 			"source %q, format %q, flag set %q, version %s: %d flags, %d added, %d updated, %d removed",
@@ -383,7 +406,6 @@ func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.D
 	for _, dropped := range result.Dropped {
 		r.Logger.Warn(fmt.Sprintf("dropped: %v", dropped))
 	}
-	return nil
 }
 
 // exitPanic is the exit code of a process that ends because a component panicked, as Go's own for an unrecovered panic.
@@ -410,4 +432,10 @@ func (r *Runtime) anyStale() bool {
 		}
 	}
 	return false
+}
+
+// sourceLock returns the mutex that serializes the deliveries of source.
+func (r *Runtime) sourceLock(source string) *msync.Mutex {
+	lock, _ := r.sourceLocks.LoadOrStore(source, &msync.Mutex{})
+	return lock.(*msync.Mutex)
 }

@@ -533,7 +533,7 @@ func TestResetEndsWithTheReloadNotAStaleDelivery(t *testing.T) {
 		r.rt.mu.Lock() // the delivery loop takes a delivery and waits for the lock, as it does when busy
 		a.set(flagsJSON("stale"), fmt.Sprintf("stale%d", i))
 		a.push(ctx)
-		require.Eventually(t, func() bool { return len(r.rt.deliveries) == 0 }, resetTimeout, time.Microsecond)
+		require.Eventually(t, func() bool { return len(r.rt.deliveries[0]) == 0 }, resetTimeout, time.Microsecond)
 		a.set(flagsJSON("new"), fmt.Sprintf("new%d", i))
 		reset := make(chan error, 1)
 		go func() { reset <- r.rt.Reset(ctx) }()
