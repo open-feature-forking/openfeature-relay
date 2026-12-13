@@ -37,10 +37,17 @@ test/perfcheck/run.sh           # the full run: 3 rounds, 10 s warm-up, 20 s per
 | `mixed` | RPC, OFREP and held streams against the same server at once, with flag file changes |
 | `startup/*`, `size` | time from process start to `/readyz`, idle RSS, binary and image size |
 
-The flag file changes come from `perfcheck changer`: every `CHANGE_EVERY` it writes the current Unix milliseconds into the `generation` flag.
+The flag file changes come from `perfcheck changer`: every `CHANGE_EVERY`, plus a random wait of up to `CHANGE_JITTER`, it writes the current Unix milliseconds into the `generation` flag.
 The file keeps its length, and each change is one write.
 Each stream subtracts that time from the arrival time.
 `all_streams_*` is the time until the slowest stream had a change.
+
+The servers are started with `-f file:<path>`, and released flagd and the relay builds alike read such a file with the `fileinfo` trigger, which polls it once a second.
+The times from a change therefore include the wait for the next poll, anywhere between 0 and 1 s.
+Without the jitter that wait stays nearly the same for a whole run, since the changes keep one phase to the poll, and differs from run to run.
+`poll_wait_*` is that wait, from the change to the server's log line for it (`filepath event: … WRITE`, millisecond resolution).
+`detected_to_all_streams_*` is the time from that log line until the slowest stream had the change, which leaves the poll out: it is the one compared.
+The summary gives no verdict on `poll_wait_*`, `all_streams_*` and `propagation_*`.
 
 `flagd-minimal` serves `flagd.evaluation.v2` only (UC-010, FR-063), and v2 has no `ResolveAll`.
 That is why bulk evaluation is compared through OFREP.

@@ -47,6 +47,8 @@ RATES_FETCH_LARGE=${RATES_FETCH_LARGE:-"5 10 20"}
 STREAMS=${STREAMS:-100}
 STREAMS_LARGE=${STREAMS_LARGE:-20}
 CHANGE_EVERY=${CHANGE_EVERY:-2s}
+# A random extra wait of up to the file source's 1 s poll interval, so the changes do not keep one phase to the poll.
+CHANGE_JITTER=${CHANGE_JITTER:-1s}
 MIXED_RPC_RATE=${MIXED_RPC_RATE:-2000}
 MIXED_OFREP_RATE=${MIXED_OFREP_RATE:-2000}
 VUS=${VUS:-100}
@@ -123,7 +125,7 @@ record_env() {
     echo "released flagd binary: $(sha256sum "$RELEASED" | cut -d' ' -f1) $(stat -c %s "$RELEASED") bytes"
     echo "k6: $("$K6" version | head -n1), archive sha256 $(sha256sum "$DL/k6-v${K6_VERSION}-linux-amd64.tar.gz" | cut -d' ' -f1)"
     echo "rates: rpc=[$RATES_RPC] connect=[$RATES_CONNECT] ofrep=[$RATES_OFREP] ofrep-bulk=[$RATES_OFREP_BULK] fetch-10=[$RATES_FETCH_SMALL] fetch-10000=[$RATES_FETCH_LARGE]"
-    echo "streams: $STREAMS (10 and 100 flags), $STREAMS_LARGE (10000 flags), a change every $CHANGE_EVERY; mixed: rpc $MIXED_RPC_RATE/s, ofrep $MIXED_OFREP_RATE/s, $STREAMS streams"
+    echo "streams: $STREAMS (10 and 100 flags), $STREAMS_LARGE (10000 flags), a change every $CHANGE_EVERY plus up to $CHANGE_JITTER; mixed: rpc $MIXED_RPC_RATE/s, ofrep $MIXED_OFREP_RATE/s, $STREAMS streams"
     echo
     lscpu -e
   } >"$OUT/env.txt"
@@ -170,7 +172,7 @@ free_ports() {
 
 binary() { if [[ $1 == released ]]; then echo "$RELEASED"; else echo "$OUT/bin/$1/flagd"; fi; }
 
-SERVER_PID=
+SERVER_PID= SERVER_LOG=
 start_server() { # impl flagfile round label
   local bin
   bin=$(binary "$1")
@@ -181,6 +183,7 @@ start_server() { # impl flagfile round label
     -p "$EVAL_PORT" -m "$MGMT_PORT" -g "$SYNC_PORT" -r "$OFREP_PORT" >"$OUT/logs/server-$3-$1-$4.log" 2>&1 &
   SERVER_PID=$!
   local ready
+  SERVER_LOG="$OUT/logs/server-$3-$1-$4.log"
   ready=$(run_lg "$PC" ready -url "http://127.0.0.1:$MGMT_PORT/readyz" -since "$t0" | jq .ready_ms)
   sleep 2
   local idle
@@ -221,7 +224,7 @@ measure() {
   local sampler=$! changer=
   if [[ " $* " == *" STREAMS="[1-9]* ]]; then
     # The last change leaves one interval for the streams to receive it before k6 closes them.
-    run_lg "$PC" changer -file "$file" -after "${WARMUP}s" -every "$CHANGE_EVERY" \
+    run_lg "$PC" changer -file "$file" -after "${WARMUP}s" -every "$CHANGE_EVERY" -jitter "$CHANGE_JITTER" \
       -for "$((DURATION - ${CHANGE_EVERY%s}))s" >"$OUT/k6/$tag.changer.json" &
     changer=$!
   fi
@@ -232,7 +235,7 @@ measure() {
   local streams_json='{}'
   if [[ -n $changer ]]; then
     streams_json=$("$PC" props -in "$console" -changes "$(jq .changes "$OUT/k6/$tag.changer.json")" \
-      -streams "$(jq '.streams.count // 0' "$summary")")
+      -streams "$(jq '.streams.count // 0' "$summary")" -log "$SERVER_LOG")
   fi
   jq -c --arg impl "$impl" --argjson round "$round" --arg name "$name" --argjson rc "$rc" \
     --arg load "$(cut -d' ' -f1-3 /proc/loadavg)" --slurpfile proc "$OUT/k6/$tag.proc.json" \
