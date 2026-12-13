@@ -1,9 +1,11 @@
 package panics_test
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
@@ -74,4 +76,55 @@ func TestErrorLogRedacts(t *testing.T) {
 	require.Len(t, logs.All(), 1)
 	require.NotContains(t, logs.All()[0].Message, "SECRET")
 	require.Contains(t, logs.All()[0].Message, "https://host.example/flags")
+}
+
+// The wrapper allocates nothing per request: the evaluation path is hot.
+func TestHTTPAllocatesNothingPerRequest(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	wrapped := panics.HTTP(inner, nil, nil)
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	w := &discard{}
+
+	bare := testing.AllocsPerRun(200, func() { inner.ServeHTTP(w, req) })
+	with := testing.AllocsPerRun(200, func() { wrapped.ServeHTTP(w, req) })
+	require.Equal(t, bare, with, "allocations per request, without and with the wrapper")
+}
+
+type discard struct{ h http.Header }
+
+func (d *discard) Header() http.Header {
+	if d.h == nil {
+		d.h = http.Header{}
+	}
+	return d.h
+}
+func (*discard) Write(b []byte) (int, error) { return len(b), nil }
+func (*discard) WriteHeader(int)             {}
+
+// A stream keeps flushing through the wrapper, and a panic after the first flush ends the stream.
+func TestHTTPStreamsFlushThroughTheWrapper(t *testing.T) {
+	log, logs := observed()
+	release := make(chan struct{})
+	h := panics.HTTP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.(http.Flusher).Flush()
+		_, _ = w.Write([]byte("data: 1\n\n"))
+		w.(http.Flusher).Flush()
+		<-release
+		panic("mid-stream")
+	}), log, nil)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	buf := make([]byte, 9)
+	_, err = io.ReadFull(resp.Body, buf)
+	require.NoError(t, err, "the event arrives before the handler ends")
+	require.Equal(t, "data: 1\n\n", string(buf))
+	close(release)
+	_, err = io.ReadAll(resp.Body)
+	require.Error(t, err, "a panic after the response started aborts the stream")
+	require.Eventually(t, func() bool { return len(logs.All()) == 1 }, 3*time.Second, time.Millisecond)
 }

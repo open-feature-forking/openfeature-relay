@@ -4,7 +4,9 @@ import (
 	"fmt"
 	stdlog "log"
 	"net/http"
+	"runtime/debug"
 	"strings"
+	gosync "sync"
 	"time"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
@@ -28,32 +30,43 @@ func HTTP(next http.Handler, log *logger.Logger, counter *Counter) http.Handler 
 	if log == nil {
 		log = logger.NewLogger(nil, false)
 	}
-	throttle := &Throttle{Interval: handlerLogInterval}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tracked := &trackedWriter{ResponseWriter: w}
-		err := Run(func() error { next.ServeHTTP(tracked, r); return nil })
-		var panicked *Error
-		if err == nil || !asError(err, &panicked) {
+	g := &httpGuard{next: next, log: log, counter: counter, throttle: &Throttle{Interval: handlerLogInterval}}
+	g.pool.New = func() any { return new(trackedWriter) }
+	return g
+}
+
+// httpGuard is the handler HTTP returns. Its writers come from a pool, so that a request costs no allocation.
+type httpGuard struct {
+	next     http.Handler
+	log      *logger.Logger
+	counter  *Counter
+	throttle *Throttle
+	pool     gosync.Pool
+}
+
+func (g *httpGuard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	tracked := g.pool.Get().(*trackedWriter)
+	tracked.ResponseWriter, tracked.started = w, false
+	defer func() {
+		started := tracked.started
+		tracked.ResponseWriter = nil
+		g.pool.Put(tracked)
+		v := recover()
+		if v == nil {
 			return
 		}
-		if panicked.Value == http.ErrAbortHandler {
-			panic(http.ErrAbortHandler)
+		if v == http.ErrAbortHandler {
+			panic(v)
 		}
-		counter.Add(HTTPHandler)
-		LogRepeated(log, throttle, panicked, fmt.Sprintf("a handler of %s %s panicked", r.Method, r.URL.Path))
-		if tracked.started {
+		panicked := &Error{Value: v, Stack: debug.Stack()}
+		g.counter.Add(HTTPHandler)
+		LogRepeated(g.log, g.throttle, panicked, fmt.Sprintf("a handler of %s %s panicked", r.Method, r.URL.Path))
+		if started {
 			panic(http.ErrAbortHandler)
 		}
 		http.Error(w, "internal server error", http.StatusInternalServerError)
-	})
-}
-
-func asError(err error, target **Error) bool {
-	e, ok := err.(*Error)
-	if ok {
-		*target = e
-	}
-	return ok
+	}()
+	g.next.ServeHTTP(tracked, r)
 }
 
 // LogRepeated logs the first panic in full, then one line per interval with the count.
