@@ -234,7 +234,7 @@ func (v *Validator) transposeEvaluators(state string) (string, error) {
 			out[k] = raw[k]
 			continue
 		}
-		res, err := r.walk(raw[k])
+		res, err := r.walk(raw[k], false)
 		if err != nil {
 			return "", err
 		}
@@ -391,7 +391,7 @@ func (r *refResolver) evaluator(name string) (resolved, error) {
 	if res, ok := r.done[name]; ok {
 		return res, nil
 	}
-	res, err := r.walk(r.trees[name])
+	res, err := r.walk(r.trees[name], true)
 	if err != nil {
 		return resolved{}, err
 	}
@@ -411,16 +411,19 @@ func leafSize(v any) int64 {
 	return int64(len(b))
 }
 
-func (r *refResolver) walk(node any) (resolved, error) {
+// walk resolves the references under node. Only an evaluator's size counts towards maxExpandedBytes, so sizes are
+// computed only when sized is set: inside an evaluator. A node is copied only when a reference under it resolves;
+// otherwise it is returned as it is.
+func (r *refResolver) walk(node any, sized bool) (resolved, error) {
 	switch n := node.(type) {
 	case map[string]any:
 		if ref, ok := n["$ref"].(string); ok && len(n) == 1 {
 			if _, exists := r.raw[ref]; !exists {
 				r.missing[ref] = true
-				return resolved{value: n, size: leafSize(n)}, nil
+				return unresolved(n, sized), nil
 			}
 			if r.cyclic[ref] {
-				return resolved{value: n, size: leafSize(n)}, nil
+				return unresolved(n, sized), nil
 			}
 			res, err := r.evaluator(ref)
 			if err != nil {
@@ -432,42 +435,56 @@ func (r *refResolver) walk(node any) (resolved, error) {
 			res.refs = true
 			return res, nil
 		}
-		out := resolved{size: 2}
-		values := make(map[string]any, len(n))
-		for _, k := range sortedKeys(n) {
-			res, err := r.walk(n[k])
+		out := resolved{value: n, size: 2}
+		var values map[string]any
+		for k, c := range n {
+			res, err := r.walk(c, sized)
 			if err != nil {
 				return resolved{}, err
 			}
-			values[k] = res.value
-			out.size += leafSize(k) + 1 + res.size + 1
-			out.refs = out.refs || res.refs
-		}
-		out.value = values
-		if !out.refs {
-			out.value = n
+			if sized {
+				out.size += leafSize(k) + 1 + res.size + 1
+			}
+			if res.refs {
+				if values == nil {
+					values = maps.Clone(n)
+					out.value, out.refs = values, true
+				}
+				values[k] = res.value
+			}
 		}
 		return out, nil
 	case []any:
-		out := resolved{size: 2}
-		values := make([]any, len(n))
+		out := resolved{value: n, size: 2}
+		var values []any
 		for i, c := range n {
-			res, err := r.walk(c)
+			res, err := r.walk(c, sized)
 			if err != nil {
 				return resolved{}, err
 			}
-			values[i] = res.value
-			out.size += res.size + 1
-			out.refs = out.refs || res.refs
-		}
-		out.value = values
-		if !out.refs {
-			out.value = n
+			if sized {
+				out.size += res.size + 1
+			}
+			if res.refs {
+				if values == nil {
+					values = slices.Clone(n)
+					out.value, out.refs = values, true
+				}
+				values[i] = res.value
+			}
 		}
 		return out, nil
 	default:
-		return resolved{value: n, size: leafSize(n)}, nil
+		return unresolved(n, sized), nil
 	}
+}
+
+// unresolved is a node that stays as it is.
+func unresolved(n any, sized bool) resolved {
+	if !sized {
+		return resolved{value: n}
+	}
+	return resolved{value: n, size: leafSize(n)}
 }
 
 // Format is flagd's configuration format on a store.
