@@ -18,6 +18,7 @@ import (
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/events"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/service"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/store"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
@@ -344,10 +345,23 @@ func (r *Runtime) updateAndEmit(payload sync.DataSync) {
 
 // accept hands a payload to the configuration format of its source. A rejection names source and entry.
 func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.DataSync) error {
-	result, err := format.Accept(context.Background(), configformat.Input{
-		Source: payload.Source, Data: payload.FlagData, Selector: payload.Selector,
-		IncrementalUpdate: payload.IncrementalUpdates,
+	var result configformat.Result
+	err := panics.Run(func() (err error) {
+		result, err = format.Accept(context.Background(), configformat.Input{
+			Source: payload.Source, Data: payload.FlagData, Selector: payload.Selector,
+			IncrementalUpdate: payload.IncrementalUpdates,
+		})
+		return err
 	})
+	var panicked *panics.Error
+	if errors.As(err, &panicked) {
+		// The store applies a delivery in one transaction that a panic aborts, so the flags of every source stay as
+		// they were. What the format keeps for itself is its own to keep consistent.
+		r.panicCounter().Add(panics.ConfigurationFormat)
+		r.Logger.Error(fmt.Sprintf("configuration format %q panicked on source %q: %v\n%s",
+			format.Type(), sync.SanitizeURI(payload.Source), panicked.Value, panicked.Stack))
+		return fmt.Errorf("configuration format %q panicked, see the log above", format.Type())
+	}
 	if err != nil {
 		return err
 	}
@@ -361,6 +375,11 @@ func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.D
 		r.Logger.Warn(fmt.Sprintf("dropped: %v", dropped))
 	}
 	return nil
+}
+
+// panicCounter is the counter of the panics the runtime contains, on the runtime's telemetry provider.
+func (r *Runtime) panicCounter() *panics.Counter {
+	return panics.NewCounter(telemetry.OrNoop(r.Telemetry).Meter("flagd.runtime"))
 }
 
 // anyStale reports whether a source with a staleAfter setting has not been in contact within it. A source that has

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync/fetching"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync/polling"
@@ -111,6 +112,7 @@ func (sb *SyncBuilder) syncFromConfig(sourceConfig sync.SourceConfig, log *logge
 		Source:             resolution.Source.URI,
 		SourceType:         sourceType(resolution.Factory),
 		Metrics:            sb.SyncMetricsRecorder,
+		Panics:             panicCounter(sb.Telemetry),
 		Interval:           time.Duration(resolution.Interval) * time.Second,
 		Timeout:            time.Duration(sourceConfig.TimeoutS) * time.Second,
 		IncrementalUpdates: sourceConfig.IncrementalUpdates,
@@ -197,4 +199,13 @@ func quoteAnd(names []string) string {
 		return strings.Join(quoted, "")
 	}
 	return strings.Join(quoted[:len(quoted)-1], ", ") + " or " + quoted[len(quoted)-1]
+}
+
+// panicCounter is the counter of the panics of fetch triggers that the provider contains; nil without a telemetry
+// provider.
+func panicCounter(tp telemetry.Provider) *panics.Counter {
+	if tp == nil {
+		return nil
+	}
+	return panics.NewCounter(tp.Meter("flagd.sync"))
 }

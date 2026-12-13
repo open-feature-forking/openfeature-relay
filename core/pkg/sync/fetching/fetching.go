@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync/polling"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/utils"
@@ -39,6 +40,8 @@ type Options struct {
 	// SourceType is the type recorded in the sync metrics.
 	SourceType string
 	Metrics    sync.MetricsRecorder
+	// Panics counts the panics of fetch triggers that were contained; nil counts nothing.
+	Panics *panics.Counter
 	// Interval is the base of the retry backoff; zero means DefaultInterval seconds.
 	Interval time.Duration
 	// Timeout is the deadline of a fetch; zero means the greater of Interval and 30 seconds.
@@ -208,7 +211,13 @@ func (p *Provider) runTrigger(ctx context.Context, trigger sync.Trigger) {
 	failures := 0
 	for {
 		started := time.Now()
-		err := trigger.Run(ctx, signal)
+		err := panics.Run(func() error { return trigger.Run(ctx, signal) })
+		var panicked *panics.Error
+		if errors.As(err, &panicked) {
+			// a trigger that panicked has failed like one that returned an error: it runs again after the backoff
+			p.opts.Panics.Add(panics.FetchTrigger)
+			p.opts.Logger.Error(fmt.Sprintf("a fetch trigger of %s panicked: %v\n%s", sync.SanitizeURI(p.opts.Source), panicked.Value, panicked.Stack))
+		}
 		if ctx.Err() != nil || err == nil {
 			return
 		}

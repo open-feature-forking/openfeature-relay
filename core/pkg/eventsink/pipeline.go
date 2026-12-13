@@ -2,12 +2,15 @@ package eventsink
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
 	"time"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/events"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/telemetry"
 )
@@ -21,6 +24,7 @@ const (
 	ReasonRetriesExhausted = "retries_exhausted"
 	ReasonPermanent        = "permanent"
 	ReasonShutdown         = "shutdown"
+	ReasonPanic            = "panic"
 )
 
 // Pipeline feeds one sink from the event bus: it subscribes for the sink's kinds with a bounded buffer, batches
@@ -32,6 +36,8 @@ type Pipeline struct {
 	opts     Options
 	sub      *events.Subscription
 	dropped  telemetry.Int64Counter
+	panics   *panics.Counter
+	logger   *logger.Logger
 	backoff  func(attempt int) time.Duration
 
 	// deliverCtx ends the delivery in progress; Close cancels it when its context expires.
@@ -72,6 +78,9 @@ func NewPipeline(bus *events.Bus, f Factory, settings Settings, opts ...Option) 
 	if settings.Telemetry == nil {
 		settings.Telemetry = telemetry.Noop()
 	}
+	if settings.Logger == nil {
+		settings.Logger = logger.NewLogger(nil, false)
+	}
 	sink, err := f.Create(settings)
 	if err != nil {
 		return nil, fmt.Errorf("event sink %q: %w", f.Type(), err)
@@ -82,6 +91,7 @@ func NewPipeline(bus *events.Bus, f Factory, settings Settings, opts ...Option) 
 
 	p := &Pipeline{
 		sinkType: f.Type(), sink: sink, opts: o, backoff: defaultBackoff, done: make(chan struct{}),
+		logger: settings.Logger, panics: panics.NewCounter(settings.Telemetry.Meter("flagd.eventsink")),
 		dropped: settings.Telemetry.Meter("flagd.eventsink").Int64Counter(DroppedMetric,
 			telemetry.WithDescription("Events an event sink did not get"), telemetry.WithUnit("{event}")),
 	}
@@ -226,7 +236,15 @@ func (p *Pipeline) flush() {
 // deliver returns "" where the batch was delivered or the pipeline is being abandoned, else the reason it is dropped.
 func (p *Pipeline) deliver(batch []events.Event) string {
 	for attempt := 1; ; attempt++ {
-		err := p.sink.Deliver(p.deliverCtx, batch)
+		err := panics.Run(func() error { return p.sink.Deliver(p.deliverCtx, batch) })
+		var panicked *panics.Error
+		if errors.As(err, &panicked) {
+			// the sink may be in any state, so the batch is not offered again; the next batch goes to it as usual
+			p.panics.Add(panics.EventSink)
+			p.logger.Error(fmt.Sprintf("event sink %q panicked, its batch of %d events is dropped: %v\n%s",
+				p.sinkType, len(batch), panicked.Value, panicked.Stack))
+			return ReasonPanic
+		}
 		switch {
 		case err == nil:
 			return ""

@@ -140,6 +140,10 @@ OTel-aligned keys (recommended for new dashboards):
 - `feature_flag.flagd.sync.uri` - same as `flagd.sync.uri` (also sanitized)
 - `feature_flag.flagd.sync.selector` - same as `flagd.sync.selector`
 
+### Contained panics
+
+- `feature_flag.flagd.panics_recovered` - Panics of components that the runtime contained instead of exiting. Attribute `component`: `configuration_format` (the delivery counts as rejected: the flags of the source stay and the next delivery is accepted), `event_sink` (the batch is counted in `feature_flag.flagd.event_sink.dropped` with reason `panic` and is not retried), `fetch_trigger` (the trigger runs again after the retry backoff). Each panic is logged once at error level with its stack. A panic in a request handler is not counted here: the HTTP server closes that request or stream and goes on. A panic in flagd's own code outside these calls still ends the process.
+
 ## Traces
 
 flagd creates the following spans as part of a trace:
