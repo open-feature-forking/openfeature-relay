@@ -75,24 +75,26 @@ All terms are defined in the [glossary](docs/glossary.md).
 ## Performance
 
 flagd-minimal against released flagd **v0.19.0**, measured on 2026-12-13 on one laptop (Intel Core Ultra X9 388H, Linux, `performance` power profile) with both servers as native binaries, built with go1.27.4.
-Method: k6 at fixed arrival rates, identical for both servers, with each server pinned to the same 4 P-cores and `GOMAXPROCS=4`, and k6 on separate cores; 2 interleaved rounds per server, a warm-up before each 20 s measurement.
+Method: k6 at fixed arrival rates, identical for both servers, with each server pinned to the same 4 P-cores and `GOMAXPROCS=4`, and k6 on separate cores; 2 rounds, each running the servers in the same fixed order (v0.19.0 first), with a warm-up before each 20 s measurement.
 Values are the median of the rounds, with the range in brackets; the Δ is flagd-minimal against v0.19.0, in bold where the ranges do not overlap and flagd-minimal is worse.
+With two rounds, non-overlapping ranges only mark a difference that held in both rounds; they are not a significance test, and an effect of the fixed order, such as the machine warming up, cannot be ruled out.
+Sizes and memory are in MiB.
 
 | | flagd v0.19.0 | flagd-minimal | Δ |
 |---|---|---|---|
-| Binary / image size | 121 / 124 MB | 29.6 / 32.9 MB | -76% / -73% |
+| Binary / image size | 115 / 118 MiB | 28.2 / 31.4 MiB | -76% / -73% |
 | Ready, 100 flags | 26.1 ms (26.0–26.1) | 15.1 ms (15.1–15.2) | -42% |
 | Ready, 10,000 flags | 184 ms (180–189) | 217 ms (216–218) | **+18%** |
-| Idle RSS, 100 flags | 62.8 MB (62.3–63.4) | 24.0 MB (24.0–24.1) | -62% |
+| Idle RSS, 100 flags | 62.8 MiB (62.3–63.4) | 24.0 MiB (24.0–24.1) | -62% |
 | gRPC `ResolveBoolean` with targeting, 5000/s: p99, server CPU | 0.44 ms (0.44–0.45), 0.90 cores | 0.43 ms (0.43–0.44), 0.80 cores | -1.9%, -11% |
 | OFREP single, 5000/s: p99, server CPU | 0.50 ms (0.49–0.51), 0.70 cores | 0.42 ms (0.41–0.42), 0.54 cores | -16%, -23% |
 | OFREP single, 10,000/s: p50 | 0.08 ms (0.08–0.08) | 0.15 ms (0.15–0.15) | **+81%** |
 | OFREP bulk (100 flags) at 10,000/s: achieved | 7,962/s (7,941–7,983), p99 326 ms | 9,989/s (9,977–10,000), p99 3.8 ms | +25% |
 | `FetchAllFlags`, 10,000 flags, 10/s: p50 | 21.6 ms (21.5–21.8) | 22.1 ms (21.5–22.7) | +2.1% |
 | A change to a 10,000-flag file, from the server seeing it to all 20 sync streams: p50 | 428 ms (418–438) | 480 ms (466–493) | **+12%** |
-| Ceiling at 50,000/s offered, gRPC with targeting | 30,883/s (30,541–31,225) | 37,300/s (37,297–37,302) | +21% |
+| Achieved at 50,000/s offered, gRPC with targeting (flagd-minimal's value is a lower bound, see below) | 30,883/s (30,541–31,225) | 37,300/s (37,297–37,302) | +21% |
 | _flagd-minimal-wasm (experimental): ready, 100 flags_ | 26.1 ms | _1,001 ms (999–1,003)_ | **+3740%** |
-| _flagd-minimal-wasm (experimental): idle RSS, 100 flags_ | 62.8 MB | _120 MB (82.4–158)_ | **+91%** |
+| _flagd-minimal-wasm (experimental): idle RSS, 100 flags_ | 62.8 MiB | _120 MiB (82.4–158)_ | **+91%** |
 | _flagd-minimal-wasm (experimental): a change to a 10,000-flag file, seen to all 20 sync streams: p50_ | 428 ms | _460 ms (459–460)_ | **+7%** |
 
 flagd-minimal is slower than v0.19.0 in these places:
@@ -104,7 +106,8 @@ flagd-minimal is slower than v0.19.0 in these places:
 - the median of a plain gRPC evaluation at 1000/s is 4.5% higher (0.254 ms instead of 0.243 ms), and the p95 with targeting at 5000/s 10% higher.
 
 Everywhere else it was as fast or faster with the same or up to 35% less CPU, used less memory (about half under evaluation load), and sustained more load where v0.19.0 fell behind.
-flagd-minimal-wasm, the experimental WASM evaluator, matches flagd-minimal's latency and CPU, but takes about 1 s to become ready, uses more memory than v0.19.0 (14–150% more when idle and 5–50% more under load), and takes 7% longer at the median and 13% longer at the max to get a seen change to a 10,000-flag file to every sync stream.
+At 50,000/s offered, k6 itself used 8.8 of its 12 cores against flagd-minimal (7.2 against v0.19.0), while flagd-minimal used 3.4 of its 4 and v0.19.0 3.6: flagd-minimal's ceiling may have been set partly by the load generator, so the +21% is a lower bound on the difference, not a measured ceiling.
+flagd-minimal-wasm, the experimental WASM evaluator, matches flagd-minimal's latency and CPU, but takes about 1 s to become ready, uses more memory than v0.19.0 (14–151% more when idle and 5–52% more under load, level or up to 13% lower at 50,000/s), and takes 7% longer at the median and 13% longer at the max to get a seen change to a 10,000-flag file to every sync stream.
 With `-f file:`, every server polls the flag file once a second (the `fileinfo` trigger), so a change waits up to 1 s before the server sees it; this run measured waits of 28 ms to 1 s, depending on where the changes fell in the poll interval.
 The change times above are therefore taken from the server log line for the change, which leaves that wait out.
 With 10 and 100 flags and no other load, every server got a seen change to all 100 streams within 4–18 ms.
