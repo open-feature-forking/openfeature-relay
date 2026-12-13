@@ -158,16 +158,17 @@ A load balancer or proxy that counts on the server closing idle connections shou
 
 **Correctness fix.** Released flagd's polling file watcher reports a change only when the modification time grows or the mode changes, so a rewrite that kept the time was never seen.
 
-When flagd polls a file with `os.Stat` (the timer-based watcher, used where `fsnotify` is not available), it now also reloads the file when its size changes or when the path points to another file, such as after a rename over it.
+When flagd polls a file with `os.Stat` (the `fileinfo` watcher, which the `file` source uses by default everywhere outside Kubernetes, and whenever `fileinfo` is selected), it now also reloads the file when its size changes or when the path points to another file, such as after a rename over it.
 A copy that keeps the modification time (`cp -p`, `rsync -t`) is therefore picked up, where flagd kept serving the old flags.
 An in-place rewrite of the same size that also keeps the modification time is still not seen.
 
-#### A configuration format that does not return stalls only the source it serves
+#### A configuration format that a source brings of its own, and that does not return, stalls only that source
 
 **Correctness fix.** Before, every source shared one delivery loop, so one stuck delivery held back all of them.
 
 Each source now delivers on its own goroutine, in order.
-A configuration format that blocks stalls only the sources that deliver to it: the other sources, their readiness and their changes go on.
+A configuration format that a source brings of its own and that blocks stalls only that source: the other sources, their readiness and their changes go on.
+Sources that use flagd's configuration format, as every source of flagd-full does, still share one delivery at a time, so a flagd-full operator sees no difference.
 The deliveries of one source stay in order.
 
 #### A panicking HTTP handler answers 500 instead of dropping the connection

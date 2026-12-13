@@ -159,7 +159,7 @@ accepted:
     change: correctness-fix
     covered_by: ["sync/file Test_fileInfoWatcher_update_replacementWithOlderMtime"]
   - kind: "#78"
-    item: "A configuration format that does not return stalls only the source it serves"
+    item: "A configuration format that a source brings of its own, and that does not return, stalls only that source"
     change: correctness-fix
     covered_by: ["runtime TestStuckFormatDoesNotStallOtherSources", "runtime TestStuckFormatHoldsBackOnlyItsOwnSource"]
   - kind: "#78"
