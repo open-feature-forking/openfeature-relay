@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"os"
 	"sort"
 	"strings"
@@ -57,7 +58,7 @@ var settingComponents = map[string][]string{
 	"otel-reload-interval":             {componentTelemetry},
 	"management-port":                  nil,
 	"strict-numeric-range":             {componentFlagEvaluation, componentOFREP}, // the typed adapter of the endpoints that evaluate
-	"keep-alive-min-time":              nil,                                      // no-ops that flagd-full accepts with a warning
+	"keep-alive-min-time":              nil,                                       // no-ops that flagd-full accepts with a warning
 	"keep-alive-permit-without-stream": nil,
 	"uri":                              nil,
 	"sources":                          nil,
@@ -182,7 +183,7 @@ func unsupportedSourceError(err error, uris []string, c distribution.Components)
 			}
 			sort.Strings(list)
 			return withComponentsHint(fmt.Errorf("invalid sync uri argument: %s, the distribution %s has no sync provider for it and handles %s",
-				uri, Distribution, strings.Join(list, ", ")))
+				secret.SourceName(uri), Distribution, strings.Join(list, ", ")))
 		}
 	}
 	return withComponentsHint(err)

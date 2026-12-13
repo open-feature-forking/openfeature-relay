@@ -168,7 +168,7 @@ func (je *Resolver) applyResolveResult(
 	} else {
 		// an empty variant means no variant, so it's never a valid key
 		if _, exists := flag.Variants[parsed.variant]; !exists || parsed.variant == "" {
-			je.Logger.Error(fmt.Sprintf(
+			je.Logger.Debug(fmt.Sprintf(
 				"invalid or missing variant: %s for flagKey: %s, variant is not valid", parsed.variant, flagKey))
 			return "", model.ErrorReason, metadata, errors.New(model.GeneralErrorCode)
 		}

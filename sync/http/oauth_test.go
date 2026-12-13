@@ -86,7 +86,11 @@ func TestFetcher_getClient(t *testing.T) {
 				require.True(t, ok, "expected http client")
 				if tt.config.OAuth != nil {
 					// we use oauth so client should be different
-					require.IsType(t, &oauth2.Transport{}, httpClient.Transport)
+					transport := httpClient.Transport
+					if guard, ok := transport.(*redirectGuard); ok { // a client the fetcher made is guarded
+						transport = guard.trusted
+					}
+					require.IsType(t, &oauth2.Transport{}, transport)
 				} else {
 					// we don't use oauth so client should be the same
 					require.Equal(t, tt.client, httpClient)

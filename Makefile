@@ -204,6 +204,19 @@ test-load-smoke:
 	K6_IMAGE=$(K6_IMAGE) RELAY_LOAD=smoke go test -count=1 -timeout 30m -run 'TestCheckerSelfTest|TestConcurrency' ./test/concurrency/...
 test-load:
 	K6_IMAGE=$(K6_IMAGE) RELAY_LOAD=full go test -count=1 -timeout 60m ./test/concurrency/...
+# Native Go fuzz targets: <module dir>:<package>:<target>. `go test` always replays their seed corpora (the f.Add
+# seeds and testdata/fuzz); these targets also let the engine mutate them. Run them by hand; the CI smoke step and the
+# nightly job are tracked in #384.
+FUZZ_TARGETS := configformat/flagd:.:FuzzValidateAccept evaluator/flagd:.:FuzzCustomOperators evaluator/flagd:.:FuzzFractionalWeights evaluator/flagd:.:FuzzOperatorArguments evaluator/flagd:.:FuzzSemVerOperators \
+    service/ofrep:.:FuzzExtractOfrepRequest service/event-collector:.:FuzzParseEvent sync/sse:.:FuzzReadEvents sync/sse:.:FuzzSplitLines \
+    core:./pkg/utils:FuzzConvertToJSON
+FUZZTIME ?= 3s
+.PHONY: test-fuzz-smoke test-fuzz
+test-fuzz-smoke:
+	@$(MAKE) --no-print-directory test-fuzz FUZZTIME=3s
+test-fuzz:
+	@rc=0; for t in $(FUZZ_TARGETS); do m=$${t%%:*}; r=$${t#*:}; p=$${r%%:*}; f=$${r##*:}; \
+	  echo "== $$m $$f ($(FUZZTIME))"; (cd $$m && go test -run '^$$' -fuzz "^$$f$$" -fuzztime $(FUZZTIME) $$p) || rc=1; done; exit $$rc
 # The shared port helpers of the test modules.
 test-porttest:
 	@$(MAKE) --no-print-directory test-module MODULE=test/porttest

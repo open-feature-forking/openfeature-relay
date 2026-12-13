@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"io"
 	gosync "sync"
 	"sync/atomic"
@@ -55,6 +56,8 @@ type Provider struct {
 	opts    Options
 	backoff polling.Backoff
 	timeout time.Duration
+	// shown is the source as a log line or an error names it: without credentials
+	shown string
 
 	fetchMu gosync.Mutex // one fetch at a time
 	version string       // the source version of the last accepted fetch; guarded by fetchMu
@@ -83,6 +86,7 @@ func New(opts Options) *Provider {
 	return &Provider{
 		opts:     opts,
 		panicLog: panics.Throttle{Interval: time.Minute},
+		shown:    secret.SourceName(opts.Source),
 		backoff:  polling.Backoff{Interval: interval},
 		timeout:  timeout,
 		pending:  make(chan struct{}, 1),
@@ -93,13 +97,13 @@ func New(opts Options) *Provider {
 func (p *Provider) Init(ctx context.Context) error {
 	if f, ok := p.opts.Fetcher.(sync.InitializingFetcher); ok {
 		if err := f.Init(ctx); err != nil {
-			return fmt.Errorf("error initializing the fetcher of %s: %w", p.source(), err)
+			return fmt.Errorf("error initializing the fetcher of %s: %w", p.shown, err)
 		}
 	}
 	for _, trigger := range p.opts.Triggers {
 		if t, ok := trigger.(sync.InitializingTrigger); ok {
 			if err := t.Init(ctx); err != nil {
-				return fmt.Errorf("error initializing a fetch trigger of %s: %w", p.source(), err)
+				return fmt.Errorf("error initializing a fetch trigger of %s: %w", p.shown, err)
 			}
 		}
 	}
@@ -126,7 +130,7 @@ func (p *Provider) ReSync(ctx context.Context, dataSync chan<- sync.DataSync) er
 
 // Sync fetches the source once, then fetches again each time one of the triggers signals, until ctx is done.
 func (p *Provider) Sync(ctx context.Context, dataSync chan<- sync.DataSync) error {
-	p.opts.Logger.Info(fmt.Sprintf("starting sync from %s", p.source()))
+	p.opts.Logger.Info(fmt.Sprintf("starting sync from %s", p.shown))
 
 	// The triggers start before the first fetch, so that no change falls between that fetch and the moment they
 	// watch the source. What they signal meanwhile is handled after the first fetch.
@@ -165,7 +169,7 @@ loop:
 			break loop
 		case <-p.pending:
 			if err := p.fetch(ctx, dataSync, false); err != nil && ctx.Err() == nil {
-				p.opts.Logger.Warn(fmt.Sprintf("fetching %s failed: %v", p.source(), err))
+				p.opts.Logger.Warn(fmt.Sprintf("fetching %s failed: %v", p.shown, err))
 			}
 		}
 	}
@@ -175,20 +179,17 @@ loop:
 	return nil
 }
 
-// source is the source as it may be logged and returned in errors: without userinfo, query and fragment.
-func (p *Provider) source() string { return sync.SanitizeURI(p.opts.Source) }
-
 // contained counts a panic of a component and logs it once: its type, its message with the URIs redacted, the stack.
 func (p *Provider) contained(component, what string, e *panics.Error) {
 	p.opts.Panics.Add(component)
 	// a component that panics on every fetch is logged in full once, then one line a minute with the count
-	panics.LogRepeated(p.opts.Logger, &p.panicLog, e, fmt.Sprintf("%s of %s panicked", what, p.source()))
+	panics.LogRepeated(p.opts.Logger, &p.panicLog, e, fmt.Sprintf("%s of %s panicked", what, p.shown))
 }
 
 func (p *Provider) closeFetcher() {
 	if closer, ok := p.opts.Fetcher.(io.Closer); ok {
 		if err := closer.Close(); err != nil {
-			p.opts.Logger.Warn(fmt.Sprintf("closing the fetcher of %s failed: %v", p.source(), err))
+			p.opts.Logger.Warn(fmt.Sprintf("closing the fetcher of %s failed: %v", p.shown, err))
 		}
 	}
 }
@@ -196,7 +197,7 @@ func (p *Provider) closeFetcher() {
 // firstFetch fetches until it succeeds, waiting with a backoff in between, unless ctx is done. A source that refuses
 // the credentials (sync.ErrSourceRefused) ends it with that error: retrying cannot make the credentials valid.
 func (p *Provider) firstFetch(ctx context.Context, dataSync chan<- sync.DataSync) error {
-	p.opts.Logger.Debug(fmt.Sprintf("initial fetch from %s", p.source()))
+	p.opts.Logger.Debug(fmt.Sprintf("initial fetch from %s", p.shown))
 	for failures := 1; ; failures++ {
 		err := p.fetch(ctx, dataSync, false)
 		if err == nil || ctx.Err() != nil {
@@ -206,7 +207,7 @@ func (p *Provider) firstFetch(ctx context.Context, dataSync chan<- sync.DataSync
 			return err
 		}
 		wait := p.backoff.Retry(failures)
-		p.opts.Logger.Warn(fmt.Sprintf("the initial fetch from %s failed, retrying in %s: %v", p.source(), wait, err))
+		p.opts.Logger.Warn(fmt.Sprintf("the initial fetch from %s failed, retrying in %s: %v", p.shown, wait, err))
 		if !sleep(ctx, wait) {
 			return nil
 		}
@@ -240,7 +241,7 @@ func (p *Provider) runTrigger(ctx context.Context, trigger sync.Trigger) {
 		failures++
 		wait := p.backoff.Retry(failures)
 		if !contained {
-			p.opts.Logger.Warn(fmt.Sprintf("a fetch trigger of %s failed, running it again in %s: %v", p.source(), wait, err))
+			p.opts.Logger.Warn(fmt.Sprintf("a fetch trigger of %s failed, running it again in %s: %v", p.shown, wait, err))
 		}
 		if !sleep(ctx, wait) {
 			return
@@ -288,10 +289,10 @@ func (p *Provider) fetchLocked(ctx context.Context, dataSync chan<- sync.DataSyn
 		// nothing of the provider changed before Fetch returned: the fetch failed, and the next signal or the
 		// backoff of the first fetch tries again
 		p.contained(panics.Fetcher, "the fetcher", panicked)
-		return fmt.Errorf("error fetching %s: the fetcher panicked", p.source())
+		return fmt.Errorf("error fetching %s: the fetcher panicked", p.shown)
 	}
 	if err != nil {
-		return fmt.Errorf("error fetching %s: %w", p.source(), err)
+		return fmt.Errorf("error fetching %s: %w", p.shown, err)
 	}
 	p.lastContact.Store(time.Now().UnixNano())
 
@@ -299,11 +300,11 @@ func (p *Provider) fetchLocked(ctx context.Context, dataSync chan<- sync.DataSyn
 		if result.Version != "" && !force {
 			p.version = result.Version
 		}
-		p.opts.Logger.Debug(fmt.Sprintf("%s has not changed", p.source()))
+		p.opts.Logger.Debug(fmt.Sprintf("%s has not changed", p.shown))
 		return nil
 	}
 	if !force && previous != "" && result.Version == previous {
-		p.opts.Logger.Debug(fmt.Sprintf("%s has the version it had", p.source()))
+		p.opts.Logger.Debug(fmt.Sprintf("%s has the version it had", p.shown))
 		return nil
 	}
 
@@ -311,7 +312,7 @@ func (p *Provider) fetchLocked(ctx context.Context, dataSync chan<- sync.DataSyn
 	if len(result.Data) > 0 {
 		flags, err = utils.ConvertToJSON(result.Data, result.Extension, result.ContentType)
 		if err != nil {
-			return fmt.Errorf("error decoding %s: %w", p.source(), err)
+			return fmt.Errorf("error decoding %s: %w", p.shown, err)
 		}
 	}
 

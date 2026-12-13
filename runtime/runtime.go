@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"net/http"
 	"os"
 	"os/signal"
@@ -301,7 +302,7 @@ func (r *Runtime) updateAndEmit(payload sync.DataSync) {
 	_, span := telemetry.OrNoop(r.Telemetry).Tracer("jsonEvaluator").Start(
 		context.Background(),
 		"flagSync",
-		telemetry.WithAttributes(telemetry.String("feature_flag.source", payload.Source)))
+		telemetry.WithAttributes(telemetry.String("feature_flag.source", secret.SourceName(payload.Source))))
 	var err error
 	if format, ok := r.Formats[payload.Source]; ok {
 		err = r.accept(format, payload)
@@ -365,7 +366,7 @@ func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.D
 		// that is running is itself one of the members the shutdown waits for, and the hooks and endpoints would
 		// act on state that is unknown. A supervisor starts the process again.
 		r.Logger.Error(fmt.Sprintf("configuration format %q panicked on source %q, exiting: %s\n%s",
-			format.Type(), sync.SanitizeURI(payload.Source), panicked.Describe(), panicked.Stack))
+			format.Type(), secret.SourceName(payload.Source), panicked.Describe(), panicked.Stack))
 		_ = r.Logger.Logger.Sync()
 		r.exitFn()(exitPanic)
 		return errors.New("configuration format panicked")
@@ -376,7 +377,7 @@ func (r *Runtime) accept(format configformat.ConfigurationFormat, payload sync.D
 	for _, d := range result.Documents {
 		r.Logger.Debug(fmt.Sprintf(
 			"source %q, format %q, flag set %q, version %s: %d flags, %d added, %d updated, %d removed",
-			payload.Source, format.Type(), d.FlagSet, d.Version, len(d.FlagKeys), len(d.Added), len(d.Updated), len(d.Removed)))
+			secret.SourceName(payload.Source), format.Type(), d.FlagSet, d.Version, len(d.FlagKeys), len(d.Added), len(d.Updated), len(d.Removed)))
 		r.publishChange(format.Type(), payload.Source, d)
 	}
 	for _, dropped := range result.Dropped {

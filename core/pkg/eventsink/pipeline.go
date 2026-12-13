@@ -30,6 +30,10 @@ const (
 	ReasonPanic            = "panic"
 )
 
+// DropLogInterval is the least time between two lines that report the drops of one cause. A line is written for the
+// first drop of a cause and then at most once per interval, with the drops since the previous line.
+const DropLogInterval = time.Minute
+
 // Pipeline feeds one sink from the event bus: it subscribes for the sink's kinds with a bounded buffer, batches
 // the events, delivers the batches one at a time and retries failed ones. The subscription's channel is the only
 // queue. Every event the sink does not get is counted once through the telemetry provider.
@@ -41,8 +45,13 @@ type Pipeline struct {
 	dropped  telemetry.Int64Counter
 	panics   *panics.Counter
 	panicLog panics.Throttle
-	logger   *logger.Logger
 	backoff  func(attempt int) time.Duration
+	logger   *logger.Logger
+	logEvery time.Duration
+	now      func() time.Time
+	// drops holds the drop accounting per reason. The map is fixed at construction; dropMu guards the lines' errors.
+	drops  map[string]*dropLine
+	dropMu sync.Mutex
 
 	// deliverCtx ends the delivery in progress; Close cancels it when its context expires.
 	deliverCtx context.Context
@@ -95,7 +104,8 @@ func NewPipeline(bus *events.Bus, f Factory, settings Settings, opts ...Option) 
 
 	p := &Pipeline{
 		sinkType: f.Type(), sink: sink, opts: o, backoff: defaultBackoff, done: make(chan struct{}),
-		logger: settings.Logger, panics: panics.NewCounter(settings.Telemetry.Meter("flagd.eventsink")),
+		logger: settings.Logger, logEvery: DropLogInterval, now: time.Now, drops: newDropLines(),
+		panics: panics.NewCounter(settings.Telemetry.Meter("flagd.eventsink")),
 		dropped: settings.Telemetry.Meter("flagd.eventsink").Int64Counter(DroppedMetric,
 			telemetry.WithDescription("Events an event sink did not get"), telemetry.WithUnit("{event}")),
 	}
@@ -103,10 +113,13 @@ func NewPipeline(bus *events.Bus, f Factory, settings Settings, opts ...Option) 
 	for _, opt := range opts {
 		opt(p)
 	}
+	if p.logEvery <= 0 {
+		p.logEvery = DropLogInterval
+	}
 	p.deliverCtx, p.cancel = context.WithCancel(context.Background())
 	p.sub = bus.Subscribe(events.SubscribeOptions{
 		Kinds: kinds, Buffer: o.BufferSize,
-		OnDrop: func(k events.Kind) { p.drop(k, ReasonBufferFull, 1) },
+		OnDrop: func(k events.Kind) { p.drop(k, ReasonBufferFull, 1); p.account(ReasonBufferFull, 1) },
 	})
 	go p.run()
 	return p, nil
@@ -125,6 +138,7 @@ func (p *Pipeline) dropAll(batch []events.Event, reason string) {
 	for kind, n := range counts {
 		p.drop(kind, reason, n)
 	}
+	p.account(reason, len(batch))
 }
 
 // Close stops the subscription and waits for the events still buffered to be delivered. When ctx ends first, the
@@ -179,6 +193,10 @@ func (p *Pipeline) run() {
 			_ = c.Close()
 		}
 	}()
+	// Runs before the sink is closed and before done is closed: the suppressed drops are reported first.
+	defer p.flushSuppressed()
+	logTick := time.NewTicker(p.logEvery)
+	defer logTick.Stop()
 
 	ch := p.sub.C()
 	timer := time.NewTimer(time.Hour)
@@ -196,6 +214,7 @@ func (p *Pipeline) run() {
 			if p.accounted {
 				p.mu.Unlock()
 				p.drop(e.EventKind(), ReasonShutdown, 1)
+				p.account(ReasonShutdown, 1)
 				return
 			}
 			p.batch = append(p.batch, e)
@@ -209,6 +228,8 @@ func (p *Pipeline) run() {
 			}
 		case <-timer.C:
 			p.flush()
+		case <-logTick.C:
+			p.flushSuppressed()
 		}
 	}
 }
@@ -224,7 +245,7 @@ func (p *Pipeline) flush() {
 	p.batch, p.inflight = nil, batch
 	p.mu.Unlock()
 
-	reason := p.deliver(batch)
+	reason, err := p.deliver(batch)
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -234,6 +255,7 @@ func (p *Pipeline) flush() {
 	}
 	p.inflight = nil
 	if reason != "" {
+		p.noteErr(reason, err)
 		p.dropAll(batch, reason)
 	}
 }
@@ -253,8 +275,9 @@ func (p *Pipeline) logPanic(e *panics.Error, events int) {
 	}
 }
 
-// deliver returns "" where the batch was delivered or the pipeline is being abandoned, else the reason it is dropped.
-func (p *Pipeline) deliver(batch []events.Event) string {
+// deliver returns the reason the batch is dropped with the error of its last attempt, or "" and nil where the batch
+// was delivered or the pipeline is being abandoned.
+func (p *Pipeline) deliver(batch []events.Event) (string, error) {
 	for attempt := 1; ; attempt++ {
 		err := panics.Run(func() error { return p.sink.Deliver(p.deliverCtx, batch) })
 		var panicked *panics.Error
@@ -262,25 +285,25 @@ func (p *Pipeline) deliver(batch []events.Event) string {
 			// the sink may be in any state, so the batch is not offered again; the next batch goes to it as usual
 			p.panics.Add(panics.EventSink)
 			p.logPanic(panicked, len(batch))
-			return ReasonPanic
+			return ReasonPanic, fmt.Errorf("the sink panicked: %s", panicked.Describe())
 		}
 		switch {
 		case err == nil:
-			return ""
+			return "", nil
 		case p.deliverCtx.Err() != nil:
 			// Close cancelled the delivery; it counts what is left
-			return ""
+			return "", nil
 		case IsPermanent(err):
-			return ReasonPermanent
+			return ReasonPermanent, err
 		case attempt >= p.opts.MaxAttempts:
-			return ReasonRetriesExhausted
+			return ReasonRetriesExhausted, err
 		}
 		wait := time.NewTimer(p.backoff(attempt))
 		select {
 		case <-wait.C:
 		case <-p.deliverCtx.Done():
 			wait.Stop()
-			return ""
+			return "", nil
 		}
 	}
 }

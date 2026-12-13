@@ -31,7 +31,7 @@ func ResolveHeaders(config SourceConfig) (map[string]string, error) {
 	for _, name := range names {
 		value, err := config.HeadersFrom[name].Resolve()
 		if err != nil {
-			return nil, fmt.Errorf("source %q: header %q: %w", config.URI, name, err)
+			return nil, fmt.Errorf("source %q: header %q: %w", secret.SourceName(config.URI), name, err)
 		}
 		headers[textproto.CanonicalMIMEHeaderKey(name)] = value
 	}

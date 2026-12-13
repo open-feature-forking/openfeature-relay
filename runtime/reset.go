@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"sort"
 	"strings"
 
@@ -152,7 +153,7 @@ func (r *Runtime) pendingSources() string {
 	var pending []string
 	for source, ready := range r.sourceReadiness {
 		if !ready {
-			pending = append(pending, fmt.Sprintf("%q", source))
+			pending = append(pending, fmt.Sprintf("%q", secret.SourceName(source)))
 		}
 	}
 	sort.Strings(pending)
@@ -186,7 +187,7 @@ func (r *Runtime) WaitAccepted(ctx context.Context, source, version string) erro
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return fmt.Errorf("source %q was not delivered at version %q: %w", source, version, ctx.Err())
+			return fmt.Errorf("source %q was not delivered at version %q: %w", secret.SourceName(source), version, ctx.Err())
 		}
 	}
 }

@@ -253,9 +253,9 @@ func TestQueryOptions(t *testing.T) {
 		// write-only options are accepted
 		{query: "ssetype=aws:kms"},
 		{query: "kmskeyid=key"},
-		{query: "awssdk=v1", wantErr: `open bucket s3://bucket?awssdk=v1: unsupported value "v1" for "awssdk": only the AWS SDK v2 is supported`},
+		{query: "awssdk=v1", wantErr: `open bucket s3://bucket: unsupported value "v1" for "awssdk": only the AWS SDK v2 is supported`},
 		{query: "ssetype=nope", wantErr: `"nope" is not a valid value for "ssetype"`},
-		{query: "profile=nope", wantErr: "open bucket s3://bucket?profile=nope: failed to get shared config profile, nope"},
+		{query: "profile=nope", wantErr: "open bucket s3://bucket: failed to get shared config profile, nope"},
 		{
 			query:   "use_path_style=maybe",
 			wantErr: `invalid value for "use_path_style": strconv.ParseBool: parsing "maybe": invalid syntax`,
@@ -265,10 +265,10 @@ func TestQueryOptions(t *testing.T) {
 			wantErr: `invalid value for "accelerate": strconv.ParseBool: parsing "maybe": invalid syntax`,
 		},
 		// the names of the AWS SDK v1 path are not accepted
-		{query: "s3_force_path_style=true", wantErr: `open bucket s3://bucket?s3_force_path_style=true: unknown query parameter "s3_force_path_style"`},
-		{query: "disableSSL=true", wantErr: `open bucket s3://bucket?disableSSL=true: unknown query parameter "disableSSL"`},
-		{query: "disable_ssl=true", wantErr: `open bucket s3://bucket?disable_ssl=true: unknown query parameter "disable_ssl"`},
-		{query: "foo=bar", wantErr: `open bucket s3://bucket?foo=bar: unknown query parameter "foo"`},
+		{query: "s3_force_path_style=true", wantErr: `open bucket s3://bucket: unknown query parameter "s3_force_path_style"`},
+		{query: "disableSSL=true", wantErr: `open bucket s3://bucket: unknown query parameter "disableSSL"`},
+		{query: "disable_ssl=true", wantErr: `open bucket s3://bucket: unknown query parameter "disable_ssl"`},
+		{query: "foo=bar", wantErr: `open bucket s3://bucket: unknown query parameter "foo"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
