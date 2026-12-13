@@ -249,7 +249,42 @@ func TestResetNamesTheSourceOfAStuckFormat(t *testing.T) {
 	require.ErrorContains(t, err, `"slow"`)
 	require.NotContains(t, err.Error(), `"fast"`)
 
-	// the marker of the failed Reset is still queued behind the stuck delivery: it must not pass the next barrier
+	// a Reset after the format returned (the stale marker is covered by TestStaleMarkerDoesNotPassTheNextBarrier)
 	stuck.free()
 	require.NoError(t, rt.Reset(ctx))
+}
+
+// A marker that an earlier Reset left in a channel, because it gave up while the loop was stuck, must not count toward
+// the barrier of the next Reset: the new barrier would pass before the deliveries queued ahead of its own markers were
+// handled.
+func TestStaleMarkerDoesNotPassTheNextBarrier(t *testing.T) {
+	rt := &Runtime{}
+	ch := make(chan coresync.DataSync, 2)
+	stopped := make(chan struct{})
+
+	// the first barrier queues its marker, then gives up
+	expired, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, rt.awaitBarrier(expired, []chan coresync.DataSync{ch}, stopped), context.DeadlineExceeded)
+	stale := <-ch
+	require.Equal(t, barrierSource, stale.Source)
+
+	passed := make(chan error, 1)
+	go func() { passed <- rt.awaitBarrier(context.Background(), []chan coresync.DataSync{ch}, stopped) }()
+	current := <-ch
+	require.NotEqual(t, stale.Version, current.Version, "each barrier numbers its markers")
+
+	rt.passBarrier(stale.Version)
+	select {
+	case <-passed:
+		t.Fatal("the marker of an earlier Reset passed the barrier of this one")
+	case <-time.After(100 * time.Millisecond):
+	}
+	rt.passBarrier(current.Version)
+	select {
+	case err := <-passed:
+		require.NoError(t, err)
+	case <-time.After(resetTimeout):
+		t.Fatal("the marker of this barrier did not pass it")
+	}
 }
