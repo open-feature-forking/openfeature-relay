@@ -332,6 +332,7 @@ func runtimeConfig(v *viper.Viper, syncProviders []sync.SourceConfig, extensions
 
 	return runtime.Config{
 		EndpointSettings:       extensions.endpointSettings,
+		EvaluatorSettings:      extensions.evaluatorSettings,
 		EventSinksNeedMetrics:  extensions.eventSinks,
 		CORS:                   v.GetStringSlice(corsFlagName),
 		ManagementPort:         ports[managementPortFlagName],
