@@ -26,32 +26,39 @@ The output is assembled only from pieces that matched a strict grammar; nothing 
 URI parser decides nothing, because a password may hold `/`, `?`, `#` or `@` unencoded, or start with digits.
 
 1. A text without `://`, `@` and `:` is a file path or a Kubernetes `namespace/name`, shown as it is up to its first `?`
-   or `#`. So is a Windows drive path, and a `file:` URI without an authority (`file:/path`, `file:///path`).
-2. Otherwise the text after `://` (or the whole text) is read: when it has no `@`, or the part before its first `/`
-   is a plain host without a port (letters, digits, dots, hyphens, underscores, or a bracketed IPv6), an `@` belongs to
-   the path or the query and the address is shown (`https://host/@scope/f.json`).
-3. When there is an `@` in the part before the first `?` or `#`, the userinfo is everything up to the last one, and the
-   address after it is shown.
-4. When the only `@` is after the first `?` or `#`, and the address has a port, that `@` may end a password that holds
-   `?` or `#`: only the host is shown.
+   or `#`. So is a Windows drive path. The scheme `file` (in any case) is read by what follows it: `/` is a path and
+   shown as it is, `//` and an authority is read as below, and anything else is shown as it is when it has no `@` and
+   no `:`, and as `file:redacted` otherwise.
+2. Otherwise the text after `://` (or the whole text) is read. Without any `@`, it is shown as an address.
+3. With an `@` after the first `?` or `#`, nothing of it is shown: `redacted`. That `@` may end a password that holds `?`
+   or `#`, or be an email address in a query.
+4. With an `@` before that, the `@` is either in a path or ends the userinfo. When the part before the first `/` is a
+   plain host without a port (letters and digits of any script, dots, hyphens, underscores, or a bracketed IPv6) and
+   the text after it holds no `:`, it is in a path (`https://host/@scope/f.json`) and the address is shown. Otherwise
+   everything up to the last `@` is the userinfo, the user name included, and the address after it is shown.
 
-An address is the longest prefix that matches `HOST[:PORT][/PATH]`, with a port of one to five digits and a path up to
-the first `?` or `#`; a text that does not start with a host is shown as `redacted`.
+An address is the longest prefix that matches `HOST[:PORT][/PATH]`: a port of one to five digits, a path up to the
+first `?`, `#`, blank or control character. A text that does not start with a host is shown as `redacted`.
+
+## What is kept
+
+The path of a source URI is kept: a credential placed in a path segment is not redacted. Put credentials in
+`headersFrom`, not in the URI.
 
 ## What it costs
 
-These are the cases where showing a path and hiding a credential cannot both hold. They are pinned by tests.
+These are the cases where showing a name and hiding a credential cannot both hold. Each is pinned by a test.
 
-- A URI with a port and an `@` before its query or fragment is shortened to what follows the last `@`:
-  `https://host:8443/@scope/f.json` is shown as `https://scope/f.json`, because `user:12/pw@host` reads the same way.
-- A URI with a port and an `@` only in its query is shown as its host: `https://host:8443/f.json?user=me@corp.com`
-  is shown as `https://host`.
 - Query and fragment of every source are dropped from its name, including the ones without credentials, and so are
   the options in the URI of a blob source (`s3://bucket?region=eu-west-1` is shown as `s3://bucket`).
+- A source with an `@` in its query or fragment is shown as `scheme://redacted`, whatever the `@` is
+  (`https://host/f.json?user=me@corp.com`).
+- A URI with a port and an `@` before its query is shortened to what follows the last `@`:
+  `https://host:8443/@scope/f.json` is shown as `https://scope/f.json`, because `user:12/pw@host` reads the same way.
 - A relative path with an `@` that starts with `./` or `../`, and a Windows path with an `@`, is shortened to what
-  follows it. A host that ends in a dot is shown without the dot.
-- A password without a user and a colon that holds `/` (`https://pw/x@host`) cannot be told from a host with a path
-  and is shown as it is. Put credentials in `headersFrom`, not in the URI.
+  follows it. A host that ends in a dot is shown without the dot, and a path ends at the first blank.
+- A password without a user and a colon that holds `/` (`https://pw/x@host`), and a userinfo that reads as a bracketed
+  IPv6 address followed by `/`, cannot be told from a host with a path and are shown as they are.
 - A source that the parser rejects is shown by the same rule, so a rejected `user:pw://x@host` is shown as `host`.
 
 The metric label of a source without query, fragment and credentials is what it has always been.

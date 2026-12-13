@@ -9,39 +9,48 @@ import (
 
 // RedactURI is the display name of a source URI: what a log line, an error, a label, a span or a payload may show. It
 // never holds userinfo, query or fragment, which carry passwords, tokens, signatures and presigned parameters, and it
-// is the same for every credential of one source, so a label built from it does not fork a series per token.
+// is the same for every credential of one source, so a label built from it does not fork a series per token. It does
+// keep the path: a credential put in a path segment is not redacted.
 //
 // The output is assembled only from pieces that matched a strict grammar; nothing is copied through unmatched, and
 // url.Parse decides nothing, because a password may hold "/", "?", "#" or "@" unencoded, or start with digits, and a
 // parser then reads it as a port or a path. The scheme is copied after it matched the scheme grammar. The rest, S
-// (the text after "://", or the whole text), is read as follows. S' is S up to its first "?" or "#", and H is S' up to
-// its first "/".
+// (the text after "://", or the whole text, without the slashes that start it), is read as follows. S' is S up to its
+// first "?" or "#", and H is S' up to its first "/".
 //
 //  1. Without "://", without "@" and without ":" the text is a file path or a Kubernetes namespace/name: it is shown
-//     as it is, up to its first "?" or "#". So is a Windows drive path, and a URI "file:" without an authority
-//     ("file:/path", "file:///path"); a "file://" with an authority is read as below.
-//  2. S' without "@", or an H that is a plain host without a port (and so an "@" in the path or the query, as in
-//     "https://host/@scope/f.json"), is shown as strict(S').
-//  3. An S' with an "@" is shown as strict(T), T the text after its last "@": the userinfo is everything up to it.
-//  4. An S with an "@" only after its first "?" or "#", and an H with a port, is shown as the host of S' alone: that
-//     "@" may end a password that holds "?" or "#".
+//     as it is, up to its first "?" or "#". So is a Windows drive path. The scheme "file" (in any case) is read by
+//     what follows it: "/" is a path and shown as it is; "//" and an authority is read as below; anything else is
+//     shown as it is if it has no "@" and no ":", and as "file:redacted" otherwise.
+//  2. An S without any "@" is shown as strict(S').
+//  3. An S with an "@" after its first "?" or "#" shows nothing of S: "redacted". That "@" may end a password that
+//     holds "?" or "#", or be an email address in a query.
+//  4. Otherwise the "@" is in S'. If H is a plain host without a port and the text after H holds no ":", it is in a
+//     path ("https://host/@scope/f.json") and S' is shown as strict(S'). If not, S' is shown as strict(T), T the text
+//     after its last "@": the userinfo, user name included, is everything up to it.
 //
-// strict(X) is the longest prefix of X that matches HOST[:PORT][/PATH], HOST being letters, digits, dots, hyphens and
-// underscores, or a bracketed IPv6, PORT one to five digits and PATH any text up to a "?" or "#"; "redacted" if X does
-// not start with a HOST. See docs/relay/source-credentials.md for what this costs.
+// strict(X) is the longest prefix of X that matches HOST[:PORT][/PATH]: HOST is letters and digits of any script,
+// dots, hyphens and underscores, or a bracketed IPv6 with an optional zone ("%25eth0"), PORT is one to five digits and
+// PATH is any text up to a "?", a "#", a blank or a control character; "redacted" if X does not start with a HOST.
+// See docs/relay/source-credentials.md for what this costs.
 func RedactURI(raw string) string {
 	if raw == "" {
 		return ""
 	}
-	if len(raw) >= 5 && strings.EqualFold(raw[:5], "file:") && !strings.HasPrefix(raw[5:], "//") {
-		return upToQuery(raw)
+	if len(raw) >= 5 && strings.EqualFold(raw[:5], "file:") {
+		switch r := raw[5:]; {
+		case strings.HasPrefix(r, "///"), strings.HasPrefix(r, "/") && !strings.HasPrefix(r, "//"):
+			return upToQuery(raw)
+		case strings.HasPrefix(r, "//"):
+		case !strings.ContainsAny(r, "@:"):
+			return upToQuery(raw)
+		default:
+			return "file:redacted"
+		}
 	}
 	scheme, rest := "", raw
 	if i := strings.Index(raw, "://"); i > 0 && isScheme(raw[:i]) {
 		scheme, rest = raw[:i+3], raw[i+3:]
-		if strings.EqualFold(raw[:i], "file") && strings.HasPrefix(rest, "/") {
-			return scheme + upToQuery(rest)
-		}
 	} else if isPlainText(raw) {
 		return upToQuery(raw)
 	}
@@ -55,14 +64,15 @@ func RedactURI(raw string) string {
 		authority = authority[:i]
 	}
 	switch {
-	case !strings.Contains(trimmed, "@") && !strings.Contains(rest, "@"):
+	case !strings.Contains(rest, "@"):
 		return scheme + strict(trimmed)
-	case !strings.Contains(authority, "@") && hostOnly.MatchString(authority):
-		return scheme + strict(trimmed)
-	case strings.Contains(trimmed, "@"):
-		return scheme + strict(trimmed[strings.LastIndex(trimmed, "@")+1:])
+	case strings.Contains(rest[len(trimmed):], "@"):
+		// an "@" after the first "?" or "#" may end a password that holds one of them, or be an email address
+		return scheme + "redacted"
+	case !strings.Contains(authority, "@") && hostOnly.MatchString(authority) && !strings.Contains(trimmed[len(authority):], ":"):
+		return scheme + strict(trimmed) // an "@" in the path
 	default:
-		return scheme + strictHost(trimmed)
+		return scheme + strict(trimmed[strings.LastIndex(trimmed, "@")+1:])
 	}
 }
 
@@ -96,24 +106,16 @@ func isScheme(s string) bool {
 	return s != ""
 }
 
-const hostPattern = `(?:[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])`
+const hostPattern = `(?:[\p{L}\p{N}](?:[\p{L}\p{N}._-]*[\p{L}\p{N}])?|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?:%25[A-Za-z0-9._~-]+)?\])`
 
 var (
-	strictAddress = regexp.MustCompile(`^` + hostPattern + `(?::[0-9]{1,5})?(?:/[^?#]*)?`)
-	strictHostRe  = regexp.MustCompile(`^` + hostPattern)
+	strictAddress = regexp.MustCompile(`^` + hostPattern + `(?::[0-9]{1,5})?(?:/[^?#\s\x00-\x1f\x7f]*)?`)
 	hostOnly      = regexp.MustCompile(`^` + hostPattern + `$`)
 )
 
 // strict is the part of x that matches the grammar of an address, which is all that is shown of it.
 func strict(x string) string {
 	if m := strictAddress.FindString(x); m != "" {
-		return m
-	}
-	return "redacted"
-}
-
-func strictHost(x string) string {
-	if m := strictHostRe.FindString(x); m != "" {
 		return m
 	}
 	return "redacted"
