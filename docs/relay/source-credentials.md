@@ -63,10 +63,15 @@ These are the cases where showing a name and hiding a credential cannot both hol
 - A relative path with an `@` that starts with `./` or `../`, and a Windows path with an `@`, is shortened to what
   follows it. A host that ends in a dot is shown without the dot, and a path ends at the first blank. `file:` with
   an `@` or a second `:` is shown as `file:redacted`; a drive path after it (`file:C:/flags.json`) is shown as it is.
-- A password without a user and a colon that holds `/` (`https://pw/x@host`, `https://pw/x?y@host`), and a userinfo
-  without a colon that reads as a bracketed, valid IPv6 address followed by `/` (user `[1:2:3:4:5:6:7`, password
-  `8]/pw`), cannot be told from a host with a path and are shown as they are. A bracket that is no IPv6 address
-  (`https://[::1:]/pw@host/f`) is not a host: that one is shown as `https://host/f`.
+- A password without a user and a colon that holds `/` (`https://pw/x@host`) cannot be told from a host with a path
+  and is shown as it is. So is one that goes on with `?` or `#` (`https://pw/x?y@host` is shown as `https://pw/x`,
+  `https://pw/x#y@host` the same); before #385 these two were shown as `https://redacted`.
+- A user name that opens a bracket and a password that closes it, when the two joined by `:` read as a valid IPv6
+  address followed by `/`, cannot be told from a host with a path and are shown as they are (user `[::1`, password
+  `2]/pw` gives `https://[::1:2]/pw@host/f`). A join that is no IPv6 address (user `[::1`, password `]/pw`) is not a
+  host: it is shown as `https://host/f`.
+- A `:` in the path before an `@` in the query keeps the query `@` as a possible end of a password:
+  `https://host/pkg:1.json?user=me@corp.com` is shown as `https://redacted`.
 - A source that the parser rejects is shown by the same rule, so a rejected `user:pw://x@host` is shown as `host`.
 
 The metric label of a source without query, fragment and credentials is what it has always been.

@@ -207,11 +207,11 @@ func FuzzRedactURIKeepsAPlainName(f *testing.F) {
 	f.Add("host", "a", "x=a@b#c@d", false, true)
 	f.Fuzz(func(t *testing.T, host, seg, query string, scope, drive bool) {
 		for _, r := range host + seg {
-			if r == '?' || r == '#' || r == '/' || r == '@' || r == ':' || r == '\\' || r <= ' ' || r == 0x7f || r == 0xfffd {
+			if r == '?' || r == '#' || r == '/' || r == '@' || r == '\\' || r <= ' ' || r == 0x7f || r == 0xfffd {
 				t.Skip()
 			}
 		}
-		if !strings.HasPrefix(query, "") || strings.Contains(query, ":") || strings.ContainsAny(query, "?#") || seg == "" {
+		if strings.Contains(query, ":") || strings.ContainsAny(query, "?#") || seg == "" {
 			t.Skip()
 		}
 		if !regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]*[\p{L}\p{M}\p{N}]$`).MatchString(host) {
@@ -222,9 +222,13 @@ func FuzzRedactURIKeepsAPlainName(f *testing.F) {
 			path = "/@scope" + path
 		}
 		want := "https://" + host + path
-		require.Equal(t, want, RedactURI(want+"?"+query+"@x.example"), "email in a query")
+		if strings.Contains(seg, ":") { // a ":" before the "@" is where a password would be
+			require.Equal(t, "https://redacted", RedactURI(want+"?"+query+"@x.example"), "email in a query")
+		} else {
+			require.Equal(t, want, RedactURI(want+"?"+query+"@x.example"), "email in a query")
+		}
 		require.Equal(t, want, RedactURI(want))
-		if drive {
+		if drive && !strings.Contains(seg, ":") {
 			require.Equal(t, "file:C:/"+seg, RedactURI("file:C:/"+seg))
 		}
 	})

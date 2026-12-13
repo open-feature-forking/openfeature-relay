@@ -180,6 +180,11 @@ func TestNoSourceCredentialLeavesTheRuntime(t *testing.T) {
 		waitCtx, giveUp := context.WithTimeout(context.Background(), 20*time.Millisecond)
 		seen.WriteString(fmt.Sprint(rt.WaitAccepted(waitCtx, source, "never")) + "\n")
 		giveUp()
+		rt.mu.Lock() // a wait that cannot take the lock ends on its context before it reads anything
+		lockCtx, lockGiveUp := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		seen.WriteString(fmt.Sprint(rt.WaitAccepted(lockCtx, source, "never")) + "\n")
+		lockGiveUp()
+		rt.mu.Unlock()
 	}
 	metrics, err := recorder.Collect(context.Background())
 	require.NoError(t, err)
