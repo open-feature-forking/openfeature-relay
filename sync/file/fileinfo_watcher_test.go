@@ -347,3 +347,18 @@ func Test_fileInfoWatcher_update_replacementWithOlderMtime(t *testing.T) {
 		})
 	}
 }
+
+type failingStatFile struct{ closed int }
+
+func (f *failingStatFile) Stat() (fs.FileInfo, error) { return nil, errors.New("stat failed") }
+func (f *failingStatFile) Close() error               { f.closed++; return nil }
+
+func TestStatAndCloseClosesWhenStatFails(t *testing.T) {
+	f := &failingStatFile{}
+	if _, err := statAndClose("x", f); err == nil {
+		t.Fatal("want the stat error")
+	}
+	if f.closed != 1 {
+		t.Fatalf("file closed %d times, want 1", f.closed)
+	}
+}
