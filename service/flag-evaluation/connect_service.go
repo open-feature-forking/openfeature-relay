@@ -153,6 +153,9 @@ func NewConnectService(
 }
 
 // Serve serves services with provided configuration options
+// idleTimeout only bounds connections holding no streams, so it can be generous.
+const idleTimeout = 5 * time.Minute
+
 func (s *ConnectService) Serve(ctx context.Context, svcConf service.Configuration) error {
 	g, gCtx := errgroup.WithContext(ctx)
 	s.readinessEnabled = true
@@ -267,7 +270,9 @@ func (s *ConnectService) setupHandler(svcConf service.Configuration) {
 	s.server = &http.Server{
 		ReadHeaderTimeout: time.Second,
 		// slowloris/slow-client DoS protection; safe for server streams
-		ReadTimeout:    5 * time.Second,
+		ReadTimeout: 5 * time.Second,
+		// Must be set: http2.ConfigureServer otherwise promotes ReadTimeout to the h2 idle timeout (#370).
+		IdleTimeout:    idleTimeout,
 		Handler:        svcHandler,
 		MaxHeaderBytes: int(svcConf.MaxRequestHeaderBytes),
 		// Cipher suites and curves are left unset; FIPS mode filters them.
