@@ -63,6 +63,10 @@ These are the cases where showing a name and hiding a credential cannot both hol
 
 The metric label of a source without query, fragment and credentials is what it has always been.
 
+This list names the known shapes whose name differs from the URI. Other edge shapes can differ too (for example
+`https://host/@scope/pkg:1.json`, a host in a decomposed Unicode form, or `file:C:/flags.json`); they are tracked in
+[#385](https://github.com/open-feature-forking/openfeature-relay/issues/385).
+
 ## Redirects of an http source
 
 An http source follows redirects. The headers of `headers` and `headersFrom`, `Authorization` and the OAuth token go to the
