@@ -48,7 +48,7 @@ func TestReleaseFilesAreUnchanged(t *testing.T) { // ReleaseConfiguration.test_r
 
 // K3: the Dockerfiles of flagd and flagd-proxy. A new hash for flagd-proxy means re-recording its image configuration.
 var dockerfilesPinned = map[string]string{
-	"flagd/build.Dockerfile":       "f68b1287aaf98cfb99807a0ddf16a9072c57ee2724732c2cf64a573b26ed3fb1",
+	"flagd/build.Dockerfile":       "0f62de7a8fddbfd03fa52fbe23966ea289698304f1bb571675585639c906422c",
 	"flagd-proxy/build.Dockerfile": "f15a49c4a0e772847b56d8c3aada110d052558516b6296fc48d99fdb97c0cb19",
 }
 
