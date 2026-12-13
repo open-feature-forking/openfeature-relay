@@ -50,6 +50,7 @@ import (
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/events"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/service"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/telemetry"
 	corsmw "github.com/open-feature-forking/openfeature-relay/service/transport/middleware/cors"
@@ -134,12 +135,14 @@ func (Factory) Create(s service.Settings) (service.Endpoint, error) {
 	// CORS, then the distribution's middleware, then the telemetry provider's instrumentation, as the other HTTP
 	// endpoints order them.
 	tp := s.TelemetryProvider()
+	h = panics.HTTP(h, s.Logger, panics.HTTPCounter(tp))
 	h = tp.HTTPServerMetrics(h, telemetry.HTTPMetricsOptions{Service: cfg.serviceName, Route: Path})
 	h = tp.HTTPServerSpans(h, "flagd.event-collector")
 	h = s.WrapHTTP(h)
 	h = corsmw.New(cfg.cors).Handler(h)
 
 	e.server = &http.Server{
+		ErrorLog:          panics.ErrorLog(s.Logger),
 		Addr:              fmt.Sprintf(":%d", cfg.port),
 		Handler:           h,
 		ReadHeaderTimeout: 3 * time.Second,

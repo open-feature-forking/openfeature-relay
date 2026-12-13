@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync/polling"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/utils"
@@ -40,6 +41,8 @@ type Options struct {
 	// SourceType is the type recorded in the sync metrics.
 	SourceType string
 	Metrics    sync.MetricsRecorder
+	// Panics counts the panics of fetch triggers that were contained; nil counts nothing.
+	Panics *panics.Counter
 	// Interval is the base of the retry backoff; zero means DefaultInterval seconds.
 	Interval time.Duration
 	// Timeout is the deadline of a fetch; zero means the greater of Interval and 30 seconds.
@@ -61,6 +64,8 @@ type Provider struct {
 	pending chan struct{}
 	ready   atomic.Bool
 
+	panicLog panics.Throttle
+
 	lastContact atomic.Int64 // unix nanoseconds of the last successful fetch; zero before the first
 }
 
@@ -79,11 +84,12 @@ func New(opts Options) *Provider {
 	}
 	opts.Logger = opts.Logger.WithFields(zap.String("component", "sync"), zap.String("sync", opts.SourceType))
 	return &Provider{
-		opts:    opts,
-		shown:   secret.SourceName(opts.Source),
-		backoff: polling.Backoff{Interval: interval},
-		timeout: timeout,
-		pending: make(chan struct{}, 1),
+		opts:     opts,
+		panicLog: panics.Throttle{Interval: time.Minute},
+		shown:    secret.SourceName(opts.Source),
+		backoff:  polling.Backoff{Interval: interval},
+		timeout:  timeout,
+		pending:  make(chan struct{}, 1),
 	}
 }
 
@@ -173,6 +179,13 @@ loop:
 	return nil
 }
 
+// contained counts a panic of a component and logs it once: its type, its message with the URIs redacted, the stack.
+func (p *Provider) contained(component, what string, e *panics.Error) {
+	p.opts.Panics.Add(component)
+	// a component that panics on every fetch is logged in full once, then one line a minute with the count
+	panics.LogRepeated(p.opts.Logger, &p.panicLog, e, fmt.Sprintf("%s of %s panicked", what, p.shown))
+}
+
 func (p *Provider) closeFetcher() {
 	if closer, ok := p.opts.Fetcher.(io.Closer); ok {
 		if err := closer.Close(); err != nil {
@@ -212,7 +225,13 @@ func (p *Provider) runTrigger(ctx context.Context, trigger sync.Trigger) {
 	failures := 0
 	for {
 		started := time.Now()
-		err := trigger.Run(ctx, signal)
+		err := panics.Run(func() error { return trigger.Run(ctx, signal) })
+		var panicked *panics.Error
+		contained := errors.As(err, &panicked)
+		if contained {
+			// one line for the panic; it is a failed run for the backoff below, which logs nothing more
+			p.contained(panics.FetchTrigger, "a fetch trigger", panicked)
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -225,7 +244,9 @@ func (p *Provider) runTrigger(ctx context.Context, trigger sync.Trigger) {
 			// Run returns before ctx is done: the source would stay ready and never be fetched again
 			err = errors.New("the trigger returned before shutdown")
 		}
-		p.opts.Logger.Warn(fmt.Sprintf("a fetch trigger of %s failed, running it again in %s: %v", p.shown, wait, err))
+		if !contained {
+			p.opts.Logger.Warn(fmt.Sprintf("a fetch trigger of %s failed, running it again in %s: %v", p.shown, wait, err))
+		}
 		if !sleep(ctx, wait) {
 			return
 		}
@@ -244,7 +265,10 @@ func (p *Provider) fetch(ctx context.Context, dataSync chan<- sync.DataSync, for
 	if ctx.Err() == nil {
 		for _, trigger := range p.opts.Triggers {
 			if observer, ok := trigger.(sync.OutcomeObserver); ok {
-				observer.Observe(err)
+				var panicked *panics.Error
+				if perr := panics.Run(func() error { observer.Observe(err); return nil }); errors.As(perr, &panicked) {
+					p.contained(panics.FetchTrigger, "the outcome observer of a fetch trigger", panicked)
+				}
 			}
 		}
 	}
@@ -259,7 +283,18 @@ func (p *Provider) fetchLocked(ctx context.Context, dataSync chan<- sync.DataSyn
 
 	fetchCtx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
-	result, err := p.opts.Fetcher.Fetch(fetchCtx, previous)
+	var result sync.FetchResult
+	err := panics.Run(func() (err error) {
+		result, err = p.opts.Fetcher.Fetch(fetchCtx, previous)
+		return err
+	})
+	var panicked *panics.Error
+	if errors.As(err, &panicked) {
+		// nothing of the provider changed before Fetch returned: the fetch failed, and the next signal or the
+		// backoff of the first fetch tries again
+		p.contained(panics.Fetcher, "the fetcher", panicked)
+		return fmt.Errorf("error fetching %s: the fetcher panicked", p.shown)
+	}
 	if err != nil {
 		return fmt.Errorf("error fetching %s: %w", p.shown, err)
 	}

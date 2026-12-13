@@ -725,6 +725,27 @@ func TestLastContactOnUnchangedFetch(t *testing.T) {
 	require.Equal(t, second, r.provider.LastContact(), "a failed fetch is no contact")
 }
 
+// TestPanickingTriggerIsRunAgainWithBackoff: a trigger that panics is a trigger that failed: it is run again after
+// the backoff, the other triggers go on, and the provider keeps fetching.
+func TestPanickingTriggerIsRunAgainWithBackoff(t *testing.T) {
+	var runs atomic.Int32
+	panicking := funcTrigger(func(ctx context.Context, signal func()) error {
+		if runs.Add(1) == 1 {
+			panic("trigger bug")
+		}
+		signal()
+		<-ctx.Done()
+		return nil
+	})
+	var calls atomic.Int32
+	r := start(t, Options{Fetcher: versionedFetcher(&calls), Triggers: []sync.Trigger{panicking}})
+	r.next(t)
+
+	require.Equal(t, `{"flags":{"n2":{}}}`, r.next(t).FlagData, "the restarted trigger signals a fetch")
+	require.GreaterOrEqual(t, runs.Load(), int32(2))
+	require.NoError(t, r.stop(t))
+}
+
 // A trigger that returns nil while ctx is live must not end the source's fetching: it is run again.
 func TestTriggerReturningNilWhileLiveIsRunAgain(t *testing.T) {
 	var runs atomic.Int32

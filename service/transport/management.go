@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c" //nolint:staticcheck // deprecated package, still functionally correct
 	"google.golang.org/grpc"
@@ -132,15 +134,33 @@ func (h *readinessHealth) drain(ctx context.Context) error {
 
 // NewManagementServer returns the server of the management port: /healthz, /readyz, /metrics and the gRPC health
 // service. ready decides /readyz and the status of the gRPC health service alike; a nil metrics handler answers /metrics with 404.
-func NewManagementServer(port uint16, ready func() bool, metrics http.Handler) *http.Server {
-	server, _ := NewDrainableManagementServer(port, ready, metrics)
+func NewManagementServer(port uint16, ready func() bool, metrics http.Handler, opts ...ManagementOption) *http.Server {
+	server, _ := NewDrainableManagementServer(port, ready, metrics, opts...)
 	return server
+}
+
+// ManagementOption configures a management server.
+type ManagementOption func(*managementOptions)
+
+type managementOptions struct {
+	logger  *logger.Logger
+	counter *panics.Counter
+}
+
+// WithPanics has the server recover a panic of one of its handlers, log it and count it (see panics.HTTP), and write
+// the errors of net/http through log with URIs redacted.
+func WithPanics(log *logger.Logger, counter *panics.Counter) ManagementOption {
+	return func(o *managementOptions) { o.logger, o.counter = log, counter }
 }
 
 // NewDrainableManagementServer is NewManagementServer and the function that ends the open gRPC health Watch streams
 // with a final NOT_SERVING; call it before Shutdown, which does not wait for those streams. The server's own
 // Shutdown also ends them, without the wait.
-func NewDrainableManagementServer(port uint16, ready func() bool, metrics http.Handler) (*http.Server, func(context.Context) error) {
+func NewDrainableManagementServer(port uint16, ready func() bool, metrics http.Handler, opts ...ManagementOption) (*http.Server, func(context.Context) error) {
+	var o managementOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
 	srv := grpc.NewServer()
 	health := &readinessHealth{ready: ready, draining: make(chan struct{})}
 	grpc_health_v1.RegisterHealthServer(srv, health)
@@ -169,14 +189,19 @@ func NewDrainableManagementServer(port uint16, ready func() bool, metrics http.H
 		}
 	})
 
+	var served http.Handler = handler
+	if o.logger != nil {
+		served = panics.HTTP(handler, o.logger, o.counter)
+	}
 	server := &http.Server{
+		ErrorLog:          panics.ErrorLog(o.logger),
 		Addr:              fmt.Sprintf(":%d", port),
 		ReadHeaderTimeout: 3 * time.Second,
 		// slowloris/slow-client DoS protection; safe for server streams
 		ReadTimeout: 5 * time.Second,
 		// h2c carries plaintext HTTP/2 for the gRPC health service
 		//nolint:staticcheck // the deprecated package still works; setting Protocols on the server would need more refactoring
-		Handler: h2c.NewHandler(handler, &http2.Server{}),
+		Handler: h2c.NewHandler(served, &http2.Server{}),
 	}
 	server.RegisterOnShutdown(func() { _ = health.drain(context.Background()) })
 	return server, health.drain

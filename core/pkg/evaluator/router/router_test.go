@@ -59,7 +59,7 @@ type delivery struct {
 	sets           map[string][]string
 }
 
-func newStore(t *testing.T, sources []string, deliveries ...delivery) *store.Store {
+func newStore(t testing.TB, sources []string, deliveries ...delivery) *store.Store {
 	t.Helper()
 	st, err := store.NewStore(logger.NewLogger(nil, false), sources)
 	require.NoError(t, err)
@@ -407,4 +407,26 @@ func TestRouterCloseClosesTheEvaluatorsThatCanClose(t *testing.T) {
 	plain, err := New(nil, Route{Format: "a", Evaluator: &fake{name: "plain"}})
 	require.NoError(t, err)
 	require.NoError(t, plain.Close())
+}
+
+// An explicit list answers once for each distinct key, also for a missing key it names twice (#370, item 7).
+func TestRouterExplicitListAnswersOncePerDistinctKey(t *testing.T) {
+	st := newStore(t, []string{"low", "high"},
+		delivery{"a", "low", map[string][]string{"": {"k"}}},
+		delivery{"b", "high", map[string][]string{"": {"b-key"}}},
+	)
+	a := &fake{name: "a", flags: map[string][]string{"k": {""}}}
+	b := &fake{name: "b", flags: map[string][]string{"b-key": {""}}}
+	r, err := New(st, Route{"a", a}, Route{"b", b})
+	require.NoError(t, err)
+
+	got, _, err := r.Evaluate(context.Background(),
+		evaluator.Request{FlagKeys: []string{"missing", "k", "missing", "b-key", "k"}}, nil)
+	require.NoError(t, err)
+	var keys, codes []string
+	for _, res := range got {
+		keys, codes = append(keys, res.FlagKey), append(codes, res.ErrorCode)
+	}
+	require.Equal(t, []string{"missing", "k", "b-key"}, keys)
+	require.Equal(t, []string{model.FlagNotFoundErrorCode, "", ""}, codes)
 }

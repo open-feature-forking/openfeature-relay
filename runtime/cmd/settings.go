@@ -11,6 +11,7 @@ import (
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/distribution"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/telemetry"
+	syncbuilder "github.com/open-feature-forking/openfeature-relay/sync/builder"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 )
@@ -187,6 +188,17 @@ func unsupportedSourceError(err error, uris []string, c distribution.Components)
 		}
 	}
 	return withComponentsHint(err)
+}
+
+// unsupportedProviderError is the error for a source of the configuration whose provider the distribution has no sync
+// provider of. It names the distribution and points to the components command as unsupportedSourceError does, and
+// only for a distribution whose manifest has the hint on; flagd-full keeps the text it always had.
+func unsupportedProviderError(err error) error {
+	var unknown *syncbuilder.UnknownProviderError
+	if !ComponentsHint || !errors.As(err, &unknown) {
+		return err
+	}
+	return withComponentsHint(fmt.Errorf("%w; the distribution %s has no sync provider named %s", err, Distribution, unknown.Provider))
 }
 
 // absentSettingsError returns the error that names every explicit setting none of whose components the distribution

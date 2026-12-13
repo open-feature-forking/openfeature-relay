@@ -12,6 +12,7 @@ import (
 	syncv1 "buf.build/gen/go/open-feature/flagd/grpc/go/flagd/sync/v1/syncv1grpc"
 	rpc "buf.build/gen/go/open-feature/flagd/grpc/go/sync/v1/syncv1grpc"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/panics"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/service"
 	"github.com/open-feature/flagd/flagd-proxy/pkg/service/subscriptions"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -158,6 +159,7 @@ func (s *Server) startMetricsServer() error {
 	})
 
 	s.metricsServer = &http.Server{
+		ErrorLog:          panics.ErrorLog(s.Logger),
 		Addr:              fmt.Sprintf(":%d", s.config.ManagementPort),
 		ReadHeaderTimeout: 3 * time.Second,
 		// slowloris/slow-client DoS protection; safe for server streams
@@ -167,7 +169,7 @@ func (s *Server) startMetricsServer() error {
 		// requires refactoring server construction; the handler still works
 		// correctly, so we keep using it for now.
 		//nolint:staticcheck
-		Handler: h2c.NewHandler(handler, &http2.Server{}),
+		Handler: h2c.NewHandler(panics.HTTP(handler, s.Logger, nil), &http2.Server{}),
 	}
 	if err := s.metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("error returned from metrics server: %w", err)

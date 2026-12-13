@@ -21,7 +21,7 @@ type dropLine struct {
 
 func newDropLines() map[string]*dropLine {
 	lines := map[string]*dropLine{}
-	for _, reason := range []string{ReasonBufferFull, ReasonRetriesExhausted, ReasonPermanent, ReasonShutdown} {
+	for _, reason := range []string{ReasonBufferFull, ReasonRetriesExhausted, ReasonPermanent, ReasonShutdown, ReasonPanic} {
 		lines[reason] = &dropLine{}
 	}
 	return lines
