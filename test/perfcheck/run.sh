@@ -137,16 +137,20 @@ emit() { echo "$1" >>"$RESULTS"; }
 images() {
   ((IMAGES)) || return 0
   log "image sizes"
-  local tag=localhost/relay-399-flagd-minimal:perfcheck rel="ghcr.io/open-feature/flagd:v$FLAGD_VERSION"
-  (cd "$ROOT/builder" && GOWORK=off go run ./cmd/relay-builder \
-    --manifest "$ROOT/distributions/flagd-minimal/manifest.yaml" >>"$OUT/logs/build.log" 2>&1)
-  podman build -q -f "$ROOT/builder/reference/Dockerfile" --build-arg DIST_PATH=distributions/flagd-minimal/build \
-    --build-arg VERSION=0.0.0 --build-arg COMMIT="$(git -C "$ROOT" rev-parse --short HEAD)" --build-arg DATE=perfcheck \
-    -t "$tag" "$ROOT" >>"$OUT/logs/build.log" 2>&1
+  local rel="ghcr.io/open-feature/flagd:v$FLAGD_VERSION" impl tag
   podman pull -q "$rel" >>"$OUT/logs/build.log" 2>&1
   emit "{\"scenario\":\"size\",\"impl\":\"released\",\"round\":0,\"metrics\":{\"image_bytes\":$(podman image inspect --format '{{.Size}}' "$rel")}}"
-  emit "{\"scenario\":\"size\",\"impl\":\"minimal\",\"round\":0,\"metrics\":{\"image_bytes\":$(podman image inspect --format '{{.Size}}' "$tag")}}"
-  podman rmi -f "$tag" >/dev/null 2>&1 || true
+  for impl in $IMPLS; do
+    [[ $impl == released ]] && continue
+    tag=localhost/relay-399-flagd-$impl:perfcheck
+    (cd "$ROOT/builder" && GOWORK=off go run ./cmd/relay-builder \
+      --manifest "$ROOT/distributions/flagd-$impl/manifest.yaml" >>"$OUT/logs/build.log" 2>&1)
+    podman build -q -f "$ROOT/builder/reference/Dockerfile" --build-arg DIST_PATH="distributions/flagd-$impl/build" \
+      --build-arg VERSION=0.0.0 --build-arg COMMIT="$(git -C "$ROOT" rev-parse --short HEAD)" --build-arg DATE=perfcheck \
+      -t "$tag" "$ROOT" >>"$OUT/logs/build.log" 2>&1
+    emit "{\"scenario\":\"size\",\"impl\":\"$impl\",\"round\":0,\"metrics\":{\"image_bytes\":$(podman image inspect --format '{{.Size}}' "$tag")}}"
+    podman rmi -f "$tag" >/dev/null 2>&1 || true
+  done
 }
 
 # --- servers ----------------------------------------------------------------------------------------------------------
