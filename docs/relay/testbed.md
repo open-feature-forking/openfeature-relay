@@ -42,6 +42,7 @@ While the testbed is open to its clients, it does not reset the runtime. It load
 
 `Reset` removes every flag and document in one step, takes the runtime out of readiness, and has every sync provider deliver its full flag configuration again, an unchanged source included.
 It returns when every source is accepted again, or names the sources that were not when the start timeout ends.
+Once every provider has delivered again, `Reset` waits at most 5 s (the time a service endpoint has to stop) for the delivery loops to reach its marker: a configuration format that has not returned from an earlier delivery then fails the `Reset` with `a delivery did not return within 5s` and the sources not accepted, where the start timeout of 10 s used to be the limit.
 A `/start` with another configuration builds a new runtime in the same process instead.
 
 `/change` toggles `changing-flag` in the control module's in-memory state and hands the new document to the target.

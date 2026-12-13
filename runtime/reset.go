@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/sync"
@@ -15,6 +16,15 @@ import (
 // barrierSource is the source of the marker Reset puts on the delivery channel: the delivery loop reaches it only after
 // every delivery queued before it.
 const barrierSource = "runtime:reset-barrier"
+
+// resetBarrierBudget is how long Reset waits for the delivery loops to reach its marker once every sync provider has
+// delivered again: the time a service endpoint has to stop (memberBudget), the runtime's own measure of a call that
+// should have returned. A delivery that has not returned by then is stuck, and Reset says so instead of waiting for its
+// context. A variable so that a test can shorten it.
+var resetBarrierBudget = memberBudget
+
+// errDeliveryStuck is wrapped by the error of a Reset whose delivery loops did not reach its marker in time.
+var errDeliveryStuck = errors.New("a delivery did not return")
 
 // rejection is the last delivery of a source that its configuration format rejected.
 type rejection struct {
@@ -34,7 +44,8 @@ func (r *Runtime) Run(ctx context.Context) error { return r.start(ctx) }
 // Reset removes every flag and document in one step, takes the runtime out of readiness, forgets the versions it has
 // accepted, and has every sync provider deliver its full flag configuration again, a source that has not changed
 // included. It returns when every source has been accepted, or when ctx ends, with an error that names the sources
-// that were not. Concurrent calls run one after the other. The runtime must be running (Run or Start).
+// that were not. Once every provider has delivered, it waits at most resetBarrierBudget for the delivery loops to reach
+// its marker, and a delivery that has not returned by then fails the call with errDeliveryStuck. Concurrent calls run one after the other. The runtime must be running (Run or Start).
 func (r *Runtime) Reset(ctx context.Context) error {
 	r.resetMu.Lock()
 	defer r.resetMu.Unlock()
@@ -91,7 +102,12 @@ func (r *Runtime) Reset(ctx context.Context) error {
 	// a delivery queued before the wipe may have been accepted after it; once the loop has passed the marker, every
 	// delivery queued before the reload has been, and the reload was the last
 	if err == nil {
-		err = r.awaitBarrier(runCtx, deliveries, stopped)
+		barrierCtx, cancelBarrier := context.WithTimeout(runCtx, resetBarrierBudget)
+		err = r.awaitBarrier(barrierCtx, deliveries, stopped)
+		cancelBarrier()
+		if errors.Is(err, context.DeadlineExceeded) && runCtx.Err() == nil {
+			err = fmt.Errorf("%w within %s, a configuration format may be stuck", errDeliveryStuck, resetBarrierBudget)
+		}
 	}
 	if err == nil {
 		select {
@@ -121,13 +137,15 @@ func (r *Runtime) awaitBarrier(ctx context.Context, deliveries []chan sync.DataS
 	r.mu.Lock()
 	r.barrier = barrier
 	r.barrierLeft = len(deliveries)
+	r.barrierGen++
+	generation := strconv.FormatUint(r.barrierGen, 10)
 	r.mu.Unlock()
 	if len(deliveries) == 0 {
-		r.passBarrier()
+		r.passBarrier(generation)
 	}
 	for _, ch := range deliveries {
 		select {
-		case ch <- sync.DataSync{Source: barrierSource}:
+		case ch <- sync.DataSync{Source: barrierSource, Version: generation}:
 		case <-stopped:
 			return errRunStopped
 		case <-ctx.Done():
@@ -144,11 +162,12 @@ func (r *Runtime) awaitBarrier(ctx context.Context, deliveries []chan sync.DataS
 	}
 }
 
-// passBarrier is a delivery loop's answer to the marker; the barrier passes with the last one.
-func (r *Runtime) passBarrier() {
+// passBarrier is a delivery loop's answer to the marker of one Reset; the barrier passes with the last one. A marker of
+// an earlier Reset, which gave up while it was still queued behind a stuck delivery, answers nothing.
+func (r *Runtime) passBarrier(generation string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.barrier == nil {
+	if r.barrier == nil || generation != strconv.FormatUint(r.barrierGen, 10) {
 		return
 	}
 	if r.barrierLeft--; r.barrierLeft <= 0 {
