@@ -49,6 +49,7 @@ You can also choose to run a Kubernetes service in front of a deployment with mu
 ### systemd
 
 A systemd wrapper is available [here](https://github.com/open-feature/flagd/blob/main/systemd/flagd.service).
+The unit in this repository (`systemd/flagd.service`, installed by `make install`) runs flagd as a dynamic, unprivileged user with a read-only file system apart from a private `/tmp`: put the flag configuration under `/etc/flagd`, readable by everyone, and use a port above 1023.
 
 ## Summary
 

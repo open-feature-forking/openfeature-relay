@@ -123,6 +123,10 @@ accepted:
     item: "Nested `$ref`s (an evaluator that refers to another) always resolve"
     change: correctness-fix
     covered_by: ["configformat/flagd TestNestedRefsAlwaysResolve", "configformat/flagd TestIdenticalDeliveriesKeepOneVersion", "configformat/flagd TestRefNamesWithEscapedCharactersResolve"]
+  - kind: "#78"
+    item: "The systemd unit runs flagd as an unprivileged, sandboxed user"
+    change: security-fix
+    covered_by: ["test/release TestSystemdUnitIsSandboxed"]
   - kind: known-break
     item: "go install github.com/open-feature/flagd/flagd@<version> fails: flagd/go.mod carries local replace directives"
     owner: UC-012
