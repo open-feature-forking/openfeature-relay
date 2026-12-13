@@ -258,7 +258,7 @@ var startCmd = &cobra.Command{
 		}
 		rt, err := fromConfig(logger, Version, cfg, components)
 		if err != nil {
-			rtLogger.Fatal(err.Error())
+			rtLogger.Fatal(unsupportedProviderError(err).Error())
 		}
 
 		if err := rt.Start(); err != nil {
