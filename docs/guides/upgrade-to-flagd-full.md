@@ -154,6 +154,22 @@ Plaintext HTTP/2 on the evaluation endpoint already behaved this way.
 The read timeouts, which protect against slow clients, are unchanged.
 A load balancer or proxy that counts on the server closing idle connections should have its own idle timeout.
 
+#### A `file` source reloads a file that was replaced or rewritten without a newer modification time
+
+**Correctness fix.** Released flagd's polling file watcher reports a change only when the modification time grows or the mode changes, so a rewrite that kept the time was never seen.
+
+When flagd polls a file with `os.Stat` (the timer-based watcher, used where `fsnotify` is not available), it now also reloads the file when its size changes or when the path points to another file, such as after a rename over it.
+A copy that keeps the modification time (`cp -p`, `rsync -t`) is therefore picked up, where flagd kept serving the old flags.
+An in-place rewrite of the same size that also keeps the modification time is still not seen.
+
+#### A configuration format that does not return stalls only the source it serves
+
+**Correctness fix.** Before, every source shared one delivery loop, so one stuck delivery held back all of them.
+
+Each source now delivers on its own goroutine, in order.
+A configuration format that blocks stalls only the sources that deliver to it: the other sources, their readiness and their changes go on.
+The deliveries of one source stay in order.
+
 #### A panicking HTTP handler answers 500 instead of dropping the connection
 
 **Deliberate deviation.** Dropping the connection is `net/http`'s default and defensible; the relay answers 500 on purpose.

@@ -8,7 +8,7 @@
 **Secondary Actors:** none  
 **Goal:** Build and run a distribution that evaluates flagd flags with the WASM evaluator in place of the JsonLogic evaluator, so that clients get the answers of flagd-evaluator with everything else of flagd unchanged.  
 **Trigger:** Distribution Builder wants to serve flagd flags with flagd-evaluator ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338))  
-**Status:** Draft  
+**Status:** Implemented  
 
 **Requirements:** [FR-064](../requirements.md)
 
@@ -106,7 +106,7 @@ The WASM evaluator implements `io.Closer`; the runtime closes it when the distri
 
 ## Accepted Test Gaps
 
-This use case is `Draft` until the pull request that adds it is merged; it then moves to `Implemented`, or to `Tested` if the gaps below are accepted with their owners ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338)).
+This use case is `Implemented`: the pull request that adds it is merged ([#372](https://github.com/open-feature-forking/openfeature-relay/pull/372)). The evaluator stays experimental (BR-001). It moves to `Tested` when the gaps below are accepted with their owners ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338)).
 [TC-010](../test_cases/TC-010-flagd-flags-through-the-wasm-evaluator.md) covers the main success scenario and A1 to A4 with automated tests that run on every pull request.
 These parts stay open, each with its owner:
 

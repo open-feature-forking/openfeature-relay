@@ -155,6 +155,14 @@ accepted:
     change: correctness-fix
     covered_by: ["service/flag-evaluation TestIdleConnectionOutlivesReadTimeout", "service/ofrep TestIdleKeepAliveConnectionOutlivesReadTimeout"]
   - kind: "#78"
+    item: "A `file` source reloads a file that was replaced or rewritten without a newer modification time"
+    change: correctness-fix
+    covered_by: ["sync/file Test_fileInfoWatcher_update_replacementWithOlderMtime"]
+  - kind: "#78"
+    item: "A configuration format that does not return stalls only the source it serves"
+    change: correctness-fix
+    covered_by: ["runtime TestStuckFormatDoesNotStallOtherSources", "runtime TestStuckFormatHoldsBackOnlyItsOwnSource"]
+  - kind: "#78"
     item: "A panicking HTTP handler answers 500 instead of dropping the connection"
     change: deliberate-deviation
     covered_by: ["core/pkg/panics TestHTTPAnswers500WithoutThePanicTextAndLogsOneRedactedLine", "core/pkg/panics TestHTTPAbortsARequestThatHasStarted"]
