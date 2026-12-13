@@ -150,14 +150,61 @@ func buildNative(t *testing.T, contextDir string, extra []string) (string, error
 	return out + pushed, err
 }
 
+// imageTag names a local image for one call: another run of the tests on the same engine, or a second call in this
+// run, neither builds over it nor removes it with its cleanup.
+func imageTag(name string, fips bool) string {
+	variant := "standard"
+	if fips {
+		variant = "fips"
+	}
+	return fmt.Sprintf("relay-image-test/%s-%d-%d:%s", name, os.Getpid(), time.Now().UnixNano(), variant)
+}
+
+// readOnlyArgs makes the root filesystem read-only. Docker leaves /tmp, /run and /dev/shm out of it only when asked;
+// podman mounts a writable tmpfs on them unless told not to.
+func readOnlyArgs() []string {
+	if filepath.Base(engine) == "podman" {
+		return []string{"--read-only", "--read-only-tmpfs=false"}
+	}
+	return []string{"--read-only"}
+}
+
+// waitListening waits until flagd reports that it listens. A container that has stopped, or a wait that runs out,
+// fails with the container's logs.
+func waitListening(t *testing.T, name string) {
+	t.Helper()
+	probe := func() (string, bool) {
+		logs, _ := run(t, "", nil, engine, "logs", name)
+		state, err := run(t, "", nil, engine, "inspect", "--format", "{{.State.Running}}", name)
+		return logs, err != nil || strings.TrimSpace(state) == "true"
+	}
+	require.NoError(t, awaitListening(probe, 30*time.Second, 200*time.Millisecond))
+}
+
+// awaitListening polls probe, which returns the container's logs and whether it still runs. A container that has
+// stopped, or a wait that runs out, is an error that carries the logs.
+func awaitListening(probe func() (logs string, running bool), timeout, tick time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		logs, running := probe()
+		if strings.Contains(logs, "listening at") {
+			return nil
+		}
+		if !running {
+			return fmt.Errorf("flagd stopped before it listened; container logs:\n%s", logs)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("flagd did not listen within %s; container logs:\n%s", timeout, logs)
+		}
+		time.Sleep(tick)
+	}
+}
+
 // loadLocal builds the image for the local platform into the local Docker (A2) and returns its tag.
 func loadLocal(t *testing.T, name, distPath string, fips bool) string {
 	t.Helper()
 	requireDocker(t)
-	tag := "relay-image-test/" + name + ":standard"
-	if fips {
-		tag = "relay-image-test/" + name + ":fips"
-	}
+	tag := imageTag(name, fips)
 	out, err := buildx(t, repoRoot(t), append(buildArgs(distPath, fips), "--platform", "linux/"+runtime.GOARCH, "--load", "-t", tag)...)
 	require.NoError(t, err, out)
 	t.Cleanup(func() { _ = exec.Command(engine, "rmi", "--force", tag).Run() })
@@ -327,15 +374,13 @@ func TestReferenceImageStopsCleanlyReadOnly(t *testing.T) {
 		[]byte(`{"flags":{"f":{"state":"ENABLED","variants":{"on":true},"defaultVariant":"on"}}}`), 0o644)) //nolint:gosec // read by the image's user
 
 	name := fmt.Sprintf("relay-image-test-stop-%d-%d", os.Getpid(), time.Now().UnixNano())
-	out, err := run(t, "", nil, engine, "run", "--detach", "--read-only", "--name", name,
-		"-v", flags+":/flags:ro,z", tag, "start", "--uri", "file:/flags/flags.json")
+	args := append([]string{"run", "--detach"}, readOnlyArgs()...)
+	out, err := run(t, "", nil, engine, append(args, "--name", name,
+		"-v", flags+":/flags:ro,z", tag, "start", "--uri", "file:/flags/flags.json")...)
 	require.NoError(t, err, out)
 	t.Cleanup(func() { _ = exec.Command(engine, "rm", "--force", name).Run() })
 
-	require.Eventually(t, func() bool {
-		logs, _ := run(t, "", nil, engine, "logs", name)
-		return strings.Contains(logs, "listening at")
-	}, 30*time.Second, 200*time.Millisecond, "flagd starts on a read-only root filesystem")
+	waitListening(t, name)
 
 	began := time.Now()
 	// the grace period is longer than the budget, so that a process which ignores SIGTERM is not mistaken for a clean stop
