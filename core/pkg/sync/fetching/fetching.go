@@ -232,7 +232,7 @@ func (p *Provider) runTrigger(ctx context.Context, trigger sync.Trigger) {
 			// one line for the panic; it is a failed run for the backoff below, which logs nothing more
 			p.contained(panics.FetchTrigger, "a fetch trigger", panicked)
 		}
-		if ctx.Err() != nil || err == nil {
+		if ctx.Err() != nil {
 			return
 		}
 		if time.Since(started) >= healthyRun {
@@ -240,6 +240,10 @@ func (p *Provider) runTrigger(ctx context.Context, trigger sync.Trigger) {
 		}
 		failures++
 		wait := p.backoff.Retry(failures)
+		if err == nil {
+			// Run returns before ctx is done: the source would stay ready and never be fetched again
+			err = errors.New("the trigger returned before shutdown")
+		}
 		if !contained {
 			p.opts.Logger.Warn(fmt.Sprintf("a fetch trigger of %s failed, running it again in %s: %v", p.shown, wait, err))
 		}

@@ -55,7 +55,7 @@ type FetchResult struct {
 // Trigger tells the fetcher of a source to fetch. It never fetches and never delivers a flag configuration itself.
 type Trigger interface {
 	// Run calls signal each time the trigger's change signal arrives, until ctx is done. signal never blocks. Run
-	// returns nil on shutdown. A returned error is logged and Run is called again after a backoff, while the other
+	// returns nil on shutdown only: a nil return while ctx is live is treated like an error. A returned error is logged and Run is called again after a backoff, while the other
 	// triggers of the source keep running; a trigger therefore reconnects to its change signal by itself or returns an
 	// error.
 	Run(ctx context.Context, signal func()) error
