@@ -121,6 +121,24 @@ Before, a panic in such a goroutine ended the process.
 A supervisor that relied on that exit to restart flagd should watch the log line or `feature_flag.flagd.panics_recovered{component}` instead: a trigger that keeps panicking leaves its source ready on its last flags until `staleAfter`, so readiness does not show it.
 A panic in a configuration format still ends flagd at once, with exit code 2.
 
+#### Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect
+
+An `http` source sends its configured headers, its `Authorization` header and its OAuth token to the host of the source only.
+When the upstream redirects to another host, to a subdomain of the source's host, or from https to http on the same host, the request that follows goes out without them.
+A redirect to another port of the same host keeps them.
+Redirects are still followed.
+Before, flagd sent the configured headers and the OAuth token on every redirect, and `Authorization` to a subdomain.
+A source whose upstream redirects to a subdomain stops authenticating: configure the source with the URI it redirects to.
+
+#### Source names in logs and errors carry no userinfo, query or fragment
+
+A source is shown by its URI without userinfo, query and fragment: in log lines, startup errors, the `feature_flag.source` span attribute, the `source` of the configuration change event and so of the webhook body, and the flag sync "documents match" error (`InvalidArgument`, HTTP 400).
+Two sources that differ only in those parts are told apart by ` (source N)`, with N the position in the configuration.
+Before, flagd showed the URI as configured.
+The query of a blob source (`s3://bucket?region=x`) is no longer repeated in its startup errors.
+The selector key does not change: a client sends `source=<uri>` as configured, credentials included.
+Credentials belong in `headersFrom`, not in the URI; [Source credentials](../relay/source-credentials.md) lists the shapes whose shown name differs from the URI.
+
 #### OFREP `flagConfigEtag` values change
 
 The values are opaque, so clients that only send them back are not affected.

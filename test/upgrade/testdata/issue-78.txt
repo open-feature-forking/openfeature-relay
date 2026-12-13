@@ -34,12 +34,15 @@ flagd built from this repository is a drop-in replacement for today's flagd: int
 - [ ] Idle evaluation and OFREP connections stay open for up to 5 minutes: flagd closes them after 5 s (HTTP/2 over TLS on the evaluation endpoint, HTTP/1.1 keep-alive on OFREP), and the flag sync endpoint already kept them 5 minutes (#370, #389).
 - [ ] A panicking HTTP handler answers 500 instead of dropping the connection: the client gets the text `internal server error` and no panic text, where it saw EOF (#370, #382).
 - [ ] Panics of event sinks, fetch triggers and fetchers are contained: they no longer end the process; the panic is logged in full with its stack once, then one line a minute with the count, the sink drops its batch, the trigger runs again with backoff and the fetch counts as failed, and flagd keeps serving, where a panic in such a goroutine ended flagd (#370, #382).
+- [ ] Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect: a redirect to another host, to a subdomain, or from https to http on the same host no longer carries them, where flagd sent the configured headers and the OAuth token on any redirect and `Authorization` to a subdomain (#362, #380).
+- [ ] Source names in logs and errors carry no userinfo, query or fragment: the same holds for startup errors, the `feature_flag.source` span attribute, the configuration change event and the webhook body, and the flag sync "documents match" error, where flagd showed the URI as configured; the selector key stays the URI as configured (#362, #380).
 
 **Unchanged and pinned by tests:** CLI flags, ports, endpoints, management paths and status codes, payloads, metric and span names. Tick an item once the migration guide covers it.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 Provider migration is a follow-up (#156); this list stays the input for its migration guide.
+
 
 
 

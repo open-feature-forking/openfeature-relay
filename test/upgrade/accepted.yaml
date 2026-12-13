@@ -125,3 +125,9 @@ accepted:
   - kind: "#78"
     item: "Panics of event sinks, fetch triggers and fetchers are contained"
     covered_by: ["core/pkg/eventsink TestPanickingDeliverDropsTheBatchAndGoesOn", "core/pkg/sync/fetching TestPanickingTriggerIsRunAgainWithBackoff", "core/pkg/sync/fetching TestFetcherPanicIsAFailedFetch"]
+  - kind: "#78"
+    item: "Configured headers, `Authorization` and the OAuth token go only to the source's own host on a redirect"
+    covered_by: ["sync/http TestRedirectToAnotherHostDropsTheSecrets", "sync/http TestRedirectToAnotherHostDropsTheOAuthToken", "sync/http TestRedirectGuardRule", "sync/http TestRedirectOnTheSameHostKeepsTheSecrets"]
+  - kind: "#78"
+    item: "Source names in logs and errors carry no userinfo, query or fragment"
+    covered_by: ["runtime TestNoSourceCredentialLeavesTheRuntime", "runtime TestSourceCredentialsStayOutOfSpansAndLogs", "runtime TestChangeEventCarriesTheSourceKey", "eventsink/webhook TestPostedSourceHoldsNoCredential", "service/flag-sync TestAmbiguousDocumentsErrorHoldsNoSourceCredential", "core/pkg/secret TestRedactURIShapes"]
