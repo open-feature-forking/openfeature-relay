@@ -190,6 +190,20 @@ Without `--debug` such a request writes no line, today and before.
 The response to the client does not change, and a bulk response still reports every failed flag.
 An alert on those ERROR lines no longer fires; count the failed evaluations with the evaluation metrics instead.
 
+#### Under `--debug`, the schema warning is logged once per changed document of a source
+
+**Deliberate deviation.** Released flagd logs "flag definition does not conform to the schema; validation errors: …" on every delivery of a document that violates the schema.
+That includes the same document delivered again, by a recycled gRPC stream or a poll.
+Under `--debug` the relay logs it when a source delivers a document that differs from the one it delivered last.
+A source that delivers the same document again logs no new warning, and the warning comes back when the document changes.
+The reason: the warning is one entry of hundreds of kilobytes for a large flag set, and under `--debug` every evaluation waits on the log output while it is written.
+On a throttled log sink, such as journald under podman, a stream recycled every few seconds held evaluations for seconds (#431).
+
+Without `--debug`, nothing changes: every delivery logs the warning, as in released flagd.
+The flags are accepted as before; only the repeated warning is gone.
+A check that expects the warning after every recycle or poll under `--debug` now sees it once per change of the document.
+To see the warning again, restart flagd or change the document.
+
 #### A panicking HTTP handler answers 500 instead of dropping the connection
 
 **Deliberate deviation.** Dropping the connection is `net/http`'s default and defensible; the relay answers 500 on purpose.
