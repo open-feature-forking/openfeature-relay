@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: upstream-check
+  cancel-in-progress: false
+
 jobs:
   check:
     if: github.repository == 'open-feature-forking/openfeature-relay'
@@ -28,5 +32,6 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
       - name: Open, update or close the tracking issue
         run: .github/scripts/upstream-check.sh

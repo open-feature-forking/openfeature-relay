@@ -28,7 +28,9 @@ while IFS=$'\t' read -r sha subject; do
   if [[ $subject =~ ^fix(\(.*\))?!?: ]]; then flag=" **fix**"
   elif [[ $subject =~ ^perf(\(.*\))?!?: ]]; then flag=" **perf**"
   elif [[ $subject =~ ([Ss]ecurity|CVE-[0-9]|GHSA-) ]]; then flag=" **security**"; fi
-  commits+="- \`${sha}\` ${subject}${flag}"$'\n'
+  # in a code span, so the issue cannot mention a user (@name) or link this repository's #n; a backtick would end the span
+  safe=${subject//\`/"'"}
+  commits+="- \`${sha}\` \`${safe}\`${flag}"$'\n'
   count=$((count + 1))
 done < <(git log --no-merges --format='%h%x09%s' HEAD..refs/upstream/main)
 
@@ -46,10 +48,12 @@ fi
 body="${marker}"$'\n'"Upstream \`open-feature/flagd\` has $count commit(s) and $(printf '%s' "$releases" | grep -c . || true) release tag(s) that \`main\` does not contain. Merge \`upstream/main\` into a branch from \`main\` (CLAUDE.md); this issue closes itself when the check finds nothing left."$'\n'
 [ -z "$releases" ] || body+=$'\n'"### Releases not merged"$'\n\n'"$releases"
 [ "$count" -eq 0 ] || body+=$'\n'"### Commits not merged ($count)"$'\n\n'"$commits"
-[ -z "${RUN_URL:-}" ] || body+=$'\n'"Checked by ${RUN_URL}"$'\n'
 
+# the run link changes every run, so it is kept out of the comparison below
+body_with_run=$body
+[ -z "${RUN_URL:-}" ] || body_with_run+=$'\n'"Checked by ${RUN_URL}"$'\n'
 if [ -z "$number" ]; then
-  gh issue create --title "$title" --body "$body"
-elif [ "$(gh issue view "$number" --json body --jq .body | tr -d '\r')" != "${body%$'\n'}" ]; then
-  gh issue edit "$number" --body "$body"
+  gh issue create --title "$title" --body "$body_with_run"
+elif [ "$(gh issue view "$number" --json body --jq .body | tr -d '\r' | grep -v '^Checked by ')" != "${body%$'\n'}" ]; then
+  gh issue edit "$number" --body "$body_with_run"
 fi
