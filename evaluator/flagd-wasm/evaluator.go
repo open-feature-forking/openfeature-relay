@@ -51,7 +51,7 @@ func New(log *logger.Logger, st *store.Store) (*Evaluator, error) {
 func newEvaluator(
 	log *logger.Logger, st *store.Store, onForget func(...fe.PreparedFlag), cacheDir string,
 ) (*Evaluator, error) {
-	opts := []fe.Option{fe.WithPermissiveValidation()}
+	opts := []fe.Option{fe.WithPermissiveValidation(), fe.WithPoolMin(1)}
 	var cache wazero.CompilationCache
 	if cacheDir != "" {
 		var err error
