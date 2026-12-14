@@ -42,12 +42,14 @@ After every change of the store's flags it forgets (`Forget`) the prepared forms
 One evaluator serves every source, flag set and selector of the store.
 
 The evaluator holds a pool of WebAssembly instances and a goroutine that watches the store; the runtime closes it at shutdown.
+The pool keeps one instance when idle and grows to `GOMAXPROCS` instances while requests wait for one; flagd-evaluator retires an instance that has been idle for 60 s, but only when another instance is returned to the pool.
 It is not built or tested under FIPS 140-3 (`test-fips` does not run it), and no image of it is scanned or published.
 
 ## Start-up and the compilation cache
 
 At every start the evaluator compiles flagd-evaluator's WebAssembly module to machine code with wazero's optimizing compiler, before the distribution serves anything.
-That compilation is the WASM distributions' start-up time (about one to two seconds, whatever the flag count), and the garbage it leaves takes most of their idle memory until the Go runtime collects it.
+That compilation is the WASM distributions' start-up time (about one to two seconds, whatever the flag count).
+It leaves about 90 MiB of garbage, and the last collection ran during the compilation, so the Go runtime would not collect it for two minutes in an idle relay; the evaluator collects it and returns it to the operating system as soon as the module is compiled (a few milliseconds).
 
 The setting `compilationCacheDir` keeps the compiled module in a directory across restarts, so that only the first start compiles:
 
@@ -61,7 +63,7 @@ evaluator-settings:
 Without the setting nothing changes: the module is compiled in memory and nothing is written to disk.
 A damaged or foreign entry (another wazero version, a truncated or altered file) is not run: the evaluator compiles again, as without the cache, but leaves the entry in place, so every later start compiles too. If starts stay slow with the setting, delete the directory's contents; the next start writes them again.
 With it, a missing directory is created with mode 0700, the first start writes the compiled module (about 16 MB) there, and later starts load it instead of compiling.
-Measured on flagd-minimal-wasm with 100 flags, 4 cores pinned, 5 starts each: ready after 1.5 to 2.3 s on the first start and 63 to 78 ms on later starts, with 62 to 64 MB resident after 5 s idle instead of about 155 MB.
+Measured on flagd-minimal-wasm with 100 flags, 4 cores pinned, 5 starts: ready after 47 to 50 ms on later starts instead of about 1.1 s, with 55.4 to 55.8 MiB resident when idle instead of 62.3 to 63.0 MiB (see [Memory](#memory)).
 
 !!! warning "The directory holds code the relay executes"
     wazero runs the machine code it finds in the directory without compiling it again.
@@ -78,6 +80,22 @@ Measured on flagd-minimal-wasm with 100 flags, 4 cores pinned, 5 starts each: re
     - ACLs, sticky bits and bind mounts: only the owner and the mode bits are read.
 
 `evaluator-settings` holds the settings of the evaluators a distribution lists, keyed by the evaluator's type; settings for an evaluator the distribution does not list stop startup.
+
+## Memory
+
+Resident memory (RSS) of flagd-minimal-wasm, measured as the performance check measures it (`test/perfcheck`: a native binary on 4 pinned cores, `GOMAXPROCS=4`), 5 s and 60 s after it was ready; ranges are over 5 starts, single figures are one start:
+
+| Flags | Before #434 | Now | Now, with `compilationCacheDir` |
+|-------|-------------|-----|---------------------------------|
+| 10 | 153 MiB | 61 MiB | |
+| 100 | 151 to 155 MiB, or about 73 MiB when a collection happened to run | 62.3 to 63.0 MiB | 55.4 to 55.8 MiB |
+| 10,000 | 141 MiB | 138 to 144 MiB (no change: the store holds most of it) | |
+
+Where the 62 MiB with 100 flags go: about 25 MiB of the binary's code and data, 15.5 MiB of machine code compiled from flagd-evaluator's module, about 18 MiB of Go heap (8.9 MiB of it wazero's decoded module, 1.5 MiB per WebAssembly instance, 1.25 MiB for the image instances are spawned from) and about 4 MiB of Go runtime metadata.
+Neither change moves the time to ready (1.0 to 1.2 s without the cache).
+
+Under gRPC targeting at 5000/s for 20 s (the performance check's k6 script, 100 flags) the RSS peaked at 112 to 126 MiB, before and after these changes: that is the Go heap's headroom for the requests' garbage, and the pool grown to 4 instances holds about 10 MiB of linear memory.
+The highest RSS of the process is still at start-up, while the module compiles (150 to 170 MiB).
 
 ## Differences from evaluator/flagd
 
