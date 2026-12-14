@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	connectrpc.com/connect v1.19.1
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.19.1
 	github.com/open-feature-forking/openfeature-relay/core v0.20.0
 	github.com/open-feature-forking/openfeature-relay/telemetry/otel v0.1.0
 	github.com/rs/cors v1.11.1
