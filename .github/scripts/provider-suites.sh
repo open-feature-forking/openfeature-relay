@@ -3,7 +3,10 @@
 # fails when the two pass different scenarios (#353). The provider repositories are cloned read-only at the commits below;
 # nothing is pushed or posted to them.
 #
-# usage: provider-suites.sh <java|python|js>
+# usage: provider-suites.sh <java|java-tck|python|js>
+#
+# java runs the Java provider's legacy e2e suites, java-tck its TCK (RpcTest, InProcessTest, FileTest), both through
+# test/testbed/java-dropin.sh.
 #
 # The relay image is built from this checkout through distributions/flagd-testbed/Dockerfile with the test-harness data of the
 # version the provider's own test-harness submodule pins (its version.txt), so that both images carry the same data. The
@@ -17,15 +20,21 @@
 # and pull on that same daemon, git, and the language's toolchain: JDK 17 for Java, uv for Python, node (the clone's
 # .nvmrc) and npm for JS. Runs from the root of the repository.
 #
-# Output in $PROVIDER_SUITES_OUT (default provider-suites-out/<language>): cases-upstream.tsv and cases-relay.tsv, one
+# Output in $PROVIDER_SUITES_OUT (default provider-suites-out/<name>): cases-upstream.tsv and cases-relay.tsv, one
 # "scenario<TAB>result" line per scenario, and the raw reports. A suite that fails scenarios is compared, not fatal: the
 # pass sets decide. A run that produced no report is fatal.
 set -euo pipefail
 
-language="${1:-}"
+name="${1:-}"
+language="${name}"
+suite=e2e
+if [ "${name}" = java-tck ]; then
+  language=java
+  suite=tck
+fi
 engine="${CONTAINER_ENGINE:-docker}"
 root="$(pwd)"
-out="${PROVIDER_SUITES_OUT:-provider-suites-out/${language}}"
+out="${PROVIDER_SUITES_OUT:-provider-suites-out/${name}}"
 case "${language}" in
   java)
     repo=java-sdk-contrib
@@ -43,7 +52,7 @@ case "${language}" in
     harness=libs/shared/flagd-core/test-harness
     ;;
   *)
-    echo "usage: provider-suites.sh <java|python|js>" >&2
+    echo "usage: provider-suites.sh <java|java-tck|python|js>" >&2
     exit 2
     ;;
 esac
@@ -118,7 +127,7 @@ run() {
   echo "::group::${language} suites against ${side} (${image}:${tag})"
   case "${language}" in
     java)
-      "${root}/test/testbed/java-dropin.sh" "${suite_dir}" e2e "${image}" "${tag}" "${out}/${side}" || status=$?
+      "${root}/test/testbed/java-dropin.sh" "${suite_dir}" "${suite}" "${image}" "${tag}" "${out}/${side}" || status=$?
       # 0 and 1 are a sound run (1: some scenario failed); 3 a missing class, 4 a container that did not start
       [ "${status}" -le 1 ] || { echo "::error::the ${side} Java run was not sound (exit ${status}), see ${out}/${side}/maven.log"; return 1; }
       cp "${out}/${side}/cases.tsv" "${out}/cases-${side}.tsv"
@@ -147,7 +156,7 @@ run relay "${relay_image}" "${relay_tag}"
 
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 {
-  echo "### ${language} provider suites: scenarios passed on the upstream flagd-testbed ${version} and the relay testbed"
+  echo "### ${name} provider suites: scenarios passed on the upstream flagd-testbed ${version} and the relay testbed"
   echo
   echo '```'
 } >>"${summary}"

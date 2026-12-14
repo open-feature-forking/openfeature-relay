@@ -18,7 +18,7 @@ mkdir -p "${out}"
 
 # Scenarios switched on for both images, on top of the tags test/integration excludes (see TESTBED_ENABLE_TAGS there).
 # Each is a flagd behaviour the relay testbed serves; one tag is added per change, after a run of both suites with it.
-enabled_tags=(@contextEnrichment @sync-port @sync-payload)
+enabled_tags=(@contextEnrichment @customCert @sync-port @sync-payload)
 enabled="$(IFS=,; echo "${enabled_tags[*]-}")"
 
 # Scenarios switched off for both images (TESTBED_DISABLE_TAGS): the launchpad image runs upstream flagd v0.19.0, which predates the
@@ -35,6 +35,11 @@ if [ "${mode}" = outages ]; then
   suites=(TestRPC)
   env_extra=(TESTBED_RPC_OUTAGES=true)
 fi
+
+# The @customCert scenarios hand the provider the path ../flagd-testbed/ssl/custom-root-cert.crt, relative to the test
+# package (the layout of go-sdk-contrib's own tests), which is test/flagd-testbed here; the link makes it the harness's ssl dir.
+cert_link=test/flagd-testbed
+[ -e "${cert_link}" ] || { ln -s ../test-harness "${cert_link}"; trap 'rm -f "${cert_link}"' EXIT; }
 
 for side in launchpad relay; do
   case "${side}" in

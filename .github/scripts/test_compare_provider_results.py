@@ -42,6 +42,10 @@ class Test(unittest.TestCase):
         self.assertEqual(cpr.grouped([("a", "passed"), ("a", "failed"), ("b", "passed"), ("b", "passed")]),
                          [("a [2]", "failed"), ("b [2]", "passed")])
 
+    def test_passed_and_skipped_rows_of_an_outline_are_mixed_not_failed(self):
+        self.assertEqual(cpr.grouped([("a", "passed"), ("a", "skipped"), ("b", "skipped"), ("c", "failed"), ("c", "skipped")]),
+                         [("a [2]", "mixed"), ("b [1]", "skipped"), ("c [2]", "failed")])
+
     def cases(self, *rows):
         body = "<testsuite>" + "".join(
             '<testcase classname="c" name="%s">%s</testcase>' % (n, "<failure/>" if r == "failed" else "<skipped/>" if r == "skipped" else "")

@@ -38,3 +38,4 @@ __pycache__/
 
 # testbed suite output
 testbed-out/
+test/flagd-testbed

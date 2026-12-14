@@ -10,7 +10,7 @@ import (
 // checks the count against its floor, so a floor that does not fit its tag set (#306) fails on every pull request, not
 // only in the nightly. A floor more than 10% under the count no longer catches a real loss, so that fails too.
 func TestScenarioFloorsMatchTheirTagSets(t *testing.T) {
-	const enabled, disabled = "@contextEnrichment,@sync-port,@sync-payload", "@resolve"
+	const enabled, disabled = "@contextEnrichment,@customCert,@sync-port,@sync-payload", "@resolve"
 	cases := []struct {
 		suite    string
 		resolver testframework.ProviderType

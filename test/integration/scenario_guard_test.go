@@ -35,11 +35,11 @@ const testbedDir = "../../test-harness"
 var scenarioFloors = map[string]int{
 	// suite | enabled | disabled
 	"rpc||": 320, // 338 selected
-	"rpc|@contextEnrichment,@sync-payload,@sync-port|@resolve": 291, // 307
 	"rpc-outages||": 328, // 345
-	"rpc-outages|@contextEnrichment,@sync-payload,@sync-port|@resolve": 298, // 314
+	"rpc-outages|@contextEnrichment,@customCert,@sync-payload,@sync-port|@resolve": 304, // 320
 	"in-process||": 315, // 334
-	"in-process|@contextEnrichment,@sync-payload,@sync-port|@resolve": 325, // 342
+	"rpc|@contextEnrichment,@customCert,@sync-payload,@sync-port|@resolve": 296, // 312
+	"in-process|@contextEnrichment,@customCert,@sync-payload,@sync-port|@resolve": 331, // 348
 }
 
 // floorKey names a tag set: the suite and the sorted, comma-joined tags the environment switches on and off.

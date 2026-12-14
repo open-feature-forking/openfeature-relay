@@ -5,7 +5,7 @@ usage: compare-provider-results.py cases junit|jest <report> > cases.tsv
        compare-provider-results.py compare <upstream.tsv> <relay.tsv>
 
 `cases` turns a JUnit XML report (pytest, Maven surefire) or a jest JSON report into lines of "scenario<TAB>result", sorted,
-where the result is passed, failed or skipped. `compare` takes two such files (the Java script writes the same shape, with the
+where the result is passed, failed, skipped or mixed (some rows of a same-named outline passed, the rest were skipped). `compare` takes two such files (the Java script writes the same shape, with the
 test class as a first column) and fails when the sets of passed scenarios differ, or when a run passed nothing. A scenario that
 fails on both sides is no difference. The comparison keys on the whole line but the last field.
 """
@@ -40,13 +40,15 @@ def jest(path):
 
 def grouped(cases):
     """Merges scenarios that share a name (outline rows, retries): the key carries how many there are, and the result is
-    passed only when every one passed, so the order of the report does not matter."""
+    passed only when every one passed, skipped when every one was, failed when one failed and mixed when some passed and the rest
+    were skipped (outline rows that a tag filter skips), so the order of the report does not matter."""
     by_name = {}
     for name, result in cases:
         by_name.setdefault(name, []).append(result)
     return sorted(
         (f"{name} [{len(results)}]", "passed" if all(r == "passed" for r in results) else
-         "skipped" if all(r == "skipped" for r in results) else "failed")
+         "skipped" if all(r == "skipped" for r in results) else
+         "failed" if "failed" in results else "mixed")
         for name, results in by_name.items())
 
 
