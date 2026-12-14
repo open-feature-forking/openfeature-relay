@@ -1,10 +1,12 @@
 package flagd
 
 import (
+	"context"
 	"testing"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/configformat"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/store"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -46,6 +48,10 @@ func TestSchemaWarningOncePerChangedDocumentUnderDebug(t *testing.T) {
 		"the same document from another source":        {[]configformat.Input{a, b, a, b}, 2, 4},
 		"the same document under another selector":     {[]configformat.Input{a, selected, selected}, 2, 3},
 		"a conforming document logs no warning at all": {[]configformat.Input{conforming, conforming}, 0, 0},
+		// with the parts joined by a separator, "a\x00b" without a selector and "a" with the selector "b\x00" would meet
+		"a source and selector that join to the same text": {[]configformat.Input{
+			{Source: "a\x00b", Data: nonConforming}, {Source: "a", Selector: "b\x00", Data: nonConforming},
+		}, 2, 2},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -53,4 +59,29 @@ func TestSchemaWarningOncePerChangedDocumentUnderDebug(t *testing.T) {
 			require.Equal(t, tt.info, schemaWarnings(zapcore.InfoLevel, tt.inputs...), "without --debug")
 		})
 	}
+}
+
+// #431: Reset empties the store and has every source deliver again, as at the start; under --debug the reload of an
+// unchanged document logs the schema warning again, as the start did.
+func TestSchemaWarningAgainAfterTheStoreIsCleared(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	log := logger.NewLogger(zap.New(core), false)
+	st, err := store.NewStore(log, []string{"a"})
+	require.NoError(t, err)
+	format := NewFormat(st, log)
+	in := configformat.Input{Source: "a", Data: nonConforming}
+	accept := func() {
+		_, err := format.Accept(context.Background(), in)
+		require.NoError(t, err)
+	}
+	warnings := func() int { return logs.FilterMessageSnippet("does not conform to the schema").Len() }
+
+	accept()
+	accept()
+	require.Equal(t, 1, warnings(), "an unchanged redelivery logs no new warning")
+	st.Clear()
+	accept()
+	require.Equal(t, 2, warnings(), "the delivery after a clear logs it again")
+	accept()
+	require.Equal(t, 2, warnings(), "and the redelivery after it does not")
 }
