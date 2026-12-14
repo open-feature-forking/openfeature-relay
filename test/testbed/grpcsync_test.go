@@ -128,6 +128,7 @@ func startFlagd(t *testing.T, image, uri, settings string, network []string, ext
 	t.Helper()
 	source := fmt.Sprintf(`[{"uri":%q,"provider":"grpc","grpc":{%s}}]`, uri, settings)
 	flags := append(publish(portManagement, portEvaluation), network...)
+	flags = append(flags, logDriver()...)
 	id := dockerRun(t, append(append(append([]string{"run", "-d"}, flags...), image, "start", "--sources", source), extra...)...)
 	t.Cleanup(func() { _ = exec.Command(engine, "rm", "-f", id).Run() })
 	ip := docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id)
@@ -136,6 +137,16 @@ func startFlagd(t *testing.T, image, uri, settings string, network []string, ext
 	}
 	requireDirectOr(t, ip, "flagd-full has no address the host can reach")
 	return &node{t: t, id: id, ip: ip, ports: map[int]string{}}
+}
+
+// logDriver returns the flags that keep container output out of journald. Rootless podman logs to journald by default,
+// which throttles a container that writes thousands of lines at once (flagd-full's schema warning for the flag payload),
+// so the container stalls for seconds on a stdout write and the timing assertions see a stall that is not flagd-full's.
+func logDriver() []string {
+	if engine == "docker" {
+		return nil
+	}
+	return []string{"--log-driver", "k8s-file"}
 }
 
 // dockerRun runs `docker run -d` and returns the container id from stdout alone, whatever else docker prints.
@@ -228,7 +239,7 @@ func (n *node) resolves() bool {
 // variant is the value flagd-full resolves for the string flag, or "" when it does not answer 200.
 func (n *node) variant(flag string) string {
 	resp, err := (&http.Client{Timeout: 5 * time.Second}).Post(
-		"http://"+net.JoinHostPort(n.ip, fmt.Sprint(portEvaluation))+evaluationPath+"ResolveString",
+		"http://"+n.addr(portEvaluation)+evaluationPath+"ResolveString",
 		"application/json", strings.NewReader(`{"flagKey":"`+flag+`","context":{}}`))
 	if err != nil {
 		return ""
