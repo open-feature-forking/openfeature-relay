@@ -537,6 +537,18 @@ testbed-contract-both: testbed-launchpad-image testbed-relay-image
 	$(MAKE) testbed-contract IMAGE=testbed-launchpad:local KIND=launchpad
 	$(MAKE) testbed-contract IMAGE=$(TESTBED_RELAY_IMAGE) KIND=relay
 
+# The experimental WASM testbed (FR-064, #377): distributions/flagd-testbed-wasm through the same Dockerfile (DIST), checked
+# with the contract and the suites of the relay testbed, and compared with the launchpad by pass set. The image is built here
+# under TESTBED_WASM_IMAGE; the nightly job is not required.
+TESTBED_WASM_IMAGE ?= flagd-testbed-wasm:local
+.PHONY: testbed-wasm-image testbed-wasm
+testbed-wasm-image:
+	$(CONTAINER_ENGINE) build -f distributions/flagd-testbed/Dockerfile --build-arg DIST=flagd-testbed-wasm -t $(TESTBED_WASM_IMAGE) .
+testbed-wasm: testbed-launchpad-image testbed-wasm-image
+	$(MAKE) testbed-contract IMAGE=$(TESTBED_WASM_IMAGE) KIND=relay
+	$(MAKE) testbed-suites TESTBED_RELAY_IMAGE=$(TESTBED_WASM_IMAGE)
+	$(MAKE) testbed-rpc-outages TESTBED_RELAY_IMAGE=$(TESTBED_WASM_IMAGE)
+
 # The contract of the testbed 4.x launchpad (non-required, nightly): the oracle is the published beta image, the FROM line of
 # test/testbed/launchpad-v4/Dockerfile (tag and digest, bumped by Dependabot), not the test-harness submodule. A bump changes
 # that line and, where the bytes differ from the shared ones, the goldens under test/testbed/testdata/v4 (KIND=launchpad-v4

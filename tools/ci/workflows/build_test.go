@@ -177,7 +177,7 @@ func TestMoveMainAnywayInput(t *testing.T) { // test_move_main_anyway_input
 func TestJobs(t *testing.T) { // test_jobs
 	assertEqualStrings(t, []string{"changes", "lint", "benchmark", "test", "docker-local", "integration-test", "upgrade-test",
 		"image-test", "testbed-control", "publish-gate", "release-dry-run", "image-build", "testbed", "publish-images", "move-main",
-		"testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "load-smoke", "load-test", "fuzz", "report-scheduled"}, jobNames(t, build(t)))
+		"testbed-rpc-outages", "testbed-grpc-sync", "testbed-wasm", "testbed-v4-contract", "load-smoke", "load-test", "fuzz", "report-scheduled"}, jobNames(t, build(t)))
 }
 
 func flagNames() []string {
@@ -407,7 +407,7 @@ func TestLintRunsTheModuleTableTests(t *testing.T) { // test_lint_runs_the_modul
 func TestGatedJobs(t *testing.T) { // test_gated_jobs
 	text := build(t)
 	gate := "if: vars.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'"
-	for _, name := range []string{"testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract"} {
+	for _, name := range []string{"testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "testbed-wasm"} {
 		t.Run(name, func(t *testing.T) { assertIn(t, job(t, text, name), gate) })
 	}
 	assertIn(t, job(t, text, "benchmark"), nightlyOnly)
@@ -526,7 +526,7 @@ func TestEveryJobThatMovedToTheNightlyRunAcceptsTheScheduleEvent(t *testing.T) {
 	// A job whose condition lacks `schedule` silently skips there. The jobs behind a flag run because every flag is
 	// true without a diff, and the cache of the nightly run is saved.
 	text := build(t)
-	for _, name := range []string{"release-dry-run", "load-test", "fuzz", "testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "testbed"} {
+	for _, name := range []string{"release-dry-run", "load-test", "fuzz", "testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "testbed-wasm", "testbed"} {
 		t.Run(name, func(t *testing.T) { assertIn(t, job(t, text, name), nightly) })
 	}
 	assertIn(t, job(t, text, "benchmark"), nightlyOnly)
@@ -769,7 +769,7 @@ func TestTheTestbedJobsKeepTheirFailureDetails(t *testing.T) { // test_the_testb
 	assertIn(t, script, "testbed-failures.py")
 	assertIn(t, script, "test-failures.py --log")
 	assertIn(t, read(t, ".gitignore"), "testbed-out/")
-	for _, name := range []string{"testbed", "testbed-rpc-outages", "testbed-grpc-sync"} {
+	for _, name := range []string{"testbed", "testbed-rpc-outages", "testbed-grpc-sync", "testbed-wasm"} {
 		t.Run(name, func(t *testing.T) {
 			assertMatch(t, job(t, text, name), `(?s)if: always\(\)\n\s+uses: actions/upload-artifact@\S+ # v4[^\n]*\n\s+with:\n`+
 				`\s+name: testbed-[a-z-]+\n\s+path: testbed-out/\n\s+retention-days: 7\n`)
@@ -779,6 +779,24 @@ func TestTheTestbedJobsKeepTheirFailureDetails(t *testing.T) { // test_the_testb
 	assertIn(t, grpc, "make testbed-grpc-sync 2>&1 | tee testbed-out/grpc-sync.log")
 	assertIn(t, grpc, "test-failures.py --log testbed-out/grpc-sync.log")
 	assertIn(t, grpc, "if: failure()")
+}
+
+func TestTestbedWASMJobIsNonRequiredAndBuildsTheWASMDistribution(t *testing.T) { // test_testbed_wasm_job_is_non_required
+	// #377: the image of distributions/flagd-testbed-wasm is built through the testbed Dockerfile's DIST argument and
+	// checked by the nightly run only; its failure stays out of the verdict.
+	text := build(t)
+	j := job(t, text, "testbed-wasm")
+	assertIn(t, j, "continue-on-error: true")
+	assertIn(t, j, "make testbed-wasm")
+	for n, other := range allJobs(t, text) {
+		if n != "report-scheduled" && regexp.MustCompile(`needs:.*testbed-wasm`).MatchString(other) {
+			t.Errorf("job %s needs testbed-wasm", n)
+		}
+	}
+	makefile := read(t, "Makefile")
+	assertIn(t, makefile, "--build-arg DIST=flagd-testbed-wasm")
+	assertIn(t, makefile, "$(MAKE) testbed-suites TESTBED_RELAY_IMAGE=$(TESTBED_WASM_IMAGE)")
+	assertIn(t, makefile, "$(MAKE) testbed-rpc-outages TESTBED_RELAY_IMAGE=$(TESTBED_WASM_IMAGE)")
 }
 
 func TestImagesAreMarkedAsAProofOfConcept(t *testing.T) { // test_images_are_marked_as_a_proof_of_concept
@@ -842,8 +860,8 @@ func TestEveryContinueOnErrorStepSaysWhy(t *testing.T) { // #309
 			t.Errorf("line %d: continue-on-error: true has no comment line above it giving its reason", i+1)
 		}
 	}
-	if found != 3 {
-		t.Errorf("found %d continue-on-error steps, want 3: a new one needs a reason and a decision", found)
+	if found != 4 {
+		t.Errorf("found %d continue-on-error steps, want 4: a new one needs a reason and a decision", found)
 	}
 }
 
