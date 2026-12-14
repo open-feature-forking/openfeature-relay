@@ -1,6 +1,6 @@
 # OpenFeature Relay (incubator)
 
-Incubator for OpenFeature Relay: an OpenTelemetry Collector Builder-style runtime and builder for flag relays, with flagd as the reference implementation. This repository carries flagd's full history but is not a GitHub fork. `main` is upstream flagd plus this work: every slice lands on `main` through a pull request in this repository. Upstream changes come in by merging `upstream/main` into `main`.
+Incubator for OpenFeature Relay: an OpenTelemetry Collector Builder-style runtime and builder for flag relays, with flagd as the reference implementation. This repository carries flagd's full history but is not a GitHub fork. `main` is upstream flagd plus this work: every slice lands on `main` through a pull request in this repository. Upstream changes come in by merging `upstream/main` into `main`. The weekly `upstream-check` workflow (`.github/scripts/upstream-check.sh`) keeps one issue, "Upstream flagd has changes that are not merged here", listing upstream commits and release tags `main` lacks, and closes it once they are merged; it reads upstream only and merges nothing.
 
 The specification is the contract: `docs/vision.md`, `docs/requirements.md`, `docs/glossary.md`, `docs/use_cases.puml`, `docs/use_cases/`. Use glossary terms in code, commits and PR text. A behaviour the spec does not state is a question, not a decision.
 
