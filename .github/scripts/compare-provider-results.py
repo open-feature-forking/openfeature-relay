@@ -38,6 +38,18 @@ def jest(path):
     ]
 
 
+def grouped(cases):
+    """Merges scenarios that share a name (outline rows, retries): the key carries how many there are, and the result is
+    passed only when every one passed, so the order of the report does not matter."""
+    by_name = {}
+    for name, result in cases:
+        by_name.setdefault(name, []).append(result)
+    return sorted(
+        (f"{name} [{len(results)}]", "passed" if all(r == "passed" for r in results) else
+         "skipped" if all(r == "skipped" for r in results) else "failed")
+        for name, results in by_name.items())
+
+
 def read(path):
     """Returns the scenarios a tab separated results file passed and all it names."""
     passed, names = set(), set()
@@ -72,7 +84,7 @@ def compare(upstream_path, relay_path, out=sys.stdout):
 
 def main(argv):
     if len(argv) == 4 and argv[1] == "cases" and argv[2] in ("junit", "jest"):
-        for name, result in sorted(set((junit if argv[2] == "junit" else jest)(argv[3]))):
+        for name, result in grouped((junit if argv[2] == "junit" else jest)(argv[3])):
             print(f"{name}\t{result}")
         return 0
     if len(argv) == 4 and argv[1] == "compare":
