@@ -179,6 +179,10 @@ accepted:
     change: deliberate-deviation
     covered_by: ["evaluator/flagd TestHotPathLoggingIsDebugOnly"]
   - kind: "#78"
+    item: "Under `--debug`, the schema warning is logged once per changed document of a source"
+    change: deliberate-deviation
+    covered_by: ["configformat/flagd TestSchemaWarningOncePerChangedDocumentUnderDebug", "evaluator/flagd TestRedeliveryUnderDebugDoesNotStallEvaluations"]
+  - kind: "#78"
     item: "A panicking HTTP handler answers 500 instead of dropping the connection"
     change: deliberate-deviation
     covered_by: ["core/pkg/panics TestHTTPAnswers500WithoutThePanicTextAndLogsOneRedactedLine", "core/pkg/panics TestHTTPAbortsARequestThatHasStarted"]

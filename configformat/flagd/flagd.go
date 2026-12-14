@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/configformat"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
@@ -23,6 +24,7 @@ import (
 	schema "github.com/open-feature/flagd-schemas/json"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
 // Type is the name of flagd's configuration format.
@@ -45,6 +47,10 @@ type evaluators struct {
 type Validator struct {
 	logger *logger.Logger
 	schema *jsonschema.Schema
+
+	mu sync.Mutex
+	// last holds the digest of the document each source (and selector) delivered last, under --debug only.
+	last map[string][sha256.Size]byte
 }
 
 // NewValidator compiles flagd's JSON schema. Violations of the schema are logged as warnings and do
@@ -86,7 +92,8 @@ func (v *Validator) Validate(in configformat.Input) (Definition, error) {
 	if err != nil {
 		return definition, reject(in.Source, "document", fmt.Errorf("failed to unmarshal JSON string: %v", err))
 	}
-	if err := v.schema.Validate(inst); err != nil {
+	repeated := v.repeated(in)
+	if err := v.schema.Validate(inst); err != nil && !repeated {
 		v.logger.Warn(fmt.Sprintf(
 			"flag definition does not conform to the schema; validation errors: %s", err),
 		)
@@ -140,6 +147,26 @@ func (v *Validator) Validate(in configformat.Input) (Definition, error) {
 
 func reject(source, entry string, err error) error {
 	return configformat.Rejection{Source: source, Entry: entry, Reason: err.Error()}
+}
+
+// repeated reports whether the source delivers, under --debug, the document it delivered last. Every evaluation logs
+// under --debug and waits on the log sink while the schema warning is written, which for a large document is hundreds
+// of kilobytes; a stream recycled every few seconds would hold evaluations on a throttled sink (#431). Without
+// --debug the warning is logged on every delivery, as released flagd does.
+func (v *Validator) repeated(in configformat.Input) bool {
+	if !v.logger.Logger.Core().Enabled(zapcore.DebugLevel) {
+		return false
+	}
+	key := in.Source + "\x00" + in.Selector
+	sum := sha256.Sum256([]byte(in.Data))
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.last == nil {
+		v.last = map[string][sha256.Size]byte{}
+	}
+	prev, seen := v.last[key]
+	v.last[key] = sum
+	return seen && prev == sum
 }
 
 // warnUnsafeNumericVariants warns about numeric variants outside the safe range
