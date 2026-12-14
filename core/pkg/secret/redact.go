@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // RedactURI is the display name of a source URI: what a log line, an error, a label, a span or a payload may show. It
@@ -56,8 +57,8 @@ func RedactURI(raw string) string {
 			return "file:redacted"
 		}
 	}
-	if unixTarget(raw) {
-		return upToQuery(raw)
+	if shown, ok := unixTarget(raw); ok {
+		return shown
 	}
 	scheme, rest := "", raw
 	if i := strings.Index(raw, "://"); i > 0 && isScheme(raw[:i]) {
@@ -88,16 +89,40 @@ func RedactURI(raw string) string {
 	}
 }
 
-// unixTarget reports whether raw is a gRPC Unix socket target: "unix:" and an absolute path, after an optional
-// "grpc://" or "grpcs://".
-func unixTarget(raw string) bool {
+// unixTarget returns the name of a gRPC Unix socket target and true: "unix:" and an absolute path, "unix:/abs" or
+// "unix:///abs", after an optional "grpc://" or "grpcs://". That is gRPC's own grammar: "unix://" takes no authority,
+// so "unix://user:pw@host/x" is not a target of this kind. The path is kept up to the first "?", "#", blank or control
+// character, as the path of an address is (strict).
+func unixTarget(raw string) (string, bool) {
 	lower := strings.ToLower(raw)
-	if rest, ok := strings.CutPrefix(lower, "grpcs://"); ok {
-		lower = rest
-	} else {
-		lower = strings.TrimPrefix(lower, "grpc://")
+	prefix := 0
+	for _, p := range []string{"grpcs://", "grpc://"} {
+		if strings.HasPrefix(lower, p) {
+			prefix = len(p)
+			break
+		}
 	}
-	return strings.HasPrefix(lower, "unix:/")
+	rest := lower[prefix:]
+	if !strings.HasPrefix(rest, "unix:") {
+		return "", false
+	}
+	path := rest[len("unix:"):]
+	switch {
+	case strings.HasPrefix(path, "///"):
+		path = path[3:]
+	case strings.HasPrefix(path, "/"):
+		path = path[1:]
+	default:
+		return "", false
+	}
+	if strings.HasPrefix(path, "/") {
+		return "", false
+	}
+	end := len(raw)
+	if i := strings.IndexFunc(raw, func(r rune) bool { return r == '?' || r == '#' || unicode.IsSpace(r) || unicode.IsControl(r) }); i >= 0 {
+		end = i
+	}
+	return raw[:end], true
 }
 
 // pathAt reports whether the last "@" of rest is text of a path or of a query, not the end of a userinfo: the text

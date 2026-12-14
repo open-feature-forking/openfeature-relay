@@ -285,10 +285,19 @@ func TestRedactURIKeepsThePathOfAUnixTarget(t *testing.T) {
 		require.Equal(t, want, RedactURI(raw), raw)
 	}
 	// every other URI keeps losing userinfo, query and fragment
-	for _, raw := range []string{"grpc://user:MKPW@host:8015/x?t=MKTK#MKTK", "grpc://unix:MKPW@host:8015/x", "https://unix:MKPW@host/f.json", "grpc://MKPW@unix:/tmp/s.sock"} {
+	for _, raw := range []string{
+		// unix:// takes no authority: what the reader of the target would take for a host is userinfo or a host here
+		"unix://user:MKPW@/x", "grpc://unix://user:MKPW@/x", "unix://user:MKPW@host/x", "grpcs://unix://u:MKPW@h:1/x?t=MKTK",
+		"UNIX://user:MKPW@/x", "unix:///x y:MKPW@z", "unix:///x\tMKPW", "unix:///x\nfake log MKPW", "unix:////x:MKPW@y",
+		"grpc://user:MKPW@host:8015/x?t=MKTK#MKTK", "grpc://unix:MKPW@host:8015/x", "https://unix:MKPW@host/f.json", "grpc://MKPW@unix:/tmp/s.sock"} {
 		require.NotContains(t, RedactURI(raw), "MKPW", raw)
 		require.NotContains(t, RedactURI(raw), "MKTK", raw)
 	}
+
+	require.Equal(t, "unix:///x", RedactURI("unix:///x y:pw@z"), "the path ends at a blank")
+	require.Equal(t, "unix:///x", RedactURI("unix:///x\nfake log"), "the path ends at a control character")
+	require.Equal(t, "unix://redacted", RedactURI("unix://user:pw@/x"), "unix:// takes an authority, which is read as before")
+	require.Equal(t, "grpc://redacted", RedactURI("grpc://unix://user:pw@/x"))
 
 	a, b := "grpc://unix:///run/a.sock", "grpc://unix:///run/b.sock"
 	RegisterSources([]string{a, b})
