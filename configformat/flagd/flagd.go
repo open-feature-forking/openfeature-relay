@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/configformat"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
@@ -23,6 +24,7 @@ import (
 	schema "github.com/open-feature/flagd-schemas/json"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
 // Type is the name of flagd's configuration format.
@@ -45,6 +47,19 @@ type evaluators struct {
 type Validator struct {
 	logger *logger.Logger
 	schema *jsonschema.Schema
+
+	mu sync.Mutex
+	// last holds, under --debug only, what each source and selector delivered last. It is never pruned: it holds one
+	// entry per source and selector the configuration names, and sources are fixed for the life of the process.
+	last map[deliveryKey]delivered
+}
+
+type deliveryKey struct{ source, selector string }
+
+// delivered is the digest of a document and the count of the store's clears when it was delivered.
+type delivered struct {
+	sum    [sha256.Size]byte
+	clears uint64
 }
 
 // NewValidator compiles flagd's JSON schema. Violations of the schema are logged as warnings and do
@@ -80,13 +95,19 @@ func addSchemaResource(compiler *jsonschema.Compiler, url string, schemaData str
 // flag's variants. Flags are checked in key order for map form and in array order for array form.
 // A rejection carries the text of the underlying error as its reason.
 func (v *Validator) Validate(in configformat.Input) (Definition, error) {
+	return v.validate(in, 0)
+}
+
+// validate is Validate for a store that Clear emptied clears times.
+func (v *Validator) validate(in configformat.Input, clears uint64) (Definition, error) {
 	var definition Definition
 
 	inst, err := jsonschema.UnmarshalJSON(strings.NewReader(in.Data))
 	if err != nil {
 		return definition, reject(in.Source, "document", fmt.Errorf("failed to unmarshal JSON string: %v", err))
 	}
-	if err := v.schema.Validate(inst); err != nil {
+	repeated := v.repeated(in, clears)
+	if err := v.schema.Validate(inst); err != nil && !repeated {
 		v.logger.Warn(fmt.Sprintf(
 			"flag definition does not conform to the schema; validation errors: %s", err),
 		)
@@ -140,6 +161,27 @@ func (v *Validator) Validate(in configformat.Input) (Definition, error) {
 
 func reject(source, entry string, err error) error {
 	return configformat.Rejection{Source: source, Entry: entry, Reason: err.Error()}
+}
+
+// repeated reports whether the source delivers, under --debug, the document it delivered last, into a store that has
+// not been emptied since. Every evaluation logs under --debug and waits on the log sink while the schema warning is
+// written, which for a large document is hundreds of kilobytes; a stream recycled every few seconds would hold
+// evaluations on a throttled sink (#431). Without --debug the warning is logged on every delivery, as released flagd
+// does; after Reset, which empties the store and reloads every source, it is logged again as at the start.
+func (v *Validator) repeated(in configformat.Input, clears uint64) bool {
+	if !v.logger.Logger.Core().Enabled(zapcore.DebugLevel) {
+		return false
+	}
+	key := deliveryKey{source: in.Source, selector: in.Selector}
+	now := delivered{sum: sha256.Sum256([]byte(in.Data)), clears: clears}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.last == nil {
+		v.last = map[deliveryKey]delivered{}
+	}
+	prev, seen := v.last[key]
+	v.last[key] = now
+	return seen && prev == now
 }
 
 // warnUnsafeNumericVariants warns about numeric variants outside the safe range
@@ -519,7 +561,7 @@ func (*Format) Type() string { return Type }
 // Accept validates the delivery and applies its flags and one document per flag set. A document's
 // version is a SHA-256 over the sorted fingerprints of its flags.
 func (f *Format) Accept(_ context.Context, in configformat.Input) (configformat.Result, error) {
-	definition, err := f.Validate(in)
+	definition, err := f.validate(in, f.store.Clears())
 	if err != nil {
 		return configformat.Result{}, err
 	}

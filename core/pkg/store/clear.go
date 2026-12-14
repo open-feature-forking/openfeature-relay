@@ -20,7 +20,12 @@ func (s *Store) Clear() {
 		}
 	}
 	txn.Commit()
+	s.clears.Add(1)
 }
+
+// Clears returns how many times Clear has emptied the store. A configuration format that remembers deliveries can
+// compare it to tell a delivery that reloads an emptied store, as after Reset, from one that repeats itself.
+func (s *Store) Clears() uint64 { return s.clears.Load() }
 
 func deleteAll(txn *memdb.Txn, table string) error {
 	it, err := txn.Get(table, idIndex)

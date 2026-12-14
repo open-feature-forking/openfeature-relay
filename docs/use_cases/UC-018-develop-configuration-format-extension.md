@@ -138,7 +138,7 @@ The core decodes JSON and YAML flag configurations before the configuration form
 
 ### BR-010: flagd's Configuration Format Rejects What flagd Rejects Today
 
-flagd's configuration format rejects exactly the flag configurations today's flagd rejects: unparsable JSON, broken `$evaluators`, unparsable `flags`, and a flag whose default variant is missing from its variants. It rejects them with today's error texts plus the source. A flag configuration that violates flagd's schema in any other way is accepted with a warning, as today; a strict mode that rejects schema violations is not part of this use case.
+flagd's configuration format rejects exactly the flag configurations today's flagd rejects: unparsable JSON, broken `$evaluators`, unparsable `flags`, and a flag whose default variant is missing from its variants. It rejects them with today's error texts plus the source. A flag configuration that violates flagd's schema in any other way is accepted with a warning, as today. Under `--debug`, a source that delivers the same document again logs no new warning; the warning comes back when the document changes or a Reset reloads the source (#431, a deliberate deviation listed in #78). A strict mode that rejects schema violations is not part of this use case.
 
 ### BR-011: Absent Configuration Format Skips the Source
 

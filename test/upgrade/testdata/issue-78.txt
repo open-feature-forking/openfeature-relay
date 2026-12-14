@@ -42,6 +42,7 @@ Each item says why it differs from released flagd: a **correctness fix** (flagd'
 - [ ] **Correctness fix.** A `file` source reloads a file that was replaced or rewritten without a newer modification time: a rewrite that changes the size, or a rename over the path (a copy with `cp -p` or `rsync -t`), is picked up when flagd polls with its `os.Stat` watcher, where flagd saw no change and kept the old flags (#370, #387).
 - [ ] **Correctness fix.** A configuration format that a source brings of its own, and that does not return, stalls only that source: the other sources, their readiness and their changes go on, where one stuck format held back every source; sources of flagd's configuration format still share one delivery at a time, so flagd-full shows no difference (#370, #392).
 - [ ] **Deliberate deviation.** Under `--debug`, per-request evaluation errors are logged at DEBUG without the request ID, where released flagd logged them at ERROR with it (#379).
+- [ ] **Deliberate deviation.** Under `--debug`, the schema warning is logged once per changed document of a source: a source that delivers the same document again, such as a recycled gRPC stream, no longer logs "flag definition does not conform to the schema" again, where released flagd logged it on every delivery and, with every evaluation logging under `--debug`, held evaluations for seconds on a throttled log sink; without `--debug` it is still logged on every delivery (#431).
 - [ ] **Deliberate deviation.** A panicking HTTP handler answers 500 instead of dropping the connection: the client gets the text `internal server error` and no panic text, where it saw EOF (#370, #382).
 - [ ] **Deliberate deviation.** Panics of event sinks, fetch triggers and fetchers are contained: they no longer end the process; the panic is logged in full with its stack once, then one line a minute with the count, the sink drops its batch, the trigger runs again with backoff and the fetch counts as failed, and flagd keeps serving, where a panic in such a goroutine ended flagd (#370, #382).
 - [ ] **Security fix.** Source names in logs and errors carry no userinfo, query or fragment: the same holds for startup errors, the `feature_flag.source` span attribute, the configuration change event and the webhook body, and the flag sync "documents match" error, where flagd showed the URI as configured; the selector key stays the URI as configured (#362, #380).
@@ -51,6 +52,7 @@ Each item says why it differs from released flagd: a **correctness fix** (flagd'
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 Provider migration is a follow-up (#156); this list stays the input for its migration guide.
+
 
 
 
