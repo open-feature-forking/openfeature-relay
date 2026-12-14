@@ -102,8 +102,8 @@ case "${language}" in
     suite_dir="${work}/src"
     compose="${work}/src/libs/providers/flagd/src/e2e/tests/flagdComposeContainer.ts"
     patch "${compose}" "imageBase = 'ghcr.io/open-feature/flagd-testbed';" \
-      "imageBase = process.env.FLAGD_TESTBED_IMAGE ?? 'ghcr.io/open-feature/flagd-testbed';"
-    patch "${compose}" 'VERSION: `v${this.version}`,' 'VERSION: process.env.FLAGD_TESTBED_VERSION ?? `v${this.version}`,'
+      "imageBase = process.env['FLAGD_TESTBED_IMAGE'] ?? 'ghcr.io/open-feature/flagd-testbed';"
+    patch "${compose}" 'VERSION: `v${this.version}`,' 'VERSION: process.env['FLAGD_TESTBED_VERSION'] ?? `v${this.version}`,'
     patch "${compose}" 'console.log(`Using image: ${FlagdComposeContainer.imageBase}:v${this.version}`);' \
       'console.log(`Using image: ${FlagdComposeContainer.imageBase}`);'
     (cd "${suite_dir}" && npm ci --no-audit --no-fund)
