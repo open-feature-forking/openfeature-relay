@@ -15,6 +15,8 @@ import (
 var (
 	mu   sync.Mutex
 	held = map[int]net.Listener{}
+	// handed holds the ports Listen handed over, and is cleared when a port is reserved again
+	handed = map[int]bool{}
 )
 
 // Port opens a listener on a free loopback port, keeps it open until Listen hands it over or the test ends, and returns
@@ -28,6 +30,7 @@ func Port(t testing.TB) uint16 {
 	port := l.Addr().(*net.TCPAddr).Port
 	mu.Lock()
 	held[port] = l
+	delete(handed, port)
 	mu.Unlock()
 	t.Cleanup(func() {
 		mu.Lock()
@@ -39,6 +42,14 @@ func Port(t testing.TB) uint16 {
 		}
 	})
 	return uint16(port)
+}
+
+// Handed reports whether the listener of a port that Port reserved was handed over by Listen, that is, whether the
+// runtime has asked for it. It is false for a port that was never reserved, and for one that Release closed.
+func Handed(port uint16) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return handed[int(port)]
 }
 
 // Release closes the listener of a port that nothing asked for, so a client of it is refused as it is when the port
@@ -62,6 +73,9 @@ func Listen(network, address string) (net.Listener, error) {
 			mu.Lock()
 			l, ok := held[port]
 			delete(held, port)
+			if ok {
+				handed[port] = true
+			}
 			mu.Unlock()
 			if ok {
 				return l, nil
