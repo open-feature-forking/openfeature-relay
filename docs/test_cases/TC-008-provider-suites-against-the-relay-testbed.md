@@ -58,4 +58,4 @@ Where the 4.x launchpad differs from the relay testbed is listed in [UC-022 BR-0
 | Step | Gap |
 |------|-----|
 | 8 | The RPC provider's reconnect, event and grace scenarios run only in the `testbed-rpc-outages` job, with `FULL_CI`, on the nightly schedule or from a manual run; the `testbed` job excludes them from `TestRPC`. |
-| 9 | The Go provider's suites compare the two images in the `testbed` job, the `@customCert` scenarios included. The Java legacy e2e, the Java TCK, Python and JS provider suites compare them in the non-required nightly job `provider-suites` (`.github/scripts/provider-suites.sh`, #353). The `@unixsocket` scenarios run in none of them: see UC-022 Accepted Test Gaps. |
+| 9 | The Go provider's suites compare the two images in the `testbed` job, the `@customCert` scenarios included. The Java legacy e2e, the Java TCK, Python and JS provider suites compare them in the non-required nightly job `provider-suites` (`.github/scripts/provider-suites.sh`, #353). The `@unixsocket` scenarios run in none of them, a permanent gap; the relay's socket support is tested without the testbed (TC-005 step 3a): see UC-022 Accepted Test Gaps. |

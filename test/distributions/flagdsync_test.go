@@ -141,6 +141,12 @@ type syncStream struct {
 // openSyncStream subscribes with the request in the Connect streaming JSON encoding and the headers.
 func openSyncStream(t *testing.T, base, request string, header map[string]string) *syncStream {
 	t.Helper()
+	return openSyncStreamOn(t, http.DefaultClient, base, request, header)
+}
+
+// openSyncStreamOn is openSyncStream through the client, such as one that dials a Unix socket.
+func openSyncStreamOn(t *testing.T, client *http.Client, base, request string, header map[string]string) *syncStream {
+	t.Helper()
 	envelope := make([]byte, 5, 5+len(request))
 	byteorder.BigEndian.PutUint32(envelope[1:], uint32(len(request)))
 	envelope = append(envelope, request...)
@@ -150,7 +156,7 @@ func openSyncStream(t *testing.T, base, request string, header map[string]string
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
