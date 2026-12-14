@@ -1,6 +1,7 @@
 package eventcollector
 
 import (
+	"bytes"
 	"encoding/json"
 	"reflect"
 	"testing"
@@ -57,7 +58,8 @@ func FuzzParseEvent(f *testing.F) {
 // wrongStringFields counts the string fields of an evaluation event that hold something other than a string or null.
 func wrongStringFields(raw []byte) int {
 	var item map[string]any
-	if json.Unmarshal(raw, &item) != nil {
+	// Decode like parseEvent does: it reads the first JSON value and ignores bytes after it, which Unmarshal rejects.
+	if json.NewDecoder(bytes.NewReader(raw)).Decode(&item) != nil {
 		return 0
 	}
 	n := 0
