@@ -15,11 +15,15 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-// gatedSink stands for a log sink that throttles: a write of the schema warning waits until the gate opens.
-type gatedSink struct{ gate chan struct{} }
+// gatedSink stands for a log sink that throttles: a write of the schema warning closes entered, if set, and waits
+// until the gate opens.
+type gatedSink struct{ gate, entered chan struct{} }
 
 func (s *gatedSink) Write(p []byte) (int, error) {
 	if bytes.Contains(p, []byte("does not conform to the schema")) {
+		if s.entered != nil {
+			close(s.entered)
+		}
 		<-s.gate
 	}
 	return len(p), nil
@@ -43,11 +47,16 @@ func TestRedeliveryUnderDebugDoesNotStallEvaluations(t *testing.T) {
 	go func() { first <- ev.SetState(sync.DataSync{FlagData: flags, Source: source}) }()
 	close(sink.gate) // the first delivery's warning is written
 	require.NoError(t, <-first)
-	sink.gate = make(chan struct{})
+	sink.gate, sink.entered = make(chan struct{}), make(chan struct{})
 	defer close(sink.gate)
 
 	again := make(chan error, 1)
 	go func() { again <- ev.SetState(sync.DataSync{FlagData: flags, Source: source}) }()
+	// the evaluation starts once the redelivery holds the sink, or after a while if the redelivery never writes there
+	select {
+	case <-sink.entered:
+	case <-time.After(500 * time.Millisecond):
+	}
 
 	evaluated := make(chan bool, 1)
 	go func() {
