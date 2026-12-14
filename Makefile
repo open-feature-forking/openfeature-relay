@@ -569,7 +569,8 @@ testbed-rpc-outages: testbed-launchpad-image testbed-relay-image
 
 # UC-023 (Q14): flagd-full with a grpc source against the relay testbed. It builds both images, so it needs Docker or podman and
 # stays out of `make test`; the test skips without TESTBED_FLAGD_IMAGE. Its containers reach each other by address; under
-# podman the test creates a network for that, since rootless podman's pasta default gives containers none.
+# podman the test creates a network for that, since rootless podman's pasta default gives containers none, and keeps flagd-full out of
+# the journald log driver, which stalls a container that writes thousands of lines at once.
 .PHONY: testbed-grpc-sync
 testbed-grpc-sync:
 	$(CONTAINER_ENGINE) build -f distributions/flagd-testbed/Dockerfile -t testbed-relay:grpc-sync .
