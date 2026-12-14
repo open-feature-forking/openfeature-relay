@@ -33,6 +33,10 @@ import (
 //  5. Otherwise the "@" is in S', and S' is shown as strict(T), T the text after its last "@": the userinfo, user name
 //     included, is everything up to it.
 //
+// A Unix socket target is the exception to all of this: "unix:/path" and "unix:///path", with or without a "grpc://"
+// or "grpcs://" before it, has no userinfo, and a socket path is not a secret, so the name keeps the path up to its
+// first "?" or "#". Without that, two socket sources would show as the same name.
+//
 // strict(X) is the longest prefix of X that matches HOST[:PORT][/PATH]: HOST is letters, combining marks and digits of any script,
 // dots, hyphens and underscores, or a bracketed IPv6 address that parses as one, with an optional zone ("%25eth0"), PORT is one to five digits and
 // PATH is any text up to a "?", a "#", a blank or a control character; "redacted" if X does not start with a HOST.
@@ -51,6 +55,9 @@ func RedactURI(raw string) string {
 		default:
 			return "file:redacted"
 		}
+	}
+	if unixTarget(raw) {
+		return upToQuery(raw)
 	}
 	scheme, rest := "", raw
 	if i := strings.Index(raw, "://"); i > 0 && isScheme(raw[:i]) {
@@ -79,6 +86,18 @@ func RedactURI(raw string) string {
 	default:
 		return scheme + strict(trimmed[strings.LastIndex(trimmed, "@")+1:])
 	}
+}
+
+// unixTarget reports whether raw is a gRPC Unix socket target: "unix:" and an absolute path, after an optional
+// "grpc://" or "grpcs://".
+func unixTarget(raw string) bool {
+	lower := strings.ToLower(raw)
+	if rest, ok := strings.CutPrefix(lower, "grpcs://"); ok {
+		lower = rest
+	} else {
+		lower = strings.TrimPrefix(lower, "grpc://")
+	}
+	return strings.HasPrefix(lower, "unix:/")
 }
 
 // pathAt reports whether the last "@" of rest is text of a path or of a query, not the end of a userinfo: the text

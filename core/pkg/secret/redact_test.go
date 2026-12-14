@@ -269,3 +269,29 @@ func TestSourceNamesAreStableAndTellSourcesApart(t *testing.T) {
 	RegisterSources([]string{a, b, c})
 	require.Equal(t, "https://host.example/f.json (source 1)", SourceName(a), "registering again changes nothing")
 }
+
+// TestRedactURIKeepsThePathOfAUnixTarget: a Unix socket path is not a secret and a unix target has no userinfo, so
+// the name keeps the path and two socket sources stay apart; query and fragment still go.
+func TestRedactURIKeepsThePathOfAUnixTarget(t *testing.T) {
+	for raw, want := range map[string]string{
+		"grpc://unix:///tmp/s.sock":          "grpc://unix:///tmp/s.sock",
+		"grpcs://unix:///tmp/s.sock":         "grpcs://unix:///tmp/s.sock",
+		"unix:///tmp/s.sock":                 "unix:///tmp/s.sock",
+		"unix:/tmp/s.sock":                   "unix:/tmp/s.sock",
+		"GRPC://unix:/tmp/s.sock":            "GRPC://unix:/tmp/s.sock",
+		"unix:///tmp/s.sock?token=MKTK#frag": "unix:///tmp/s.sock",
+		"grpc://unix:/tmp/a@b/s.sock":        "grpc://unix:/tmp/a@b/s.sock",
+	} {
+		require.Equal(t, want, RedactURI(raw), raw)
+	}
+	// every other URI keeps losing userinfo, query and fragment
+	for _, raw := range []string{"grpc://user:MKPW@host:8015/x?t=MKTK#MKTK", "grpc://unix:MKPW@host:8015/x", "https://unix:MKPW@host/f.json", "grpc://MKPW@unix:/tmp/s.sock"} {
+		require.NotContains(t, RedactURI(raw), "MKPW", raw)
+		require.NotContains(t, RedactURI(raw), "MKTK", raw)
+	}
+
+	a, b := "grpc://unix:///run/a.sock", "grpc://unix:///run/b.sock"
+	RegisterSources([]string{a, b})
+	require.Equal(t, "grpc://unix:///run/a.sock", SourceName(a))
+	require.Equal(t, "grpc://unix:///run/b.sock", SourceName(b))
+}

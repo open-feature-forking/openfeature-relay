@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -19,7 +20,7 @@ import (
 
 // This file runs the built flagd-minimal and flagd-full over Unix sockets: serving flag evaluation and flag
 // sync on a socket, and consuming a gRPC sync source on a socket. Released flagd v0.19.0 behaves the same in every
-// respect checked here (the differential in test/upgrade compares them).
+// respect checked here (the probe on #438; the differential in test/upgrade has no socket scenario).
 
 const socketFlags = `{"flags":{"bool-flag":{"state":"ENABLED","variants":{"on":true,"off":false},"defaultVariant":"on"}}}`
 
@@ -150,6 +151,13 @@ func (r *socketRun) exitCode() int { return r.cmd.ProcessState.ExitCode() }
 // socketDistributions are the distributions that serve flag evaluation and flag sync.
 var socketDistributions = []string{"flagd-minimal", "flagd-full"}
 
+// umask is the umask of the test process, which the binaries it starts inherit.
+var umask = func() os.FileMode {
+	m := syscall.Umask(0)
+	syscall.Umask(m)
+	return os.FileMode(m)
+}()
+
 // TestServeEvaluationAndSyncOnUnixSockets: with --socket-path and --sync-socket-path the flag evaluation and flag
 // sync endpoints listen on the sockets and not on their TCP ports, a gRPC client evaluates over the first, an
 // in-process client streams flags over the second and receives a change, and the files go at shutdown.
@@ -167,7 +175,7 @@ func TestServeEvaluationAndSyncOnUnixSockets(t *testing.T) {
 				info, err := os.Stat(s)
 				require.NoError(t, err)
 				require.Equal(t, os.ModeSocket, info.Mode().Type(), s)
-				require.Equal(t, os.FileMode(0o700), info.Mode().Perm()&0o700, "the owner can use %s", s)
+				require.Equal(t, os.FileMode(0o777)&^umask, info.Mode().Perm(), "%s is created with the umask and no chmod", s)
 			}
 			require.False(t, listening(r.ports["port"]), "the evaluation TCP port stays closed")
 			require.False(t, listening(r.ports["sync-port"]), "the sync TCP port stays closed")
@@ -229,7 +237,7 @@ func TestSocketFileLeftBehindStopsStartup(t *testing.T) {
 				t.Fatalf("the start with a leftover socket file does not stop: %s", r.out.String())
 			}
 			require.Equal(t, 1, r.exitCode())
-			require.Contains(t, r.out.String(), "address already in use")
+			require.Regexp(t, `listen unix (`+regexp.QuoteMeta(eval)+`|`+regexp.QuoteMeta(sync)+`): bind: address already in use`, r.out.String(), "the socket is the cause")
 
 			require.NoError(t, os.Remove(eval))
 			require.NoError(t, os.Remove(sync))
