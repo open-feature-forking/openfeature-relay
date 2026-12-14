@@ -20,7 +20,7 @@ require (
 	github.com/hashicorp/go-immutable-radix v1.3.1 // indirect
 	github.com/hashicorp/go-memdb v1.3.5 // indirect
 	github.com/hashicorp/golang-lru v0.5.4 // indirect
-	github.com/open-feature/flagd-evaluator/go v0.2.0 // indirect
+	github.com/open-feature/flagd-evaluator/go v0.3.0 // indirect
 	github.com/open-feature/flagd-schemas v0.2.15 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
