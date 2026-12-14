@@ -905,7 +905,7 @@ func TestProviderSuitesJobIsNonRequiredAndComparesPassSets(t *testing.T) { // te
 	text := build(t)
 	j := job(t, text, "provider-suites")
 	assertIn(t, j, "continue-on-error: true")
-	assertIn(t, j, "language: [java, python, js]")
+	assertIn(t, j, "language: [java, java-tck, python, js]")
 	assertIn(t, j, ".github/scripts/provider-suites.sh ${{ matrix.language }}")
 	assertIn(t, j, "path: provider-suites-out/")
 	for n, other := range allJobs(t, text) {

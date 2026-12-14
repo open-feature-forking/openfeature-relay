@@ -909,10 +909,11 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # The Java, Python and JS flagd provider suites against the upstream flagd-testbed image and the relay testbed (#353): the
+  # The Java (legacy e2e and TCK), Python and JS flagd provider suites against the upstream flagd-testbed image and the relay testbed (#353): the
   # per-scenario results of both images must pass the same scenarios. The provider repositories are cloned read-only at the
   # commits pinned in provider-suites.sh; the Python and JS suites hardcode the image, so the script patches that line in its
-  # clone. Java runs its legacy e2e suites; the TCK and the @customCert and @unixsocket scenarios are open on #353.
+  # clone. java runs the Java provider's legacy e2e suites and java-tck its TCK; the @customCert scenarios of every provider run in
+  # these suites, @unixsocket in none (no suite runs it and neither image has a socket configuration, UC-022).
   provider-suites:
     name: Provider suites (${{ matrix.language }}, non-required)
     # Nightly on main (schedule), with FULL_CI=true, and when the workflow is run manually; not on pull requests.
@@ -924,7 +925,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [java, python, js]
+        language: [java, java-tck, python, js]
     steps:
       - name: Checkout repository
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
@@ -933,7 +934,7 @@ jobs:
           # the job runs third-party code from the clones; the token must not stay in .git/config
           persist-credentials: false
       - name: Setup JDK
-        if: matrix.language == 'java'
+        if: startsWith(matrix.language, 'java')
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
