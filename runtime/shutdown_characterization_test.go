@@ -117,9 +117,32 @@ func startRuntimeWith(t *testing.T, cfg Config, components Components) (cancel f
 		defer resp.Body.Close()
 		return resp.StatusCode == http.StatusOK
 	}, time.Minute, 50*time.Millisecond, "the runtime becomes ready: %s", report)
+	// /readyz does not wait for the endpoints: each opens its listener when its Serve runs. A client that asks before it
+	// has opened is refused, so wait until the runtime has taken every listener it serves before the test talks to it.
+	require.Eventually(t, func() bool {
+		for _, port := range servedPorts(cfg) {
+			if !porttest.Handed(port) {
+				return false
+			}
+		}
+		return true
+	}, time.Minute, 5*time.Millisecond, "the runtime opens the listeners of its endpoints: %s", report)
 	// a port nothing asked for stays closed to clients, as it is when the endpoint is off
 	porttest.Release(cfg.ManagementPort, cfg.ServicePort, cfg.OfrepServicePort, cfg.SyncServicePort)
 	return stop, result
+}
+
+// servedPorts are the TCP ports the runtime opens through Components.Listen for cfg: the management port and OFREP's,
+// and the service and sync ports unless a unix socket takes their place.
+func servedPorts(cfg Config) []uint16 {
+	ports := []uint16{cfg.ManagementPort, cfg.OfrepServicePort}
+	if cfg.ServiceSocketPath == "" {
+		ports = append(ports, cfg.ServicePort)
+	}
+	if cfg.SyncServiceSocketPath == "" {
+		ports = append(ports, cfg.SyncServicePort)
+	}
+	return ports
 }
 
 // streamOutcome is what a client stream saw by the time start returned and the stream had its moment to end.
