@@ -200,5 +200,5 @@ These parts are accepted gaps:
 - Fault injection and `/faults`: #194.
 - A public `/fetch` call: #195.
 - An event sink that records evaluation events for tests to query: #196.
-- The suites' `@customCert` and `@unixsocket` scenarios and the other languages' suites run manually in the proof of concept ([#353](https://github.com/open-feature-forking/openfeature-relay/issues/353)); the `ssl` configuration itself is tested automatically. The RPC outage scenarios (`@reconnect`, `@events`, `@grace` over RPC) run in the gated `testbed-rpc-outages` job, with `FULL_CI`, on the nightly schedule or from a manual run, not on every pull request.
+- The suites' `@customCert` and `@unixsocket` scenarios and the Java TCK run manually in the proof of concept ([#353](https://github.com/open-feature-forking/openfeature-relay/issues/353)); the Java legacy e2e, Python and JS provider suites run in the non-required nightly job `provider-suites`; the `ssl` configuration itself is tested automatically. The RPC outage scenarios (`@reconnect`, `@events`, `@grace` over RPC) run in the gated `testbed-rpc-outages` job, with `FULL_CI`, on the nightly schedule or from a manual run, not on every pull request.
 - The scenarios `@fractional-v1` and `@fractional-v2` stay excluded (tracked in #47).
