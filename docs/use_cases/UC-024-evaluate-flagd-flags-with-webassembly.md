@@ -124,6 +124,6 @@ This use case is `Implemented`: the pull request that adds it is merged ([#372](
 [TC-010](../test_cases/TC-010-flagd-flags-through-the-wasm-evaluator.md) covers the main success scenario and A1 to A5 with automated tests that run on every pull request.
 These parts stay open, each with its owner:
 
-- The provider test suites (RPC and in-process) against `flagd-testbed-wasm` run manually ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338)); no CI job runs them, and adding one is the project lead's decision once the measurements below are done.
+- The provider test suites (RPC and in-process) against `flagd-testbed-wasm` run manually ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338)) and by the non-required nightly job `testbed-wasm` ([#377](https://github.com/open-feature-forking/openfeature-relay/issues/377)), which builds the image through the testbed Dockerfile and compares the pass sets with the launchpad's.
 - A2 is tested with a store record flagd's configuration format cannot produce, because flagd-evaluator's permissive mode prepares every flag the format accepts that the tests tried.
 - Performance (endpoint benchmarks, load, reload, memory, binary size) is not measured; this use case states nothing about it. The measurement is the next step of [#338](https://github.com/open-feature-forking/openfeature-relay/issues/338), on a quiet machine.

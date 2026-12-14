@@ -871,6 +871,42 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # The experimental WASM testbed (FR-064, #377): flagd-testbed-wasm built through the testbed Dockerfile (DIST), the testbed's
+  # control API contract against it, and TestRPC, TestInProcess and the RPC outage scenarios compared with the launchpad by
+  # pass set. The evaluator's compilation cache is not used: the testbed target builds its runtimes from the pinned
+  # test-harness configurations, which carry no evaluator-settings, and the image runs as root without a cache volume.
+  testbed-wasm:
+    name: Testbed WASM (non-required)
+    # Nightly on main (schedule), with FULL_CI=true, and when the workflow is run manually; not on pull requests.
+    if: vars.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    # Not a required check: the evaluator is experimental, so its failure stays out of the verdict; no other job needs it.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      # the contract of test/testbed must dial the container's address here, not fall back to the published ports
+      TESTBED_REQUIRE_DIRECT: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
+        with:
+          submodules: recursive
+      - name: Setup go
+        uses: actions/setup-go@0c52d547c9bc32b1aa3301fd7a9cb496313a4491 # v5
+        with:
+          go-version-file: 'flagd/go.mod'
+          cache: false # no go.sum at the repository root for setup-go's cache
+      - name: The contract, TestRPC and TestInProcess, and the RPC outages, against flagd-testbed-wasm
+        run: make testbed-wasm
+      - name: Keep the testbed WASM output
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: testbed-wasm-output
+          path: testbed-out/
+          retention-days: 7
+          if-no-files-found: ignore
+
   # The contract of test/testbed against the published flagd-testbed 4.x beta launchpad image (the digest in
   # test/testbed/launchpad-v4/Dockerfile) and against the relay testbed, the 4.x control API behaviours included (#299, #330).
   testbed-v4-contract:
@@ -1018,7 +1054,7 @@ jobs:
     name: Report the scheduled run
     needs: [changes, lint, benchmark, test, docker-local, integration-test, upgrade-test, image-test, testbed-control, publish-gate,
       release-dry-run, image-build, testbed, publish-images, move-main, testbed-rpc-outages, testbed-grpc-sync,
-      testbed-v4-contract, load-smoke, load-test, fuzz]
+      testbed-v4-contract, testbed-wasm, load-smoke, load-test, fuzz]
     if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'open-feature-forking/openfeature-relay'
     runs-on: ubuntu-latest
     timeout-minutes: 5
