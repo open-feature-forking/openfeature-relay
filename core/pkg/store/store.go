@@ -7,6 +7,7 @@ import (
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/secret"
 	"slices"
 	"sort"
+	"sync/atomic"
 
 	"github.com/hashicorp/go-memdb"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/logger"
@@ -37,6 +38,8 @@ type Store struct {
 	sources []string
 	// deprecated: has no effect and will be removed soon.
 	FlagSources []string
+	// clears counts the calls of Clear that emptied the store.
+	clears atomic.Uint64
 }
 
 // NewStore creates a new in-memory store with the given sources.
