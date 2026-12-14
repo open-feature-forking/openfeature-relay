@@ -918,4 +918,7 @@ func TestProviderSuitesJobIsNonRequiredAndComparesPassSets(t *testing.T) { // te
 	script := read(t, ".github", "scripts", "provider-suites.sh")
 	assertIn(t, script, "compare-provider-results.py\" compare")
 	assertIn(t, script, "FLAGD_TESTBED_IMAGE")
+	// the job runs third-party code from the clones: no checkout credentials left on disk, and no unpinned tool
+	assertIn(t, j, "persist-credentials: false")
+	assertMatch(t, j, `pip install --user uv==\d+\.\d+\.\d+\n`)
 }

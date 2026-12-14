@@ -930,6 +930,8 @@ jobs:
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
         with:
           submodules: recursive
+          # the job runs third-party code from the clones; the token must not stay in .git/config
+          persist-credentials: false
       - name: Setup JDK
         if: matrix.language == 'java'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -943,7 +945,7 @@ jobs:
           node-version: '24'
       - name: Install uv
         if: matrix.language == 'python'
-        run: python3 -m pip install --user uv
+        run: python3 -m pip install --user uv==0.13.15
       - name: Run the ${{ matrix.language }} provider suites against both images and compare the passed scenarios
         run: .github/scripts/provider-suites.sh ${{ matrix.language }}
       - name: Keep the provider suite output

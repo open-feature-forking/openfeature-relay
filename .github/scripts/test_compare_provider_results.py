@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests of compare-provider-results.py: python3 .github/scripts/test_compare_provider_results.py"""
+import contextlib
 import importlib.util
 import io
 import json
@@ -36,6 +37,35 @@ class Test(unittest.TestCase):
             {"fullName": "f s", "status": "passed"}, {"fullName": "g", "status": "failed"}, {"fullName": "h", "status": "pending"}]}]}
         self.assertEqual(cpr.jest(self.write(json.dumps(report))),
                          [("rpc.spec.ts::f s", "passed"), ("rpc.spec.ts::g", "failed"), ("rpc.spec.ts::h", "skipped")])
+
+    def test_scenarios_with_one_name_are_counted_and_merged(self):
+        self.assertEqual(cpr.grouped([("a", "passed"), ("a", "failed"), ("b", "passed"), ("b", "passed")]),
+                         [("a [2]", "failed"), ("b [2]", "passed")])
+
+    def cases(self, *rows):
+        body = "<testsuite>" + "".join(
+            '<testcase classname="c" name="%s">%s</testcase>' % (n, "<failure/>" if r == "failed" else "<skipped/>" if r == "skipped" else "")
+            for n, r in rows) + "</testsuite>"
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cpr.main(["", "cases", "junit", self.write(body)])
+        return self.write(out.getvalue())
+
+    def test_one_failed_row_of_an_outline_is_a_difference(self):
+        upstream = self.cases(("o", "passed"), ("o", "passed"))
+        relay = self.cases(("o", "passed"), ("o", "failed"))
+        self.assertEqual(cpr.compare(upstream, relay, io.StringIO()), 1)
+
+    def test_a_different_number_of_rows_is_a_difference(self):
+        upstream = self.cases(("o", "passed"), ("o", "passed"), ("o", "passed"))
+        relay = self.cases(("o", "passed"), ("o", "passed"))
+        self.assertEqual(cpr.compare(upstream, relay, io.StringIO()), 1)
+        self.assertNotEqual(open(upstream).read(), open(relay).read())
+
+    def test_skipped_against_passed_is_a_difference(self):
+        upstream = self.cases(("a", "passed"), ("b", "passed"))
+        relay = self.cases(("a", "passed"), ("b", "skipped"))
+        self.assertEqual(cpr.compare(upstream, relay, io.StringIO()), 1)
 
     def run_compare(self, upstream, relay):
         out = io.StringIO()
