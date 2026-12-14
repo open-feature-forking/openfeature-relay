@@ -58,4 +58,4 @@ Where the 4.x launchpad differs from the relay testbed is listed in [UC-022 BR-0
 | Step | Gap |
 |------|-----|
 | 8 | The RPC provider's reconnect, event and grace scenarios run only in the `testbed-rpc-outages` job, with `FULL_CI`, on the nightly schedule or from a manual run; the `testbed` job excludes them from `TestRPC`. |
-| 9 | Only the Go provider's suites compare the two images in CI. The Java provider's TCK and legacy e2e suites compare them by hand with `test/testbed/java-dropin.sh` ([#353](https://github.com/open-feature-forking/openfeature-relay/issues/353); #307 is closed). |
+| 9 | The Go provider's suites compare the two images in the `testbed` job. The Java legacy e2e, Python and JS provider suites compare them in the non-required nightly job `provider-suites` (`.github/scripts/provider-suites.sh`, #353). The Java TCK compares them by hand with `test/testbed/java-dropin.sh`. |

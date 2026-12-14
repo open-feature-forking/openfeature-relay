@@ -177,7 +177,7 @@ func TestMoveMainAnywayInput(t *testing.T) { // test_move_main_anyway_input
 func TestJobs(t *testing.T) { // test_jobs
 	assertEqualStrings(t, []string{"changes", "lint", "benchmark", "test", "docker-local", "integration-test", "upgrade-test",
 		"image-test", "testbed-control", "publish-gate", "release-dry-run", "image-build", "testbed", "publish-images", "move-main",
-		"testbed-rpc-outages", "testbed-grpc-sync", "testbed-wasm", "testbed-v4-contract", "load-smoke", "load-test", "fuzz", "report-scheduled"}, jobNames(t, build(t)))
+		"testbed-rpc-outages", "testbed-grpc-sync", "testbed-wasm", "provider-suites", "testbed-v4-contract", "load-smoke", "load-test", "fuzz", "report-scheduled"}, jobNames(t, build(t)))
 }
 
 func flagNames() []string {
@@ -407,7 +407,7 @@ func TestLintRunsTheModuleTableTests(t *testing.T) { // test_lint_runs_the_modul
 func TestGatedJobs(t *testing.T) { // test_gated_jobs
 	text := build(t)
 	gate := "if: vars.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'"
-	for _, name := range []string{"testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "testbed-wasm"} {
+	for _, name := range []string{"testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "testbed-wasm", "provider-suites"} {
 		t.Run(name, func(t *testing.T) { assertIn(t, job(t, text, name), gate) })
 	}
 	assertIn(t, job(t, text, "benchmark"), nightlyOnly)
@@ -526,7 +526,7 @@ func TestEveryJobThatMovedToTheNightlyRunAcceptsTheScheduleEvent(t *testing.T) {
 	// A job whose condition lacks `schedule` silently skips there. The jobs behind a flag run because every flag is
 	// true without a diff, and the cache of the nightly run is saved.
 	text := build(t)
-	for _, name := range []string{"release-dry-run", "load-test", "fuzz", "testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "testbed-wasm", "testbed"} {
+	for _, name := range []string{"release-dry-run", "load-test", "fuzz", "testbed-rpc-outages", "testbed-grpc-sync", "testbed-v4-contract", "testbed-wasm", "provider-suites", "testbed"} {
 		t.Run(name, func(t *testing.T) { assertIn(t, job(t, text, name), nightly) })
 	}
 	assertIn(t, job(t, text, "benchmark"), nightlyOnly)
@@ -860,8 +860,8 @@ func TestEveryContinueOnErrorStepSaysWhy(t *testing.T) { // #309
 			t.Errorf("line %d: continue-on-error: true has no comment line above it giving its reason", i+1)
 		}
 	}
-	if found != 4 {
-		t.Errorf("found %d continue-on-error steps, want 4: a new one needs a reason and a decision", found)
+	if found != 5 {
+		t.Errorf("found %d continue-on-error steps, want 5: a new one needs a reason and a decision", found)
 	}
 }
 
@@ -897,4 +897,25 @@ func TestScheduledFailuresOpenOneIssueAndTheGreenRunClosesIt(t *testing.T) { // 
 	assertIn(t, j, "gh issue close")
 	// issues: write is granted to this job and nowhere else
 	assertCount(t, 1, text, "issues: write")
+}
+
+func TestProviderSuitesJobIsNonRequiredAndComparesPassSets(t *testing.T) { // test_provider_suites_job_is_non_required
+	// #353: the Java, Python and JS provider suites run against the upstream image and the relay testbed on the nightly
+	// run; the script compares the passed scenarios, and a failure stays out of the verdict.
+	text := build(t)
+	j := job(t, text, "provider-suites")
+	assertIn(t, j, "continue-on-error: true")
+	assertIn(t, j, "language: [java, python, js]")
+	assertIn(t, j, ".github/scripts/provider-suites.sh ${{ matrix.language }}")
+	assertIn(t, j, "path: provider-suites-out/")
+	for n, other := range allJobs(t, text) {
+		if n != "report-scheduled" && regexp.MustCompile(`needs:.*provider-suites`).MatchString(other) {
+			t.Errorf("job %s needs provider-suites", n)
+		}
+	}
+	assertIn(t, job(t, text, "report-scheduled"), "provider-suites")
+	assertIn(t, job(t, text, "lint"), "python3 .github/scripts/test_compare_provider_results.py")
+	script := read(t, ".github", "scripts", "provider-suites.sh")
+	assertIn(t, script, "compare-provider-results.py\" compare")
+	assertIn(t, script, "FLAGD_TESTBED_IMAGE")
 }

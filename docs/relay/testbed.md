@@ -104,6 +104,7 @@ Four launchpad quirks are fixed ([UC-022 BR-001](../use_cases/UC-022-run-provide
 | `make testbed-contract-both` | the launchpad contract against the flagd-testbed image and the relay testbed; on a pull request that touches the testbed's inputs (job `testbed-control`), and in the `testbed` job nightly on `main`, with `FULL_CI=true`, or from a manual run |
 | `make testbed-contract-v4` | the contract against the flagd-testbed 4.x beta launchpad image (`test/testbed/launchpad-v4/Dockerfile`) and the relay testbed; the non-required job `testbed-v4-contract`, nightly on `main`, with `FULL_CI=true`, or from a manual run |
 | `make testbed-suites` | the RPC and in-process suites against both images, with the passing scenarios compared; the nightly `testbed` job, with `FULL_CI=true` or from a manual run, not on pull requests |
+| `.github/scripts/provider-suites.sh <java\|python\|js>` | the Java (legacy e2e), Python and JS flagd provider suites, cloned read-only at pinned commits, against the upstream flagd-testbed image and the relay testbed built with the same data version; identical sets of passed scenarios are green. The non-required job `provider-suites`, nightly on `main`, with `FULL_CI=true` or from a manual run. Python and JS hardcode the image, so the script patches that line in its clone |
 | `make testbed-rpc-outages` | the RPC outage scenarios (`@reconnect`, `@events`, `@grace`); the job `testbed-rpc-outages`, nightly on `main`, with `FULL_CI=true`, or from a manual run, not on pull requests |
 
 The testbed targets (`testbed-launchpad-image`, `testbed-relay-image`, `testbed-contract*`, `testbed-suites`, `testbed-rpc-outages`), the documentation targets and the `test/testbed` tests call the container engine in `CONTAINER_ENGINE`, which is `docker` by default (a single binary name; empty counts as unset): `make testbed-contract CONTAINER_ENGINE=podman IMAGE=<image> KIND=relay`.
@@ -121,8 +122,8 @@ podman keeps built images under `localhost/`; `IMAGE=` takes the short name.
 ### Against the Java provider's suites
 
 `test/testbed/java-dropin.sh` runs the Java flagd provider's TCK (`tck`) or its legacy e2e suites (`e2e`) from a
-java-sdk-contrib checkout against one image, and writes a per-scenario `cases.tsv` that diffs across images (#307). It
-is not in CI. Check out the checkout's `providers/flagd/test-harness` submodule at the version of the image's data,
+java-sdk-contrib checkout against one image, and writes a per-scenario `cases.tsv` that diffs across images (#307). The
+nightly `provider-suites` job runs the `e2e` suites through it; the TCK is not in CI. Check out the checkout's `providers/flagd/test-harness` submodule at the version of the image's data,
 and commit that bump locally, because the e2e profile runs `git submodule update` itself. The script deletes the
 checkout's `providers/flagd/target/surefire-reports` before each run.
 
@@ -155,4 +156,4 @@ podman rm -f "$DIND"
 - Fault injection and `/faults`: [#194](https://github.com/open-feature-forking/openfeature-relay/issues/194).
 - A public `/fetch` call: [#195](https://github.com/open-feature-forking/openfeature-relay/issues/195).
 - An event sink that records evaluation events: [#196](https://github.com/open-feature-forking/openfeature-relay/issues/196).
-- OFREP, the other languages' suites in CI, and the `@fractional-v1` and `@fractional-v2` scenarios ([#47](https://github.com/open-feature-forking/openfeature-relay/issues/47)).
+- OFREP, the Java TCK in CI, and the `@fractional-v1` and `@fractional-v2` scenarios ([#47](https://github.com/open-feature-forking/openfeature-relay/issues/47)).

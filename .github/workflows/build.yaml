@@ -120,6 +120,8 @@ jobs:
         run: python3 .github/scripts/test_ci_modules_affected.py
       - name: Test the comparison of the pass sets of the testbed suites
         run: python3 .github/scripts/test_compare_pass_sets.py
+      - name: Test the comparison of the provider suites' results
+        run: python3 .github/scripts/test_compare_provider_results.py
       - name: Rehearse publish-images against an in-process registry
         run: python3 .github/scripts/test_publish_images.py
       - name: Test the summary of failed tests
@@ -907,6 +909,52 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # The Java, Python and JS flagd provider suites against the upstream flagd-testbed image and the relay testbed (#353): the
+  # per-scenario results of both images must pass the same scenarios. The provider repositories are cloned read-only at the
+  # commits pinned in provider-suites.sh; the Python and JS suites hardcode the image, so the script patches that line in its
+  # clone. Java runs its legacy e2e suites; the TCK and the @customCert and @unixsocket scenarios are open on #353.
+  provider-suites:
+    name: Provider suites (${{ matrix.language }}, non-required)
+    # Nightly on main (schedule), with FULL_CI=true, and when the workflow is run manually; not on pull requests.
+    if: vars.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    # Not a required check: a provider release or an upstream image can move under the pins, so a failure stays out of the verdict.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [java, python, js]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
+        with:
+          submodules: recursive
+      - name: Setup JDK
+        if: matrix.language == 'java'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Setup node
+        if: matrix.language == 'js'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Install uv
+        if: matrix.language == 'python'
+        run: python3 -m pip install --user uv
+      - name: Run the ${{ matrix.language }} provider suites against both images and compare the passed scenarios
+        run: .github/scripts/provider-suites.sh ${{ matrix.language }}
+      - name: Keep the provider suite output
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: provider-suites-${{ matrix.language }}
+          path: provider-suites-out/
+          retention-days: 7
+          if-no-files-found: ignore
+
   # The contract of test/testbed against the published flagd-testbed 4.x beta launchpad image (the digest in
   # test/testbed/launchpad-v4/Dockerfile) and against the relay testbed, the 4.x control API behaviours included (#299, #330).
   testbed-v4-contract:
@@ -1054,7 +1102,7 @@ jobs:
     name: Report the scheduled run
     needs: [changes, lint, benchmark, test, docker-local, integration-test, upgrade-test, image-test, testbed-control, publish-gate,
       release-dry-run, image-build, testbed, publish-images, move-main, testbed-rpc-outages, testbed-grpc-sync,
-      testbed-v4-contract, testbed-wasm, load-smoke, load-test, fuzz]
+      testbed-v4-contract, testbed-wasm, provider-suites, load-smoke, load-test, fuzz]
     if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'open-feature-forking/openfeature-relay'
     runs-on: ubuntu-latest
     timeout-minutes: 5
