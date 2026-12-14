@@ -144,10 +144,10 @@ func TestDeliveriesOfASourceStayInOrder(t *testing.T) {
 	require.ElementsMatch(t, []string{"f50", "g50"}, r.flagKeys(t))
 }
 
-// slowApplyFormat wraps a format and counts the Accept calls that run at once.
+// slowApplyFormat wraps a format, counts the Accept calls that run at once and the ones that returned.
 type slowApplyFormat struct {
 	configformat.ConfigurationFormat
-	active, maxActive atomic.Int32
+	active, maxActive, returned atomic.Int32
 }
 
 func (f *slowApplyFormat) Accept(ctx context.Context, in configformat.Input) (configformat.Result, error) {
@@ -161,11 +161,16 @@ func (f *slowApplyFormat) Accept(ctx context.Context, in configformat.Input) (co
 	}
 	res, err := f.ConfigurationFormat.Accept(ctx, in)
 	time.Sleep(time.Millisecond)
+	f.returned.Add(1)
 	return res, err
 }
 
 // Two providers can deliver the same source (the same URI listed twice). Its deliveries reach its format one at a
 // time, as on one delivery loop, and the version WaitAccepted reports is the one the store holds.
+//
+// WaitAccepted returns with the first of a round's two deliveries; each round waits for the other one too before the
+// next round starts. Otherwise that delivery, of the earlier version, can be accepted after the next round's first
+// one, and the store then holds the earlier version, as the runtime then also names it.
 func TestProvidersOfOneSourceAreSerialized(t *testing.T) {
 	log := logger.NewLogger(nil, false)
 	one := newFakeSource("a", flagsJSON("f0"), "v0")
@@ -203,6 +208,12 @@ func TestProvidersOfOneSourceAreSerialized(t *testing.T) {
 		defer two.mu.Unlock()
 		return one.data != nil && two.data != nil
 	}, resetTimeout, time.Millisecond)
+	// every delivery of a round has reached the format
+	handled := func(n int32) {
+		t.Helper()
+		require.Eventually(t, func() bool { return format.returned.Load() == n }, resetTimeout, time.Millisecond)
+	}
+	handled(2)
 
 	for i := 1; i <= 100; i++ {
 		v, key := fmt.Sprint("v", i), fmt.Sprint("f", i)
@@ -216,18 +227,26 @@ func TestProvidersOfOneSourceAreSerialized(t *testing.T) {
 		}
 		wg.Wait()
 		require.NoError(t, rt.WaitAccepted(waitCtx, "a", v))
-		// both deliveries carry the same content; the last one accepted is the one WaitAccepted names
+		// both deliveries of this round carry the same content, and none of an earlier round is left
+		requireStoreHolds(t, st, key, v)
+		handled(int32(2*i + 2))
+		// the last one accepted is the one WaitAccepted names
 		require.Eventually(t, func() bool {
 			rt.mu.Lock()
 			defer rt.mu.Unlock()
 			return rt.accepted["a"] == v
 		}, resetTimeout, time.Millisecond)
-		flags, _, err := st.GetAll(context.Background(), &store.Selector{})
-		require.NoError(t, err)
-		require.Len(t, flags, 1)
-		require.Equal(t, key, flags[0].Key, "WaitAccepted names version %s, the store holds another", v)
+		requireStoreHolds(t, st, key, v)
 	}
 	require.Equal(t, int32(1), format.maxActive.Load(), "Accept ran twice at once for one source")
+}
+
+func requireStoreHolds(t *testing.T, st *store.Store, key, version string) {
+	t.Helper()
+	flags, _, err := st.GetAll(context.Background(), &store.Selector{})
+	require.NoError(t, err)
+	require.Len(t, flags, 1)
+	require.Equal(t, key, flags[0].Key, "WaitAccepted names version %s, the store holds another", version)
 }
 
 // Reset does not wait for a stuck format until its context ends: once the delivery loops have had the barrier budget,
