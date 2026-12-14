@@ -205,3 +205,47 @@ func TestWideRefsResolve(t *testing.T) {
 		t.Fatal("unresolved ref")
 	}
 }
+
+// A chain of single references grows the document by one copy of the evaluator, not by one per level (#376).
+func TestChainOfSingleReferencesIsNotCountedPerLevel(t *testing.T) {
+	v, _ := observedValidator()
+	big := `{"or":[{"==":[1,1]},"` + strings.Repeat("x", 1<<20) + `"]}`
+	evs := []string{`"e0":` + big}
+	for i := 1; i <= 70; i++ {
+		evs = append(evs, fmt.Sprintf(`"e%d":{"$ref":"e%d"}`, i, i-1))
+	}
+	doc := refDoc(`{"if":[{"$ref":"e70"},"on","off"]}`, strings.Join(evs, ","))
+	d, err := v.Validate(configformat.Input{Source: "s", Data: doc})
+	if err != nil {
+		t.Fatalf("chain of 70 references over 1 MiB: %v", err)
+	}
+	if got := len(d.Flags[0].Targeting); got < 1<<20 || got > 1<<20+100 {
+		t.Fatalf("targeting is %d bytes, want one copy of the evaluator", got)
+	}
+}
+
+// The same evaluator inserted at every place of the document counts once per place.
+func TestInsertionsBeyondTheBoundAreRejected(t *testing.T) {
+	v, _ := observedValidator()
+	big := `{"or":[{"==":[1,1]},"` + strings.Repeat("x", 1<<20) + `"]}`
+	refs := strings.TrimSuffix(strings.Repeat(`{"$ref":"e1"},`, 70), ",")
+	doc := refDoc(`{"if":[{"or":[`+refs+`]},"on","off"]}`, `"e0":`+big+`,"e1":{"$ref":"e0"}`)
+	_, err := v.Validate(configformat.Input{Source: "s", Data: doc})
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("err = %v, want an expansion size error", err)
+	}
+}
+
+// A deep fan-out must be rejected, not overflow the size it is measured with.
+func TestDeepFanOutIsRejected(t *testing.T) {
+	v, _ := observedValidator()
+	evs := []string{`"e0":{"==":[1,1]}`}
+	for i := 1; i <= 200; i++ {
+		evs = append(evs, fmt.Sprintf(`"e%d":{"or":[{"$ref":"e%d"},{"$ref":"e%d"}]}`, i, i-1, i-1))
+	}
+	doc := refDoc(`{"if":[{"$ref":"e200"},"on","off"]}`, strings.Join(evs, ","))
+	_, err := v.Validate(configformat.Input{Source: "s", Data: doc})
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("err = %v, want an expansion size error", err)
+	}
+}

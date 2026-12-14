@@ -398,6 +398,9 @@ func (r *refResolver) evaluator(name string) (resolved, error) {
 	if !res.refs {
 		res = resolved{value: r.raw[name], size: leafSize(r.raw[name])}
 	}
+	// A size above the bound is rejected when it is inserted; capping it keeps the size of a deep fan-out
+	// from overflowing.
+	res.size = min(res.size, maxExpandedBytes+1)
 	r.done[name] = res
 	return res, nil
 }
@@ -429,7 +432,12 @@ func (r *refResolver) walk(node any, sized bool) (resolved, error) {
 			if err != nil {
 				return resolved{}, err
 			}
-			if r.total += res.size; r.total > maxExpandedBytes {
+			// Inside an evaluator the insertion is part of that evaluator's size, which counts when the
+			// evaluator is inserted into the document.
+			if !sized {
+				r.total += res.size
+			}
+			if r.total > maxExpandedBytes {
 				return resolved{}, fmt.Errorf("$evaluators expand to a document that is too large (limit %d bytes)", maxExpandedBytes)
 			}
 			res.refs = true
