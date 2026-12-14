@@ -84,7 +84,7 @@ The rows are from the second run (flagd-minimal from `main` at `8f8744a4`), exce
 | | flagd v0.19.0 | flagd-minimal | Δ |
 |---|---|---|---|
 | Binary / image size (image: first run) | 115 / 118 MiB | 28.2 / 31.4 MiB | -76% / -73% |
-| Ready, 100 flags | 24.8 ms (21.3–28.3) | 15.0 ms (14.6–15.3) | -40% |
+| Ready, 100 flags | 24.8 ms (21.3–28.3) | 14.9 ms (14.6–15.3) | -40% |
 | Ready, 10,000 flags | 173 ms (172–174) | 192 ms (184–200) | **+11%** |
 | Idle RSS, 100 flags | 64.2 MiB (64.2–64.2) | 24.1 MiB (24.1–24.2) | -62% |
 | Idle RSS, 10,000 flags | 133 MiB (132–135) | 97.7 MiB (95.5–99.8) | -27% |
@@ -101,7 +101,7 @@ The rows are from the second run (flagd-minimal from `main` at `8f8744a4`), exce
 | _flagd-minimal-wasm: idle RSS, 100 flags (bimodal)_ | 64.2 MiB | _118 MiB (82.1–154)_ | **+84%** |
 | _flagd-minimal-wasm: idle RSS, 10,000 flags_ | 133 MiB | _146 MiB (145–146)_ | **+9.2%** |
 | _flagd-minimal-wasm: RSS peak, mixed run_ | 126 MiB | _136 MiB (136–136)_ | **+8.0%** |
-| _flagd-minimal-wasm: RSS peak, 20 sync streams on 10,000 flags_ | 560 MiB | _591 MiB (585–598)_ | +5.7% |
+| _flagd-minimal-wasm: RSS peak, 20 sync streams on 10,000 flags_ | 560 MiB | _591 MiB (585–598)_ | **+5.7%** |
 
 flagd-minimal is slower than v0.19.0 in these places:
 
@@ -115,7 +115,7 @@ The changes from the first run: flagd-minimal now gets a seen change to a 10,000
 At 50,000/s offered, k6 itself used 8.8 of its 12 cores against flagd-minimal (7.2 against v0.19.0), while flagd-minimal used 3.4 of its 4 and v0.19.0 3.6: flagd-minimal's ceiling may have been set partly by the load generator, so the +21% is a lower bound on the difference, not a measured ceiling.
 flagd-minimal-wasm, the experimental WASM evaluator, takes about 1 s to become ready and uses more memory than v0.19.0 in every scenario (9–141% more when idle).
 Its gRPC and single OFREP latency and CPU are within a few percent of flagd-minimal's; OFREP bulk is 13–29% slower at the median with 3–17% more CPU, and at 10,000/s it fell behind (9,731/s achieved, p99 157 ms, against 9,990/s and 4.2 ms).
-flagd-evaluator go/v0.3.0 lowered its RSS peak by 4–15% against go/v0.2.0 in the same run in every load scenario but two, and its idle RSS with 10 and 10,000 flags by 2–4%; under 20 sync streams on 10,000 flags its peak was 6% higher, under OFREP bulk at 10,000/s the two overlapped, and it took 2–3.5% longer to become ready.
+flagd-evaluator go/v0.3.0 lowered its RSS peak by 4–15% against go/v0.2.0 in the same run in every load scenario but two; idle memory is about the same (-2 to -4%), and its idle RSS with 100 flags is 82 or 154 MiB depending on the round, so no change can be read from it; under 20 sync streams on 10,000 flags its peak was 6% higher, under OFREP bulk at 10,000/s the two overlapped, and it took 2–3.5% longer to become ready.
 With `-f file:`, every server polls the flag file once a second (the `fileinfo` trigger), so a change waits up to 1 s before the server sees it; the change times above are therefore taken from the server log line for the change, which leaves that wait out.
 No request failed in any run, and no server dropped a request below 10,000/s.
 The script is [`test/perfcheck`](test/perfcheck/README.md); the full tables are in [`test/perfcheck/results/2026-12-13-flagd-0.19.0.md`](test/perfcheck/results/2026-12-13-flagd-0.19.0.md) (first run) and [`test/perfcheck/results/2026-12-13-flagd-evaluator-0.3.0.md`](test/perfcheck/results/2026-12-13-flagd-evaluator-0.3.0.md) (second run), and the method and discussion in [#399](https://github.com/open-feature-forking/openfeature-relay/issues/399).
