@@ -126,14 +126,14 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.27.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/crypto v0.58.0 // indirect
-	golang.org/x/mod v0.41.0 // indirect
-	golang.org/x/net v0.61.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/mod v0.43.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
-	golang.org/x/sync v0.24.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/term v0.47.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/term v0.49.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	google.golang.org/api v0.278.0 // indirect
 	google.golang.org/genproto v0.0.0-20260319201613-d00831a3d3e7 // indirect
@@ -177,25 +177,24 @@ replace (
 	github.com/open-feature-forking/openfeature-relay/telemetry/otel => ../../../telemetry/otel
 )
 
-require (
-	github.com/open-feature-forking/openfeature-relay/core v0.20.0
-	github.com/open-feature-forking/openfeature-relay/runtime v0.1.0
-	github.com/open-feature/flagd/flagd v0.0.0
-	github.com/open-feature/flagd/test/telemetry-example v0.0.0
-	github.com/stretchr/testify v1.12.1
-)
-
 replace (
-	github.com/open-feature-forking/openfeature-relay/runtime => ../../../runtime
-	github.com/open-feature-forking/openfeature-relay/service/flag-evaluation => ../../../service/flag-evaluation
-	github.com/open-feature-forking/openfeature-relay/service/event-collector => ../../../service/event-collector
 	github.com/open-feature-forking/openfeature-relay/eventsink/webhook => ../../../eventsink/webhook
+	github.com/open-feature-forking/openfeature-relay/runtime => ../../../runtime
+	github.com/open-feature-forking/openfeature-relay/service/event-collector => ../../../service/event-collector
+	github.com/open-feature-forking/openfeature-relay/service/flag-evaluation => ../../../service/flag-evaluation
 	github.com/open-feature-forking/openfeature-relay/service/flag-evaluation-legacy => ../../../service/flag-evaluation-legacy
 	github.com/open-feature-forking/openfeature-relay/service/flag-sync => ../../../service/flag-sync
 	github.com/open-feature-forking/openfeature-relay/service/ofrep => ../../../service/ofrep
 	github.com/open-feature-forking/openfeature-relay/service/transport => ../../../service/transport
 )
 
-require github.com/open-feature-forking/openfeature-relay/test/porttest v0.0.0
+require (
+	github.com/open-feature-forking/openfeature-relay/core v0.20.0
+	github.com/open-feature-forking/openfeature-relay/runtime v0.1.0
+	github.com/open-feature-forking/openfeature-relay/test/porttest v0.0.0
+	github.com/open-feature/flagd/flagd v0.0.0
+	github.com/open-feature/flagd/test/telemetry-example v0.0.0
+	github.com/stretchr/testify v1.12.1
+)
 
 replace github.com/open-feature-forking/openfeature-relay/test/porttest => ../../porttest
