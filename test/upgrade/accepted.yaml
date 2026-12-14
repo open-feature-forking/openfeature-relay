@@ -193,4 +193,4 @@ accepted:
   - kind: "#78"
     item: "Source names in logs and errors carry no userinfo, query or fragment"
     change: security-fix
-    covered_by: ["runtime TestNoSourceCredentialLeavesTheRuntime", "runtime TestSourceCredentialsStayOutOfSpansAndLogs", "runtime TestChangeEventCarriesTheSourceKey", "eventsink/webhook TestPostedSourceHoldsNoCredential", "service/flag-sync TestAmbiguousDocumentsErrorHoldsNoSourceCredential", "core/pkg/secret TestRedactURIShapes"]
+    covered_by: ["runtime TestNoSourceCredentialLeavesTheRuntime", "runtime TestSourceCredentialsStayOutOfSpansAndLogs", "runtime TestChangeEventCarriesTheSourceKey", "eventsink/webhook TestPostedSourceHoldsNoCredential", "service/flag-sync TestAmbiguousDocumentsErrorHoldsNoSourceCredential", "core/pkg/secret TestRedactURIShapes", "core/pkg/secret TestRedactURIKeepsThePathOfAUnixTarget"]

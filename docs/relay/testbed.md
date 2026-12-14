@@ -156,4 +156,4 @@ podman rm -f "$DIND"
 - Fault injection and `/faults`: [#194](https://github.com/open-feature-forking/openfeature-relay/issues/194).
 - A public `/fetch` call: [#195](https://github.com/open-feature-forking/openfeature-relay/issues/195).
 - An event sink that records evaluation events: [#196](https://github.com/open-feature-forking/openfeature-relay/issues/196).
-- OFREP, the `@unixsocket` scenarios (no suite runs them and neither image has a `socket` configuration), and the `@fractional-v1` and `@fractional-v2` scenarios ([#47](https://github.com/open-feature-forking/openfeature-relay/issues/47)).
+- OFREP, the `@unixsocket` scenarios (no suite runs them, neither image has a `socket` configuration and none is planned; the relay's own socket support is tested in `test/distributions`, TC-005 step 3a), and the `@fractional-v1` and `@fractional-v2` scenarios ([#47](https://github.com/open-feature-forking/openfeature-relay/issues/47)).

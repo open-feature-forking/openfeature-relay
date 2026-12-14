@@ -74,6 +74,15 @@
 2. Operator reports the difference to the Maintainers as a compatibility defect.
 3. Use case ends.
 
+### A6: Deployment Uses Unix Sockets
+
+**Trigger:** The start command sets `--socket-path`, `--sync-socket-path` (or `FLAGD_SOCKET_PATH`, `FLAGD_SYNC_SOCKET_PATH`), or a source `grpc://unix:///<path>` (step 4)  
+**Flow:**
+
+1. System listens for flag evaluation on the first socket and for flag sync on the second, and opens no TCP port for either; the management and OFREP ports stay open.
+2. System reads flag sync from an upstream flagd that serves it on a socket through a `grpc://unix:///<path>` source, and takes up a change as it does over TCP.
+3. Use case continues at step 7.
+
 ## Postconditions
 
 ### Success Postconditions
@@ -132,6 +141,10 @@ A difference that fits none of them is a defect, not an accepted change.
 
 The OFREP evaluation span carries the `feature_flag` attributes of upstream change #2106, which is released after flagd v0.19.0 and which this repository carries.
 Its entry is an unreleased upstream change, accepted pending the project lead's confirmation: #320 left the decision to the project lead, and none is recorded yet.
+
+### BR-010: Same Socket Behaviour
+
+flagd-full and the standard distributions that serve flag evaluation or flag sync behave on a Unix socket as flagd v0.19.0 does: the socket replaces the endpoint's TCP port, the file is created with the process's umask (`0755` under `022`) and removed at a clean shutdown, a file left by a killed process stops the next start with `bind: address already in use` and exit code 1 (the Operator removes it), and a missing or unwritable directory stops startup with exit code 1. A `grpc://unix:///<path>` source connects to such a socket. A `uds://` source is accepted by both and never connects: flagd v0.19.0 exits with code 1, while flagd-full stays up and not ready, an accepted change of #78 ("A failed first fetch or connect no longer exits flagd"). The wording of the startup error for a listener that cannot be created differs from flagd v0.19.0's, as it does for a busy TCP port; whether to keep it is open for the project lead's decision (#439).
 
 ## Delivered by Later Use Cases
 
