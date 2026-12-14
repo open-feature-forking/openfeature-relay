@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"kind\": \"evaluation\", \"flagKey\": \"x\", \"variant\": 1, \"reason\": 2}\xd5\xe1+o")
