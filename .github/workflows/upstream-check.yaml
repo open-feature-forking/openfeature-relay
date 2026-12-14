@@ -1,0 +1,37 @@
+name: upstream-check
+
+# Weekly, and on demand: tells when upstream flagd main or a new upstream release has commits that main lacks, in one
+# tracking issue (#400). Read-only towards upstream; it merges nothing.
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'open-feature-forking/openfeature-relay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Open, update or close the tracking issue
+        run: .github/scripts/upstream-check.sh
