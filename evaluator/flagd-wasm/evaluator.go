@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 
@@ -50,7 +51,7 @@ func New(log *logger.Logger, st *store.Store) (*Evaluator, error) {
 func newEvaluator(
 	log *logger.Logger, st *store.Store, onForget func(...fe.PreparedFlag), cacheDir string,
 ) (*Evaluator, error) {
-	opts := []fe.Option{fe.WithPermissiveValidation()}
+	opts := []fe.Option{fe.WithPermissiveValidation(), fe.WithPoolMin(1)}
 	var cache wazero.CompilationCache
 	if cacheDir != "" {
 		var err error
@@ -66,6 +67,10 @@ func newEvaluator(
 		}
 		return nil, fmt.Errorf("the flagd-wasm evaluator could not start flagd-evaluator: %w", err)
 	}
+	// Compiling the module leaves most of the heap as garbage, and the last collection ran during the compilation: the
+	// heap goal is so high that an idle relay would keep the garbage resident until the runtime's forced collection
+	// two minutes later. Collect it and give it back to the OS now.
+	debug.FreeOSMemory()
 	forget := engine.Forget
 	if onForget != nil {
 		forget = func(flags ...fe.PreparedFlag) {
