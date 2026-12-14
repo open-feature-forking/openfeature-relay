@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/model"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/store"
 	fe "github.com/open-feature/flagd-evaluator/go"
+	"github.com/tetratelabs/wazero"
 )
 
 // disabled is the state of a disabled flag in flagd's configuration format.
@@ -26,6 +28,7 @@ type Evaluator struct {
 	store  *store.Store
 	engine *fe.FlagEvaluator
 	memo   *memo
+	cache  wazero.CompilationCache // the on-disk compilation cache, or nil
 
 	cancel    context.CancelFunc
 	swept     chan struct{} // closed when the sweep loop has stopped
@@ -39,13 +42,28 @@ var _ evaluator.Evaluator = (*Evaluator)(nil)
 // New builds the evaluator over the store. Validation is the configuration format's, so flagd-evaluator runs in
 // its permissive mode: it evaluates what the format accepted.
 func New(log *logger.Logger, st *store.Store) (*Evaluator, error) {
-	return newEvaluator(log, st, nil)
+	return newEvaluator(log, st, nil, "")
 }
 
-// newEvaluator is New with a hook that sees every prepared flag the evaluator forgets.
-func newEvaluator(log *logger.Logger, st *store.Store, onForget func(...fe.PreparedFlag)) (*Evaluator, error) {
-	engine, err := fe.NewFlagEvaluator(fe.WithPermissiveValidation())
+// newEvaluator is New with a hook that sees every prepared flag the evaluator forgets and the directory of the
+// compilation cache (empty: none).
+func newEvaluator(
+	log *logger.Logger, st *store.Store, onForget func(...fe.PreparedFlag), cacheDir string,
+) (*Evaluator, error) {
+	opts := []fe.Option{fe.WithPermissiveValidation()}
+	var cache wazero.CompilationCache
+	if cacheDir != "" {
+		var err error
+		if cache, err = openCompilationCache(cacheDir); err != nil {
+			return nil, err
+		}
+		opts = append(opts, fe.WithCompilationCache(cache))
+	}
+	engine, err := fe.NewFlagEvaluator(opts...)
 	if err != nil {
+		if cache != nil {
+			_ = cache.Close(context.Background())
+		}
 		return nil, fmt.Errorf("the flagd-wasm evaluator could not start flagd-evaluator: %w", err)
 	}
 	forget := engine.Forget
@@ -57,7 +75,7 @@ func newEvaluator(log *logger.Logger, st *store.Store, onForget func(...fe.Prepa
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &Evaluator{
-		log: log, store: st, engine: engine, memo: newMemo(forget),
+		log: log, store: st, engine: engine, memo: newMemo(forget), cache: cache,
 		cancel: cancel, swept: make(chan struct{}),
 	}
 	changes := make(chan store.FlagQueryResult, 1)
@@ -73,6 +91,9 @@ func (e *Evaluator) Close() error {
 		e.cancel()
 		<-e.swept
 		e.closeErr = e.engine.Close()
+		if e.cache != nil {
+			e.closeErr = errors.Join(e.closeErr, e.cache.Close(context.Background()))
+		}
 	})
 	return e.closeErr
 }

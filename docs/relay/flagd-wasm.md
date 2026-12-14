@@ -44,6 +44,41 @@ One evaluator serves every source, flag set and selector of the store.
 The evaluator holds a pool of WebAssembly instances and a goroutine that watches the store; the runtime closes it at shutdown.
 It is not built or tested under FIPS 140-3 (`test-fips` does not run it), and no image of it is scanned or published.
 
+## Start-up and the compilation cache
+
+At every start the evaluator compiles flagd-evaluator's WebAssembly module to machine code with wazero's optimizing compiler, before the distribution serves anything.
+That compilation is the WASM distributions' start-up time (about one to two seconds, whatever the flag count), and the garbage it leaves takes most of their idle memory until the Go runtime collects it.
+
+The setting `compilationCacheDir` keeps the compiled module in a directory across restarts, so that only the first start compiles:
+
+```yaml
+# the configuration file of flagd start --config
+evaluator-settings:
+  flagd-wasm:
+    compilationCacheDir: /var/cache/flagd/wasm
+```
+
+Without the setting nothing changes: the module is compiled in memory and nothing is written to disk.
+A damaged or foreign entry (another wazero version, a truncated or altered file) is not run: the evaluator compiles again, as without the cache, but leaves the entry in place, so every later start compiles too. If starts stay slow with the setting, delete the directory's contents; the next start writes them again.
+With it, a missing directory is created with mode 0700, the first start writes the compiled module (about 16 MB) there, and later starts load it instead of compiling.
+Measured on flagd-minimal-wasm with 100 flags, 4 cores pinned, 5 starts each: ready after 1.5 to 2.3 s on the first start and 63 to 78 ms on later starts, with 62 to 64 MB resident after 5 s idle instead of about 155 MB.
+
+!!! warning "The directory holds code the relay executes"
+    wazero runs the machine code it finds in the directory without compiling it again.
+    Anyone who can write to the directory can make the relay run their code.
+    The evaluator therefore refuses to start when the directory, or anything already in it (wazero's version subdirectory and its cache files), is a symbolic link, is not a directory where a directory is expected, is writable by its group or by others, or is not owned by the user the relay runs as.
+    Group and other read and search bits are accepted: a 0750 directory is fine, since nothing in it may be writable by the group either.
+    Do not point it at a shared or world-writable location such as `/tmp`, and do not share it between services that run as different users.
+    The setting is supported on Unix systems only.
+
+    What the check does not cover:
+
+    - The parents of the directory. A symbolic link in a parent component (`/srv/link/cache` with `link` pointing elsewhere) is followed, and a world-writable parent is not refused. Use a path without symbolic links whose parents only trusted users can write to.
+    - Changes after the check. The directory is checked once at startup; wazero opens its files by name at startup and whenever it writes a new entry. Whoever can write to a parent can swap the directory or an entry in between.
+    - ACLs, sticky bits and bind mounts: only the owner and the mode bits are read.
+
+`evaluator-settings` holds the settings of the evaluators a distribution lists, keyed by the evaluator's type; settings for an evaluator the distribution does not list stop startup.
+
 ## Differences from evaluator/flagd
 
 The tests compare the two evaluators on the same flags:

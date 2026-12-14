@@ -19,6 +19,8 @@ const (
 	eventSinksKey       = "event-sinks"
 	middlewareKey       = "middleware"
 	endpointSettingsKey = "endpoint-settings"
+	// evaluatorSettingsKey holds the settings of the evaluators the distribution lists, keyed by the evaluator's type.
+	evaluatorSettingsKey = "evaluator-settings"
 	// eventCollectorKey holds the settings of the event collector endpoint, whose port the operator sets there. It is
 	// endpoint-settings for that one endpoint, under a key of its own; endpoint-settings wins where both say the same.
 	eventCollectorKey = "event-collector"
@@ -27,7 +29,7 @@ const (
 	entryTypeKey = "type"
 )
 
-var extensionKeys = []string{eventSinksKey, middlewareKey, endpointSettingsKey, eventCollectorKey}
+var extensionKeys = []string{eventSinksKey, middlewareKey, endpointSettingsKey, eventCollectorKey, evaluatorSettingsKey}
 
 // officialEndpoints are the endpoints whose settings are flagd's flags.
 var officialEndpoints = map[string]bool{componentFlagEvaluation: true, componentFlagSync: true, componentOFREP: true}
@@ -37,12 +39,15 @@ type extensionSettings struct {
 	components distribution.Components
 	// endpointSettings are the settings of the service endpoints, keyed by the endpoint's type.
 	endpointSettings map[string]map[string]any
+	// evaluatorSettings are the settings of the evaluators, keyed by the evaluator's type.
+	evaluatorSettings map[string]map[string]any
 	// eventSinks is true when the file configures event sinks.
 	eventSinks bool
 }
 
-// loadExtensionSettings reads the event-sinks, middleware and endpoint-settings keys of the configuration file and
-// returns the components with the configured event sinks and middleware added, and the settings of the endpoints. The
+// loadExtensionSettings reads the event-sinks, middleware, endpoint-settings and evaluator-settings keys of the
+// configuration file and returns the components with the configured event sinks and middleware added, and the
+// settings of the endpoints and the evaluators. The
 // file is read as it was written, because viper lower-cases every key and the settings of a component are camelCase
 // (bufferSize) or header names. path is the configuration file in use, or empty. With no such key it returns the
 // components unchanged.
@@ -107,7 +112,47 @@ func loadExtensionSettings(c distribution.Components, path string) (extensionSet
 		}
 		result.endpointSettings = settings
 	}
+
+	if raw, ok := values[evaluatorSettingsKey]; ok {
+		settings, err := parseEvaluatorSettings(raw, c)
+		if err != nil {
+			return result, err
+		}
+		result.evaluatorSettings = settings
+	}
 	return result, nil
+}
+
+// parseEvaluatorSettings reads the settings of the evaluators the distribution lists, keyed by the evaluator's type.
+// Settings for an evaluator the distribution lacks are an error.
+func parseEvaluatorSettings(raw any, c distribution.Components) (map[string]map[string]any, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	byType, ok := raw.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s: expected the settings of each evaluator, keyed by its type, observed %T", evaluatorSettingsKey, raw)
+	}
+	if len(byType) == 0 {
+		return nil, nil
+	}
+	present := map[string]bool{}
+	for _, e := range c.Evaluators {
+		present[e.Type()] = true
+	}
+	settings := make(map[string]map[string]any, len(byType))
+	for typ, v := range byType {
+		if !present[typ] {
+			return nil, withComponentsHint(fmt.Errorf("%s.%s: the distribution %s has no evaluator of this type; it has: %s",
+				evaluatorSettingsKey, typ, Distribution, listOrNone(keysOf(present))))
+		}
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%s.%s: expected the evaluator's settings, observed %T", evaluatorSettingsKey, typ, v)
+		}
+		settings[typ] = m
+	}
+	return settings, nil
 }
 
 // entry is one element of the event-sinks or middleware list.

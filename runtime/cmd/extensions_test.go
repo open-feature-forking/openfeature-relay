@@ -6,10 +6,12 @@ import (
 	"testing"
 
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/distribution"
+	"github.com/open-feature-forking/openfeature-relay/core/pkg/evaluator"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/events"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/eventsink"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/middleware"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/service"
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 )
 
@@ -38,8 +40,16 @@ func extensible() distribution.Components {
 		EventSinkFactories:  []eventsink.Factory{sinkFactory{"webhook"}, sinkFactory{"audit"}},
 		MiddlewareFactories: []middleware.Factory{middlewareFactory{"api-key"}, middlewareFactory{"rate-limit"}},
 		Endpoints:           []service.Factory{typedEndpoint{"flag-evaluation"}, typedEndpoint{"example"}},
+		Evaluators:          []evaluator.Factory{typedEvaluator{"flagd-wasm"}},
 	}
 }
+
+// typedEvaluator is an evaluator factory that only has a type.
+type typedEvaluator struct{ typ string }
+
+func (e typedEvaluator) Type() string                                         { return e.typ }
+func (typedEvaluator) ConfigurationFormat() string                            { return "flagd" }
+func (typedEvaluator) Create(evaluator.Settings) (evaluator.Evaluator, error) { return nil, nil }
 
 func TestNoEventSinksConfiguredNothingSubscribes(t *testing.T) {
 	c := extensible()
@@ -121,6 +131,27 @@ func TestEndpointSettings(t *testing.T) {
 	require.Equal(t, map[string]map[string]any{"example": {"greetingPort": 9000}}, got.endpointSettings)
 }
 
+func TestEvaluatorSettings(t *testing.T) {
+	file := contents(t, "v.yaml", "evaluator-settings:\n  flagd-wasm:\n    compilationCacheDir: /var/cache/flagd\n")
+	got, err := loadExtensionSettings(extensible(), file)
+	require.NoError(t, err)
+	want := map[string]map[string]any{"flagd-wasm": {"compilationCacheDir": "/var/cache/flagd"}}
+	require.Equal(t, want, got.evaluatorSettings, "the keys keep their case")
+
+	cfg, err := runtimeConfig(viper.New(), nil, got)
+	require.NoError(t, err)
+	require.Equal(t, want, cfg.EvaluatorSettings, "the runtime hands each evaluator its own")
+
+	for name, path := range map[string]string{
+		"no file": "", "no key": contents(t, "n.yaml", "port: 8013\n"),
+		"empty": contents(t, "e.yaml", "evaluator-settings: {}\n"), "null": contents(t, "z.yaml", "evaluator-settings:\n"),
+	} {
+		got, err := loadExtensionSettings(extensible(), path)
+		require.NoError(t, err, name)
+		require.Nil(t, got.evaluatorSettings, name)
+	}
+}
+
 func TestInvalidExtensionSettingsStopStartup(t *testing.T) {
 	prevDistribution, prevHint := Distribution, ComponentsHint
 	Distribution, ComponentsHint = "custom", true
@@ -144,6 +175,10 @@ func TestInvalidExtensionSettingsStopStartup(t *testing.T) {
 		"unknown endpoint":     {"endpoint-settings:\n  grpc:\n    a: 1\n", []string{"endpoint-settings.grpc", "example, flag-evaluation"}},
 		"official endpoint":    {"endpoint-settings:\n  ofrep:\n    port: 1\n", []string{"endpoint-settings.ofrep", "flags of flagd start"}},
 		"endpoint not mapping": {"endpoint-settings:\n  example: 3\n", []string{"endpoint-settings.example", "expected the endpoint's settings"}},
+		"unknown evaluator": {"evaluator-settings:\n  flagd:\n    a: 1\n",
+			[]string{"evaluator-settings.flagd", "no evaluator of this type", "flagd-wasm", `"flagd components"`}},
+		"evaluator not mapping":  {"evaluator-settings:\n  flagd-wasm: 3\n", []string{"evaluator-settings.flagd-wasm", "expected the evaluator's settings"}},
+		"evaluators not mapping": {"evaluator-settings: [1]\n", []string{"evaluator-settings", "keyed by its type"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadExtensionSettings(extensible(), contents(t, "bad.yaml", tt.file))
