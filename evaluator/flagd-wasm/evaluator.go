@@ -67,9 +67,9 @@ func newEvaluator(
 		}
 		return nil, fmt.Errorf("the flagd-wasm evaluator could not start flagd-evaluator: %w", err)
 	}
-	// Compiling the module leaves most of the heap as garbage, and the last collection ran during the compilation: the
-	// heap goal is so high that an idle relay would keep the garbage resident until the runtime's forced collection
-	// two minutes later. Collect it and give it back to the OS now.
+	// flagd-evaluator returns the garbage of a compilation to the OS itself, but not that of loading the module from
+	// the compilation cache, which an idle relay would keep resident until the runtime's forced collection two
+	// minutes later. Collect it and give it back to the OS now.
 	debug.FreeOSMemory()
 	forget := engine.Forget
 	if onForget != nil {
