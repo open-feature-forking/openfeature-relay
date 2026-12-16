@@ -30,6 +30,7 @@ type Evaluator struct {
 	engine *fe.FlagEvaluator
 	memo   *memo
 	cache  wazero.CompilationCache // the on-disk compilation cache, or nil
+	mode   fe.ValidationMode       // flagd-evaluator's validation mode
 
 	cancel    context.CancelFunc
 	swept     chan struct{} // closed when the sweep loop has stopped
@@ -40,22 +41,21 @@ type Evaluator struct {
 
 var _ evaluator.Evaluator = (*Evaluator)(nil)
 
-// New builds the evaluator over the store. Validation is the configuration format's, so flagd-evaluator runs in
-// its permissive mode: it evaluates what the format accepted.
+// New builds the evaluator over the store with the default settings. Validation is the configuration format's, so
+// flagd-evaluator runs in its permissive mode: it evaluates what the format accepted.
 func New(log *logger.Logger, st *store.Store) (*Evaluator, error) {
-	return newEvaluator(log, st, nil, "")
+	return newEvaluator(log, st, nil, defaultSettings)
 }
 
-// newEvaluator is New with a hook that sees every prepared flag the evaluator forgets and the directory of the
-// compilation cache (empty: none).
+// newEvaluator is New with a hook that sees every prepared flag the evaluator forgets, and with the settings.
 func newEvaluator(
-	log *logger.Logger, st *store.Store, onForget func(...fe.PreparedFlag), cacheDir string,
+	log *logger.Logger, st *store.Store, onForget func(...fe.PreparedFlag), s settings,
 ) (*Evaluator, error) {
-	opts := []fe.Option{fe.WithPermissiveValidation(), fe.WithPoolMin(1)}
+	opts := []fe.Option{fe.WithValidationMode(s.mode), fe.WithPoolMin(1)}
 	var cache wazero.CompilationCache
-	if cacheDir != "" {
+	if s.cacheDir != "" {
 		var err error
-		if cache, err = openCompilationCache(cacheDir); err != nil {
+		if cache, err = openCompilationCache(s.cacheDir); err != nil {
 			return nil, err
 		}
 		opts = append(opts, fe.WithCompilationCache(cache))
@@ -80,7 +80,7 @@ func newEvaluator(
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &Evaluator{
-		log: log, store: st, engine: engine, memo: newMemo(forget), cache: cache,
+		log: log, store: st, engine: engine, memo: newMemo(forget), cache: cache, mode: s.mode,
 		cancel: cancel, swept: make(chan struct{}),
 	}
 	changes := make(chan store.FlagQueryResult, 1)

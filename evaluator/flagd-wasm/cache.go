@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	fe "github.com/open-feature/flagd-evaluator/go"
 	"github.com/tetratelabs/wazero"
 )
 
@@ -16,22 +17,63 @@ import (
 // in the directory, so only the service user may be able to write to it.
 const CompilationCacheDirKey = "compilationCacheDir"
 
-// options reads the evaluator's settings. No setting is no option: the module is compiled in memory.
-func options(config map[string]any) (dir string, err error) {
+// ValidationModeKey is the evaluator setting that selects flagd-evaluator's validation mode: ValidationStrict,
+// ValidationPermissive (the default) or ValidationOff. flagd's configuration format validates every flag before the
+// evaluator sees it, whatever the mode.
+const ValidationModeKey = "validationMode"
+
+// The values of ValidationModeKey.
+const (
+	// ValidationStrict checks each flag against the flagd flag schema again when flagd-evaluator prepares it; a flag
+	// the schema rejects resolves to PARSE_ERROR. flagd-evaluator compiles its validator module at start-up.
+	ValidationStrict = "strict"
+	// ValidationPermissive prepares every flag the configuration format accepted, without the schema.
+	ValidationPermissive = "permissive"
+	// ValidationOff is ValidationPermissive for prepared flags: flagd-evaluator never loads its validator module.
+	ValidationOff = "off"
+)
+
+var validationModes = map[string]fe.ValidationMode{
+	ValidationStrict:     fe.ValidationStrict,
+	ValidationPermissive: fe.ValidationPermissive,
+	ValidationOff:        fe.ValidationOff,
+}
+
+// settings are the evaluator's settings.
+type settings struct {
+	cacheDir string            // the directory of the compilation cache; empty: the module is compiled in memory
+	mode     fe.ValidationMode // flagd-evaluator's validation mode
+}
+
+// defaultSettings are the settings of an evaluator configured with none.
+var defaultSettings = settings{mode: fe.ValidationPermissive}
+
+// options reads the evaluator's settings. A setting left out keeps its default.
+func options(config map[string]any) (settings, error) {
+	s := defaultSettings
 	for key := range config {
-		if key != CompilationCacheDirKey {
-			return "", fmt.Errorf("the flagd-wasm evaluator has no setting %q; its settings are: %s", key, CompilationCacheDirKey)
+		if key != CompilationCacheDirKey && key != ValidationModeKey {
+			return s, fmt.Errorf("the flagd-wasm evaluator has no setting %q; its settings are: %s, %s",
+				key, CompilationCacheDirKey, ValidationModeKey)
 		}
 	}
-	raw, ok := config[CompilationCacheDirKey]
-	if !ok {
-		return "", nil
+	if raw, ok := config[CompilationCacheDirKey]; ok {
+		dir, isString := raw.(string)
+		if !isString || dir == "" {
+			return s, fmt.Errorf("the flagd-wasm evaluator's %s must name a directory, observed %v", CompilationCacheDirKey, raw)
+		}
+		s.cacheDir = dir
 	}
-	dir, isString := raw.(string)
-	if !isString || dir == "" {
-		return "", fmt.Errorf("the flagd-wasm evaluator's %s must name a directory, observed %v", CompilationCacheDirKey, raw)
+	if raw, ok := config[ValidationModeKey]; ok {
+		name, _ := raw.(string)
+		mode, known := validationModes[name]
+		if !known {
+			return s, fmt.Errorf("the flagd-wasm evaluator's %s must be one of %s, %s or %s, observed %v",
+				ValidationModeKey, ValidationStrict, ValidationPermissive, ValidationOff, raw)
+		}
+		s.mode = mode
 	}
-	return dir, nil
+	return s, nil
 }
 
 // openCompilationCache opens the compilation cache in dir, creating the directory with mode 0700 when it does not

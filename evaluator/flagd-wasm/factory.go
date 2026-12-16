@@ -13,7 +13,8 @@ const FactoryType = "flagd-wasm"
 // formatType is the configuration format the evaluator resolves.
 const formatType = flagdformat.Type
 
-// Factory creates the WASM evaluator for flagd's configuration format. Its one setting is CompilationCacheDirKey.
+// Factory creates the WASM evaluator for flagd's configuration format. Its settings are CompilationCacheDirKey and
+// ValidationModeKey.
 type Factory struct{}
 
 var _ evaluator.Factory = Factory{}
@@ -30,11 +31,11 @@ func (Factory) Create(settings evaluator.Settings) (evaluator.Evaluator, error) 
 	if settings.Store == nil || settings.Logger == nil {
 		return nil, errors.New("the flagd-wasm evaluator needs a store and a logger")
 	}
-	dir, err := options(settings.Config)
+	s, err := options(settings.Config)
 	if err != nil {
 		return nil, err
 	}
-	return newEvaluator(settings.Logger, settings.Store, nil, dir)
+	return newEvaluator(settings.Logger, settings.Store, nil, s)
 }
 
 // NewFactory returns the factory of the WASM evaluator, as a generated main of a distribution calls it.

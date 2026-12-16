@@ -40,7 +40,7 @@ func newRig(t *testing.T, sources ...string) *rig {
 		for _, p := range flags {
 			r.forgotten = append(r.forgotten, p.Key())
 		}
-	}, "")
+	}, defaultSettings)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, r.ev.Close()) })
 	// the watch's first result is swept once
