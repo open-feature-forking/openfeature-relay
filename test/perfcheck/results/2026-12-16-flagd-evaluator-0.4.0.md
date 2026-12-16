@@ -37,7 +37,8 @@ Within a pass one server process serves all scenarios of one flag file, so a lat
 
 Every rate was met below 10,000/s, and no request failed in any scenario.
 
-- **Memory.** v0.4.0 in `permissive` or `off` holds about 15 MiB less after the initial load with 100 flags (63.0 → 47.5 MiB) and 25 to 40 MiB less under every load with 100 flags; the process peak drops from 152 to 123 MiB.
+- **Memory.** v0.4.0 in `permissive` holds about 15 MiB less after the initial load with 100 flags (63.0 → 47.5 MiB), and the process peak of the 100-flag server drops from 152 to 123 MiB.
+  Its RSS peak (`server_rss_max_kb`) is 23 to 44 MiB (24 to 39%) lower in every scenario of the 100-flag server and 16 to 20 MiB (18 to 22%) lower in those of the 10-flag server (`fetch-10`, `streams-10`); with 10,000 flags it is 8 to 9% lower under `FetchAllFlags` and unchanged (-0.4%) under 20 sync streams. `off` is within 5% of `permissive` in every row.
   `strict` compiles flagd-evaluator's validator module at start-up and keeps it: about 11 MiB more than `permissive` when idle and 18 to 28 MiB more under load, still below v0.3.0.
   With 10,000 flags the store dominates; the differences there (126 to 144 MiB idle, 250 to 307 MiB after resyncs) are within what one pass can tell apart.
 - **Start-up.** `permissive` and `off` are ready about 240 ms (24%) sooner; `strict` takes 120 ms longer than v0.3.0, the validator module's compilation.
@@ -657,20 +658,20 @@ Median across rounds, range min..max in brackets.
 Median across rounds, range min..max in brackets.
 Δ is each build against flagd-wasm030; "worse"/"better" only when the ranges of two rounds or more do not overlap, "overlap" otherwise.
 
-### size
+### Second pass: size
 
 | metric | flagd-wasm030 | flagd-wasm040-permissive | Δ | | flagd-wasm040-off | Δ | |
 |---|---|---|---|---|---|---|---|
 | binary_bytes | 37388593 | 38075144 | +1.8% |  | 38075144 | +1.8% |  |
 
-### startup/eval-100
+### Second pass: startup/eval-100
 
 | metric | flagd-wasm030 | flagd-wasm040-permissive | Δ | | flagd-wasm040-off | Δ | |
 |---|---|---|---|---|---|---|---|
 | idle_rss_kb | 63816 [63240..64392] | 49066 [49060..49072] | -23.1% | better | 48800 [48796..48804] | -23.5% | better |
 | ready_ms | 1060 [1023..1098] | 776 [772..779] | -26.8% | better | 776 [768..784] | -26.8% | better |
 
-### ofrep-bulk@200
+### Second pass: ofrep-bulk@200
 
 | metric | flagd-wasm030 | flagd-wasm040-permissive | Δ | | flagd-wasm040-off | Δ | |
 |---|---|---|---|---|---|---|---|
@@ -684,7 +685,7 @@ Median across rounds, range min..max in brackets.
 | server_hwm_kb | 151320 [150520..152120] | 125356 [123532..127180] | -17.2% | better | 124172 [122956..125388] | -17.9% | better |
 | server_rss_max_kb | 87096 [86720..87472] | 59784 [59712..59856] | -31.4% | better | 59484 [59452..59516] | -31.7% | better |
 
-### ofrep-bulk@500
+### Second pass: ofrep-bulk@500
 
 | metric | flagd-wasm030 | flagd-wasm040-permissive | Δ | | flagd-wasm040-off | Δ | |
 |---|---|---|---|---|---|---|---|
@@ -698,7 +699,7 @@ Median across rounds, range min..max in brackets.
 | server_hwm_kb | 151320 [150520..152120] | 125356 [123532..127180] | -17.2% | better | 124172 [122956..125388] | -17.9% | better |
 | server_rss_max_kb | 84630 [79296..89964] | 62450 [62416..62484] | -26.2% | better | 60860 [59732..61988] | -28.1% | better |
 
-### ofrep-bulk@1000
+### Second pass: ofrep-bulk@1000
 
 | metric | flagd-wasm030 | flagd-wasm040-permissive | Δ | | flagd-wasm040-off | Δ | |
 |---|---|---|---|---|---|---|---|
@@ -712,7 +713,7 @@ Median across rounds, range min..max in brackets.
 | server_hwm_kb | 151320 [150520..152120] | 125356 [123532..127180] | -17.2% | better | 124172 [122956..125388] | -17.9% | better |
 | server_rss_max_kb | 87620 [84316..90924] | 62584 [62556..62612] | -28.6% | better | 62512 [62240..62784] | -28.7% | better |
 
-### ofrep-bulk@10000
+### Second pass: ofrep-bulk@10000
 
 | metric | flagd-wasm030 | flagd-wasm040-permissive | Δ | | flagd-wasm040-off | Δ | |
 |---|---|---|---|---|---|---|---|
@@ -727,14 +728,14 @@ Median across rounds, range min..max in brackets.
 | server_hwm_kb | 151320 [150520..152120] | 125356 [123532..127180] | -17.2% | better | 124172 [122956..125388] | -17.9% | better |
 | server_rss_max_kb | 114722 [103384..126060] | 96040 [94588..97492] | -16.3% | better | 90406 [88784..92028] | -21.2% | better |
 
-### startup/sync-10
+### Second pass: startup/sync-10
 
 | metric | flagd-wasm030 | flagd-wasm040-permissive | Δ | | flagd-wasm040-off | Δ | |
 |---|---|---|---|---|---|---|---|
 | idle_rss_kb | 62032 [61976..62088] | 47510 [47464..47556] | -23.4% | better | 47450 [47344..47556] | -23.5% | better |
 | ready_ms | 1159 [1154..1164] | 818 [818..819] | -29.4% | better | 913 [826..1000] | -21.3% | better |
 
-### startup/sync-10000
+### Second pass: startup/sync-10000
 
 | metric | flagd-wasm030 | flagd-wasm040-permissive | Δ | | flagd-wasm040-off | Δ | |
 |---|---|---|---|---|---|---|---|
