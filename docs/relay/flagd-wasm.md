@@ -4,7 +4,7 @@ description: The experimental WASM evaluator for flagd's configuration format, i
 
 # The WASM evaluator (experimental)
 
-`evaluator/flagd-wasm` is an evaluator for flagd's configuration format that evaluates each flag with [flagd-evaluator](https://github.com/open-feature/flagd-evaluator) `go/v0.3.0`: flagd's evaluation core compiled to WebAssembly and run on wazero, in pure Go, without cgo (FR-064).
+`evaluator/flagd-wasm` is an evaluator for flagd's configuration format that evaluates each flag with [flagd-evaluator](https://github.com/open-feature/flagd-evaluator) `go/v0.4.0`: flagd's evaluation core compiled to WebAssembly and run on wazero, in pure Go, without cgo (FR-064).
 It is experimental: no standard distribution lists it, and nothing is released for it.
 
 ## Two distributions
@@ -32,7 +32,28 @@ The relay answers `FLAG_NOT_FOUND` and disabled flags itself, as `evaluator/flag
 flagd-evaluator is handed that one flag and picks the variant, the reason and the flag's metadata.
 The value is the store record's value of that variant, and the mapping to a result (`TYPE_MISMATCH`, the bulk rules' types, the error messages) is `evaluator/flagd`'s.
 
-flagd-evaluator runs in its permissive validation mode, because validation is the configuration format's.
+## Validation mode
+
+Validation is the configuration format's: every flag reaches the evaluator only after flagd's configuration format accepted it.
+flagd-evaluator therefore runs in its permissive validation mode by default.
+The setting `validationMode` selects another mode:
+
+```yaml
+# the configuration file of flagd start --config
+evaluator-settings:
+  flagd-wasm:
+    validationMode: strict   # strict, permissive (the default) or off
+```
+
+| Mode | What flagd-evaluator does |
+|------|---------------------------|
+| `strict` | checks each flag against the flagd flag schema a second time when it prepares it; a flag the schema rejects resolves to `ERROR` / `PARSE_ERROR`, and the evaluator logs why. It compiles its validator module (`flagd_validator.wasm`) at start-up, next to the evaluator module. |
+| `permissive` | prepares every flag without the schema. flagd-evaluator validates in the background only after a whole-configuration update, which the relay never sends: it prepares one flag at a time, so the validator module is never loaded. |
+| `off` | prepares every flag without the schema and never loads the validator module. |
+
+For the relay, `permissive` and `off` prepare the same flags with the same cost; `off` states the intent.
+Any other value stops start-up with an error that names the three values.
+[Validation modes measured](#validation-modes-measured) gives the cost of each.
 
 ## Prepared flags
 
@@ -48,8 +69,8 @@ It is not built or tested under FIPS 140-3 (`test-fips` does not run it), and no
 ## Start-up and the compilation cache
 
 At every start the evaluator compiles flagd-evaluator's WebAssembly module to machine code with wazero's optimizing compiler, before the distribution serves anything.
-That compilation is the WASM distributions' start-up time (about one to two seconds, whatever the flag count).
-It leaves about 90 MiB of garbage, and the last collection ran during the compilation, so the Go runtime would not collect it for two minutes in an idle relay; the evaluator collects it and returns it to the operating system as soon as the module is compiled (a few milliseconds).
+That compilation is the WASM distributions' start-up time (about 0.7 to 1.2 s on the machine of the measurements, whatever the flag count; longer with `validationMode: strict`, which compiles the validator module too).
+It leaves about 90 MiB of garbage, and the last collection ran during the compilation, so the Go runtime would not collect it for two minutes in an idle relay; flagd-evaluator collects it and returns it to the operating system as soon as the module is compiled (a few milliseconds).
 
 The setting `compilationCacheDir` keeps the compiled module in a directory across restarts, so that only the first start compiles:
 
@@ -63,7 +84,7 @@ evaluator-settings:
 Without the setting nothing changes: the module is compiled in memory and nothing is written to disk.
 A damaged or foreign entry (another wazero version, a truncated or altered file) is not run: the evaluator compiles again, as without the cache, but leaves the entry in place, so every later start compiles too. If starts stay slow with the setting, delete the directory's contents; the next start writes them again.
 With it, a missing directory is created with mode 0700, the first start writes the compiled module (about 16 MB) there, and later starts load it instead of compiling.
-Measured on flagd-minimal-wasm with 100 flags, 4 cores pinned, 5 starts: ready after 47 to 50 ms on later starts instead of about 1.1 s, with 55.4 to 55.8 MiB resident when idle instead of 62.3 to 63.0 MiB (see [Memory](#memory)).
+Measured on flagd-minimal-wasm with 100 flags, 4 cores pinned, 3 starts: ready after 36 to 37 ms on later starts instead of about 0.69 s, with 45.5 to 45.7 MiB resident when idle instead of 47.0 to 47.1 MiB (see [Memory](#memory)).
 
 !!! warning "The directory holds code the relay executes"
     wazero runs the machine code it finds in the directory without compiling it again.
@@ -83,19 +104,43 @@ Measured on flagd-minimal-wasm with 100 flags, 4 cores pinned, 5 starts: ready a
 
 ## Memory
 
-Resident memory (RSS) of flagd-minimal-wasm, measured as the performance check measures it (`test/perfcheck`: a native binary on 4 pinned cores, `GOMAXPROCS=4`), 5 s and 60 s after it was ready; ranges are over 5 starts, single figures are one start:
+Resident memory (RSS) of flagd-minimal-wasm, measured as the performance check measures it (`test/perfcheck`: a native binary on 4 pinned cores, `GOMAXPROCS=4`), in the default `permissive` mode.
+flagd-evaluator `go/v0.4.0` (#440) against `go/v0.3.0`, one perfcheck pass each ([the full tables](https://github.com/open-feature-forking/openfeature-relay/blob/main/test/perfcheck/results/2026-12-16-flagd-evaluator-0.4.0.md)):
 
-| Flags | Before #434 | Now | Now, with `compilationCacheDir` |
-|-------|-------------|-----|---------------------------------|
-| 10 | 153 MiB | 61 MiB | |
-| 100 | 151 to 155 MiB, or about 73 MiB when a collection happened to run | 62.3 to 63.0 MiB | 55.4 to 55.8 MiB |
-| 10,000 | 141 MiB | 138 to 144 MiB (no change: the store holds most of it) | |
+| | Before #434 | go/v0.3.0 | go/v0.4.0 | go/v0.4.0, with `compilationCacheDir` |
+|-|-------------|-----------|-----------|---------------------------------------|
+| idle, 100 flags | 151 to 155 MiB | 62.3 to 63.0 MiB | 47.0 to 47.5 MiB | 45.5 to 45.7 MiB |
+| idle, 10,000 flags | 141 MiB | 138 to 144 MiB | 132 MiB (the store holds most of it) | |
+| peak under gRPC targeting at 5000/s, 100 flags | | 105 MiB | 79 MiB | |
+| peak of the process (VmHWM), 100 flags | 150 to 170 MiB | 152 MiB | 123 MiB | |
+| after 10 changes of every flag, 100 flags | | 113 MiB | 72 MiB | |
 
-Where the 62 MiB with 100 flags go: about 25 MiB of the binary's code and data, 15.5 MiB of machine code compiled from flagd-evaluator's module, about 18 MiB of Go heap (8.9 MiB of it wazero's decoded module, 1.5 MiB per WebAssembly instance, 1.25 MiB for the image instances are spawned from) and about 4 MiB of Go runtime metadata.
-Neither change moves the time to ready (1.0 to 1.2 s without the cache).
+The idle figures are 5 s and 60 s after ready (3 or 5 starts) or 2 s after ready (one perfcheck start); they agree.
+The highest RSS of the process is at start-up, while the module compiles, or under OFREP bulk evaluation.
+Under load the RSS is the Go heap's headroom for the requests' garbage, and the pool grown to 4 instances holds about 10 MiB of linear memory.
 
-Under gRPC targeting at 5000/s for 20 s (the performance check's k6 script, 100 flags) the RSS peaked at 112 to 126 MiB, before and after these changes: that is the Go heap's headroom for the requests' garbage, and the pool grown to 4 instances holds about 10 MiB of linear memory.
-The highest RSS of the process is still at start-up, while the module compiles (150 to 170 MiB).
+Two settings of the evaluator keep memory down; both were measured again on `go/v0.4.0` (#440):
+
+- the pool keeps one WebAssembly instance when idle instead of flagd-evaluator's default two: about 0.8 MiB less;
+- after flagd-evaluator is created the evaluator collects the garbage and returns it to the operating system. flagd-evaluator `go/v0.4.0` does that itself after it compiled the module, so the call matters only when the module came from `compilationCacheDir`: about 0.7 MiB less there.
+
+## Validation modes measured
+
+The same perfcheck pass, one start per mode, 100 flags unless noted; the full tables are in the file linked above.
+
+| | `permissive` (default) | `off` | `strict` | go/v0.3.0 (permissive) |
+|-|------------------------|-------|----------|------------------------|
+| ready | 747 ms | 749 ms | 1,108 ms | 988 ms |
+| ready, 10,000 flags | 871 ms | 869 ms | 1,222 ms | 1,172 ms |
+| idle RSS | 47.5 MiB | 47.2 MiB | 58.2 MiB | 63.0 MiB |
+| peak of the process (VmHWM) | 123 MiB | 123 MiB | 177 MiB | 152 MiB |
+| after a change of every flag: the first OFREP bulk request, which prepares them (about 0.6 ms otherwise) | 2.5 ms | 2.5 ms | 98 ms | 2.7 ms |
+| the same with 10,000 flags (about 320 ms otherwise) | 485 ms | 486 ms | 8.0 s | 492 ms |
+| after a change of one targeting flag: the first request that reads it | 0.76 ms | 0.77 ms | 2.83 ms | 0.91 ms |
+
+`strict` compiles the validator module at start-up and keeps it, and validates each flag on a validator instance spawned for it, because the evaluator prepares one flag at a time: after a change of many flags, the first requests that reach them wait for that.
+`permissive` and `off` were equal in every measurement.
+Evaluation throughput does not depend on the mode: gRPC, Connect, OFREP single and `FetchAllFlags` were within a few percent of `go/v0.3.0`; OFREP bulk evaluation used 7 to 19% more CPU with `go/v0.4.0` in every mode, with a p99 20 to 29% higher (one pass).
 
 ## Differences from evaluator/flagd
 

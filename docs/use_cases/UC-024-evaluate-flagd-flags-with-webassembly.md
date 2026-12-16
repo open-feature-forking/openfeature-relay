@@ -76,6 +76,16 @@
 3. System loads the compiled flagd-evaluator module from the directory, or compiles it and writes it there when the directory holds none.
 4. Use case continues at step 4.
 
+### A6: Validation Mode Configured
+
+**Trigger:** Operator sets the WASM evaluator's `validationMode` under `evaluator-settings.flagd-wasm` in the configuration file (step 3)  
+**Flow:**
+
+1. System refuses to start, naming the setting and the allowed values, if the value is not `strict`, `permissive` or `off`.
+2. System starts flagd-evaluator in that validation mode (BR-004); without the setting, in `permissive`.
+3. With `strict`, a flag the flagd flag schema rejects is not prepared and resolves as in A2; with `permissive` or `off`, every flag flagd's configuration format accepted is prepared.
+4. Use case continues at step 4.
+
 ## Postconditions
 
 ### Success Postconditions
@@ -104,7 +114,7 @@ The WASM evaluator keeps each prepared flag under the fingerprint flagd's config
 
 ### BR-004: Validation and Results Stay flagd's
 
-flagd-evaluator runs in permissive validation mode: validation is flagd's configuration format's alone, so the WASM evaluator accepts what flagd accepts. The value is the record's value of the variant flagd-evaluator picks, and the result mapping (`TYPE_MISMATCH`, bulk typing, error messages) is the JsonLogic evaluator's.
+Validation is flagd's configuration format's: every flag the WASM evaluator sees passed it, whatever the validation mode. flagd-evaluator runs in permissive validation mode unless the setting `validationMode` selects another (A6), so by default the WASM evaluator accepts what flagd accepts. `strict` checks each flag against the flagd flag schema a second time when it is prepared, and `off` never loads flagd-evaluator's validator module; for the prepared flags the evaluator hands over, `permissive` and `off` prepare the same flags. The value is the record's value of the variant flagd-evaluator picks, and the result mapping (`TYPE_MISMATCH`, bulk typing, error messages) is the JsonLogic evaluator's.
 
 ### BR-005: Accepted Differences
 
@@ -121,9 +131,9 @@ Without `compilationCacheDir` the WASM evaluator compiles flagd-evaluator in mem
 ## Accepted Test Gaps
 
 This use case is `Implemented`: the pull request that adds it is merged ([#372](https://github.com/open-feature-forking/openfeature-relay/pull/372)). The evaluator stays experimental (BR-001). It moves to `Tested` when the gaps below are accepted with their owners ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338)).
-[TC-010](../test_cases/TC-010-flagd-flags-through-the-wasm-evaluator.md) covers the main success scenario and A1 to A5 with automated tests that run on every pull request.
+[TC-010](../test_cases/TC-010-flagd-flags-through-the-wasm-evaluator.md) covers the main success scenario and A1 to A6 with automated tests that run on every pull request.
 These parts stay open, each with its owner:
 
 - The provider test suites (RPC and in-process) against `flagd-testbed-wasm` run manually ([#338](https://github.com/open-feature-forking/openfeature-relay/issues/338)) and by the non-required nightly job `testbed-wasm` ([#377](https://github.com/open-feature-forking/openfeature-relay/issues/377)), which builds the image through the testbed Dockerfile and compares the pass sets with the launchpad's.
 - A2 is tested with a store record flagd's configuration format cannot produce, because flagd-evaluator's permissive mode prepares every flag the format accepts that the tests tried.
-- Performance (endpoint benchmarks, load, reload, memory, binary size) is not measured; this use case states nothing about it. The measurement is the next step of [#338](https://github.com/open-feature-forking/openfeature-relay/issues/338), on a quiet machine.
+- Performance (endpoint benchmarks, load, resync, memory, binary size) is measured by hand with `test/perfcheck` and reported on [the WASM evaluator page](../relay/flagd-wasm.md) ([#402](https://github.com/open-feature-forking/openfeature-relay/issues/402), [#440](https://github.com/open-feature-forking/openfeature-relay/issues/440)); this use case states no target for it, and no CI job compares it.

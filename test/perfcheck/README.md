@@ -13,6 +13,7 @@ test/perfcheck/run.sh           # the full run: 3 rounds, 10 s warm-up, 20 s per
 - Both servers run as native linux/amd64 binaries: flagd-minimal from `distributions/flagd-minimal/manifest.yaml`, and released flagd from its GitHub release archive (`FLAGD_VERSION`, default 0.19.0).
   The archive is checked against `FLAGD_SHA256` (pinned for 0.19.0), or for another version against the sha256 digest GitHub publishes for the release asset; a cached download is used only if it matches.
   `IMPLS="released minimal minimal-wasm"` adds flagd-minimal-wasm (the experimental WASM evaluator) as a third server.
+  To compare builds with each other, `PREBUILT="name=path ..."` runs the binary at `path` as the server `name` instead of building `flagd-name` from the checkout, `SERVER_CONFIG="name=path ..."` starts the server `name` with `--config path` (one binary can run as several servers, each with its own configuration file), and `BASE` names the server the summary compares the others with (default `released`).
 - The load generator is k6 (`K6_VERSION`, default 2.3.0, the version `make test-load` pins), the static binary from its GitHub release, checked against the release's checksums.
   `k6/perf.js` holds every scenario.
 - CPU pinning: the server runs on `SERVER_CPUS` (default `0-3`, the P-cores of the machine it was written for) with `GOMAXPROCS=SERVER_PROCS` (4).
@@ -38,6 +39,7 @@ test/perfcheck/run.sh           # the full run: 3 rounds, 10 s warm-up, 20 s per
 | `fetch-10`, `fetch-10000` | in-process providers: `FetchAllFlags` with 10 and 10,000 flags |
 | `streams-N` | in-process providers: N held `SyncFlags` streams; time to the first payload and from a flag file change to its arrival |
 | `mixed` | RPC, OFREP and held streams against the same server at once, with flag file changes |
+| `resync-full-N`, `resync-incremental-N` (`RESYNC=1`) | after the other measurements on 100 and on 10,000 flags: `RESYNC_CHANGES` changes (10) of every flag or of the one targeting flag, each timed until an OFREP bulk evaluation serves it; the RSS before the first change and 2 s after the last |
 | `startup/*`, `size` | time from process start to `/readyz`, idle RSS, binary and image size |
 
 The flag file changes come from `perfcheck changer`: every `CHANGE_EVERY`, plus a random wait of up to `CHANGE_JITTER`, it writes the current Unix milliseconds into the `generation` flag.
@@ -50,7 +52,12 @@ The times from a change therefore include the wait for the next poll, anywhere b
 Without the jitter that wait stays nearly the same for a whole run, since the changes keep one phase to the poll, and differs from run to run.
 `poll_wait_*` is that wait, from the change to the server's log line for it (`filepath event: … WRITE`, millisecond resolution).
 `detected_to_all_streams_*` is the time from that log line until the slowest stream had the change, which leaves the poll out: it is the one compared.
-The summary gives no verdict on `poll_wait_*`, `all_streams_*` and `propagation_*`.
+The summary gives no verdict on `poll_wait_*`, `all_streams_*`, `propagation_*` and `write_to_served_*`.
+
+`perfcheck resync` first rewrites the flag file with a metadata stamp on every flag and waits until it is served.
+For each change it stamps every flag (`full`) or only `targeted` (`incremental`) with the write time, writes the file in place with one write, and sends OFREP bulk requests back to back until every changed flag carries the new stamp.
+A bulk request evaluates every flag, so the request that first sees the change also prepares every changed flag: `changed_request_*` is its duration, and `steady_request_*` the median of five requests right after, when nothing is left to prepare.
+`write_to_served_*` is the time from the write to that response, the file poll included.
 
 `flagd-minimal` serves `flagd.evaluation.v2` only (UC-010, FR-063), and v2 has no `ResolveAll`.
 That is why bulk evaluation is compared through OFREP.
