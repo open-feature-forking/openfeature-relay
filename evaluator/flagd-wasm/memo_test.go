@@ -2,6 +2,7 @@ package flagdwasm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"sync"
@@ -321,4 +322,17 @@ func TestAFlagThatCannotBePreparedIsAParseError(t *testing.T) {
 	require.Equal(t, model.ErrorReason, res.Reason)
 	require.Equal(t, model.ParseErrorCode, res.ErrorCode)
 	require.Equal(t, "v", r.eval(t, "t", "", map[string]any{"user": "alice"}).Value)
+}
+
+// A remembered rejection lives as long as its fingerprint: retain drops the rejections of definitions no document
+// lists any more and keeps the others.
+func TestRetainDropsRejectionsOfDefinitionsThatAreGone(t *testing.T) {
+	m := newMemo(func(...fe.PreparedFlag) {})
+	m.putFailure("gone", errors.New("rejected"), 0)
+	m.putFailure("kept", errors.New("rejected"), 0)
+	m.retain(map[string]struct{}{"kept": {}})
+	_, ok := m.failure("gone")
+	require.False(t, ok, "the rejection of a definition that is gone is dropped")
+	_, ok = m.failure("kept")
+	require.True(t, ok, "the rejection of a live definition is kept")
 }
