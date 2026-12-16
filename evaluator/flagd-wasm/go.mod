@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/open-feature-forking/openfeature-relay/configformat/flagd v0.1.0
 	github.com/open-feature-forking/openfeature-relay/core v0.20.0
-	github.com/open-feature/flagd-evaluator/go v0.3.0
+	github.com/open-feature/flagd-evaluator/go v0.4.0
 	github.com/stretchr/testify v1.12.1
 	github.com/tetratelabs/wazero v1.12.0
 )

@@ -14,8 +14,8 @@ github.com/hashicorp/go-uuid v1.0.2/go.mod h1:6SBZvOh/SIDV7/2o3Jml5SYk/TvGqwFJ/b
 github.com/hashicorp/golang-lru v0.5.0/go.mod h1:/m3WP610KZHVQ1SGc6re/UDhFvYD7pJ4Ao+sR/qLZy8=
 github.com/hashicorp/golang-lru v0.5.4 h1:YDjusn29QI/Das2iO9M0BHnIbxPeyuCHsjMW+lJfyTc=
 github.com/hashicorp/golang-lru v0.5.4/go.mod h1:iADmTwqILo4mZ8BN3D2Q6+9jd8WM5uGBxy+E8yxSoD4=
-github.com/open-feature/flagd-evaluator/go v0.3.0 h1:TiNqwgebuVcZLdZespynBSZM7aoCS4bhbXv9F5dBQGI=
-github.com/open-feature/flagd-evaluator/go v0.3.0/go.mod h1:MbAupgXXGYY8pZWSyujeG2n9LNDliebSfJ3aVmX1E70=
+github.com/open-feature/flagd-evaluator/go v0.4.0 h1:3ebYznm6DgZbtD6g0Ac/VfPXVXz9wzGfjs2ywU82OUw=
+github.com/open-feature/flagd-evaluator/go v0.4.0/go.mod h1:MbAupgXXGYY8pZWSyujeG2n9LNDliebSfJ3aVmX1E70=
 github.com/open-feature/flagd-schemas v0.2.15 h1:Oztbc2MCX5LUFNhYAVj3A0K2IroK1DzOqwmfcsvaw58=
 github.com/open-feature/flagd-schemas v0.2.15/go.mod h1:C0jnJ4C3j2LzGuqKgLDdTsdfKEWQp6sOHZyxu3QohFU=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 h1:KRzFb2m7YtdldCEkzs6KqmJw4nqEVZGK7IN2kJkjTuQ=
