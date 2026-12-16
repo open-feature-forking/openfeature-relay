@@ -46,7 +46,7 @@
 **Trigger:** flagd-evaluator rejects a flag flagd's configuration format accepted (step 7)  
 **Flow:**
 
-1. System logs the flag key and the reason, and answers `PARSE_ERROR` for that flag; the other flags of the request are evaluated.
+1. System logs the flag key and the reason once per definition of the flag, remembering the rejection under its fingerprint until the flag changes, and answers `PARSE_ERROR` for that flag on every request; the other flags of the request are evaluated.
 2. Use case continues at step 5.
 
 ### A3: Flag Changed or Removed

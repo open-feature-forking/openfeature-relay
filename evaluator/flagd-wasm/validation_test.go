@@ -3,6 +3,7 @@ package flagdwasm
 import (
 	"context"
 	"testing"
+	"time"
 
 	flagdformat "github.com/open-feature-forking/openfeature-relay/configformat/flagd"
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/configformat"
@@ -12,6 +13,8 @@ import (
 	"github.com/open-feature-forking/openfeature-relay/core/pkg/store"
 	fe "github.com/open-feature/flagd-evaluator/go"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // validFlags is a configuration flagd's format accepts and the flagd flag schema accepts too.
@@ -93,4 +96,46 @@ func TestInvalidValidationModeStopsStartup(t *testing.T) {
 		require.ErrorContains(t, err, "the flagd-wasm evaluator's validationMode must be one of strict, permissive or off",
 			"value %v", value)
 	}
+}
+
+// UC-024 A6 step 3 with A2: in strict mode a flag the schema rejects is validated and logged once per definition, not
+// once per request, and again after its definition changed.
+func TestStrictRejectionIsValidatedAndLoggedOncePerDefinition(t *testing.T) {
+	core, logs := observer.New(zap.ErrorLevel)
+	log := logger.NewLogger(zap.New(core), false)
+	st, err := store.NewStore(log, []string{"raw"})
+	require.NoError(t, err)
+	require.NoError(t, st.Apply(store.ApplyRequest{Format: "flagd", Source: "raw", Flags: []model.Flag{schemaInvalid}}))
+	ev, err := newEvaluator(log, st, nil, settings{mode: fe.ValidationStrict})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, ev.Close()) })
+	// the watch's first result is swept once; a rejection recorded from a view before that sweep is not kept
+	require.Eventually(t, func() bool { return ev.memo.generation() > 0 }, 5*time.Second, time.Millisecond)
+	eval := func() evaluator.Result {
+		res, _, err := ev.Evaluate(context.Background(),
+			evaluator.Request{FlagKey: "invalid", Context: map[string]any{"user": "alice"}}, nil)
+		require.NoError(t, err)
+		require.Len(t, res, 1)
+		return res[0]
+	}
+	rejections := func() []observer.LoggedEntry {
+		return logs.FilterMessageSnippet("flag invalid could not be prepared").All()
+	}
+
+	for range 5 {
+		require.Equal(t, model.ParseErrorCode, eval().ErrorCode)
+	}
+	require.Len(t, rejections(), 1)
+	require.Contains(t, rejections()[0].Message, `"valid":false`, "the log line carries the schema errors")
+	require.Equal(t, zap.ErrorLevel, rejections()[0].Level)
+
+	changed := schemaInvalid
+	changed.Metadata = model.Metadata{"nested": map[string]any{"a": "c"}}
+	gen := ev.memo.generation()
+	require.NoError(t, st.Apply(store.ApplyRequest{Format: "flagd", Source: "raw", Flags: []model.Flag{changed}}))
+	require.Eventually(t, func() bool { return ev.memo.generation() > gen }, 5*time.Second, time.Millisecond)
+	for range 3 {
+		require.Equal(t, model.ParseErrorCode, eval().ErrorCode)
+	}
+	require.Len(t, rejections(), 2, "a changed definition is validated and logged again")
 }

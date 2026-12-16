@@ -233,13 +233,15 @@ func (e *Evaluator) resolveFlag(
 		return result
 	}
 
-	prepared, err := e.prepared(view, flag)
+	prepared, known, err := e.prepared(view, flag)
 	if err != nil {
 		if e.closed.Load() {
 			// as EvaluatePrepared answers after Close
 			return withError(result, model.GeneralErrorCode)
 		}
-		e.log.Error(fmt.Sprintf("flag %s could not be prepared: %v", flag.Key, err))
+		if !known {
+			e.log.Error(fmt.Sprintf("flag %s could not be prepared: %v", flag.Key, err))
+		}
 		return withError(result, model.ParseErrorCode)
 	}
 	res := e.engine.EvaluatePrepared(prepared, evalCtx)
@@ -272,25 +274,36 @@ func withError(result evaluator.Result, code string) evaluator.Result {
 	return result
 }
 
-// prepared returns the prepared form of the flag: the memo's under the flag's fingerprint, or a new one.
-func (e *Evaluator) prepared(view snapshot, flag model.Flag) (fe.PreparedFlag, error) {
+// prepared returns the prepared form of the flag: the memo's under the flag's fingerprint, or a new one. A definition
+// flagd-evaluator rejected is remembered under its fingerprint too, so it is validated and reported once per change
+// rather than on every request: known says the error is such a remembered rejection.
+func (e *Evaluator) prepared(view snapshot, flag model.Flag) (p fe.PreparedFlag, known bool, err error) {
 	fp := fingerprintOf(view.View, flag)
 	if p, ok := e.memo.get(fp); ok {
-		return p, nil
+		return p, false, nil
+	}
+	if err, ok := e.memo.failure(fp); ok {
+		return fe.PreparedFlag{}, true, err
 	}
 	config, err := flagConfig(flag)
 	if err != nil {
-		return fe.PreparedFlag{}, err
+		e.memo.putFailure(fp, err, view.gen)
+		return fe.PreparedFlag{}, false, err
 	}
 	flags, err := e.engine.PrepareFlags(string(config))
 	if err != nil {
-		return fe.PreparedFlag{}, err
+		// flagd-evaluator wraps the failures of its engine (a trap, no instance) and states a rejection of the
+		// configuration as text: only the rejection belongs to the definition.
+		if errors.Unwrap(err) == nil && !e.closed.Load() {
+			e.memo.putFailure(fp, err, view.gen)
+		}
+		return fe.PreparedFlag{}, false, err
 	}
 	p, ok := flags[flag.Key]
 	if !ok {
-		return fe.PreparedFlag{}, fmt.Errorf("flagd-evaluator returned no prepared flag for %q", flag.Key)
+		return fe.PreparedFlag{}, false, fmt.Errorf("flagd-evaluator returned no prepared flag for %q", flag.Key)
 	}
-	return e.memo.put(fp, p, view.gen), nil
+	return e.memo.put(fp, p, view.gen), false, nil
 }
 
 // fingerprintOf returns the fingerprint flagd's configuration format stored for the flag, or, for a flag without a

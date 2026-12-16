@@ -47,7 +47,7 @@ evaluator-settings:
 
 | Mode | What flagd-evaluator does |
 |------|---------------------------|
-| `strict` | checks each flag against the flagd flag schema a second time when it prepares it; a flag the schema rejects resolves to `ERROR` / `PARSE_ERROR`, and the evaluator logs why. It compiles its validator module (`flagd_validator.wasm`) at start-up, next to the evaluator module. |
+| `strict` | checks each flag against the flagd flag schema a second time when it prepares it; a flag the schema rejects resolves to `ERROR` / `PARSE_ERROR`, and the evaluator logs why once per definition: it remembers the rejection under the flag's fingerprint, so the next requests neither validate nor log again until the flag changes. It compiles its validator module (`flagd_validator.wasm`) at start-up, next to the evaluator module. |
 | `permissive` | prepares every flag without the schema. flagd-evaluator validates in the background only after a whole-configuration update, which the relay never sends: it prepares one flag at a time, so the validator module is never loaded. |
 | `off` | prepares every flag without the schema and never loads the validator module. |
 
@@ -162,4 +162,4 @@ Every difference the tests found:
 
 Cases the probes cover where both evaluators answer the same: sem_ver `^` and `~` (including pre-releases, `0.x` and versions below the target), `sem_ver`, `starts_with` and `ends_with` given invalid input, fractional bucketing (by `targetingKey`, by an expression, without a targeting key), `resolve` with a reason and metadata, `$`-prefixed keys in the flag's and the flag set's metadata, the metadata of error results, `$flagd.timestamp`, and disabled flags (the relay answers those before flagd-evaluator).
 
-A flag that flagd-evaluator cannot prepare resolves to `ERROR` / `PARSE_ERROR`, and the evaluator logs why; no test found such a flag among the ones flagd's configuration format accepts.
+A flag that flagd-evaluator cannot prepare resolves to `ERROR` / `PARSE_ERROR`, and the evaluator logs why, once per definition of the flag; no test found such a flag among the ones flagd's configuration format accepts.

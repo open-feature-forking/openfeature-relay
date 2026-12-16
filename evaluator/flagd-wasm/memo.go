@@ -13,12 +13,13 @@ import (
 type memo struct {
 	mu     sync.RWMutex
 	byFP   map[string]fe.PreparedFlag
-	gen    uint64 // retain calls so far, under mu
+	failed map[string]error // fingerprints flagd-evaluator rejected, with the reason
+	gen    uint64           // retain calls so far, under mu
 	forget func(...fe.PreparedFlag)
 }
 
 func newMemo(forget func(...fe.PreparedFlag)) *memo {
-	return &memo{byFP: map[string]fe.PreparedFlag{}, forget: forget}
+	return &memo{byFP: map[string]fe.PreparedFlag{}, failed: map[string]error{}, forget: forget}
 }
 
 func (m *memo) get(fp string) (fe.PreparedFlag, bool) {
@@ -51,6 +52,23 @@ func (m *memo) put(fp string, p fe.PreparedFlag, gen uint64) fe.PreparedFlag {
 	return p
 }
 
+// failure returns the reason flagd-evaluator rejected the definition with fingerprint fp, if it did.
+func (m *memo) failure(fp string) (error, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	err, ok := m.failed[fp]
+	return err, ok
+}
+
+// putFailure records that flagd-evaluator rejected the definition with fingerprint fp, under the rule of put.
+func (m *memo) putFailure(fp string, err error, gen uint64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.gen == gen {
+		m.failed[fp] = err
+	}
+}
+
 // len returns the number of prepared flags the memo holds.
 func (m *memo) len() int {
 	m.mu.RLock()
@@ -63,6 +81,11 @@ func (m *memo) len() int {
 func (m *memo) retain(live map[string]struct{}) {
 	m.mu.Lock()
 	m.gen++
+	for fp := range m.failed {
+		if _, ok := live[fp]; !ok {
+			delete(m.failed, fp)
+		}
+	}
 	var dropped []fe.PreparedFlag
 	for fp, p := range m.byFP {
 		if _, ok := live[fp]; !ok {

@@ -234,7 +234,7 @@ func TestAStaleViewAddsNoEntryAfterTheSweep(t *testing.T) {
 
 	r.deliver(t, "a.json", `{"flags": {`+targeted("t", "v2")+`}}`, false)
 	r.ev.sweep()
-	_, err = r.ev.prepared(view, stale)
+	_, _, err = r.ev.prepared(view, stale)
 	require.NoError(t, err)
 	require.Zero(t, r.ev.memo.len(), "the stale flag's prepared form is not kept")
 
