@@ -30,6 +30,7 @@ type Evaluator struct {
 	engine *fe.FlagEvaluator
 	memo   *memo
 	cache  wazero.CompilationCache // the on-disk compilation cache, or nil
+	mode   fe.ValidationMode       // flagd-evaluator's validation mode
 
 	cancel    context.CancelFunc
 	swept     chan struct{} // closed when the sweep loop has stopped
@@ -40,22 +41,21 @@ type Evaluator struct {
 
 var _ evaluator.Evaluator = (*Evaluator)(nil)
 
-// New builds the evaluator over the store. Validation is the configuration format's, so flagd-evaluator runs in
-// its permissive mode: it evaluates what the format accepted.
+// New builds the evaluator over the store with the default settings. Validation is the configuration format's, so
+// flagd-evaluator runs in its permissive mode: it evaluates what the format accepted.
 func New(log *logger.Logger, st *store.Store) (*Evaluator, error) {
-	return newEvaluator(log, st, nil, "")
+	return newEvaluator(log, st, nil, defaultSettings)
 }
 
-// newEvaluator is New with a hook that sees every prepared flag the evaluator forgets and the directory of the
-// compilation cache (empty: none).
+// newEvaluator is New with a hook that sees every prepared flag the evaluator forgets, and with the settings.
 func newEvaluator(
-	log *logger.Logger, st *store.Store, onForget func(...fe.PreparedFlag), cacheDir string,
+	log *logger.Logger, st *store.Store, onForget func(...fe.PreparedFlag), s settings,
 ) (*Evaluator, error) {
-	opts := []fe.Option{fe.WithPermissiveValidation(), fe.WithPoolMin(1)}
+	opts := []fe.Option{fe.WithValidationMode(s.mode), fe.WithPoolMin(1)}
 	var cache wazero.CompilationCache
-	if cacheDir != "" {
+	if s.cacheDir != "" {
 		var err error
-		if cache, err = openCompilationCache(cacheDir); err != nil {
+		if cache, err = openCompilationCache(s.cacheDir); err != nil {
 			return nil, err
 		}
 		opts = append(opts, fe.WithCompilationCache(cache))
@@ -67,9 +67,9 @@ func newEvaluator(
 		}
 		return nil, fmt.Errorf("the flagd-wasm evaluator could not start flagd-evaluator: %w", err)
 	}
-	// Compiling the module leaves most of the heap as garbage, and the last collection ran during the compilation: the
-	// heap goal is so high that an idle relay would keep the garbage resident until the runtime's forced collection
-	// two minutes later. Collect it and give it back to the OS now.
+	// flagd-evaluator returns the garbage of a compilation to the OS itself, but not that of loading the module from
+	// the compilation cache, which an idle relay would keep resident until the runtime's forced collection two
+	// minutes later. Collect it and give it back to the OS now.
 	debug.FreeOSMemory()
 	forget := engine.Forget
 	if onForget != nil {
@@ -80,7 +80,7 @@ func newEvaluator(
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &Evaluator{
-		log: log, store: st, engine: engine, memo: newMemo(forget), cache: cache,
+		log: log, store: st, engine: engine, memo: newMemo(forget), cache: cache, mode: s.mode,
 		cancel: cancel, swept: make(chan struct{}),
 	}
 	changes := make(chan store.FlagQueryResult, 1)
@@ -233,13 +233,15 @@ func (e *Evaluator) resolveFlag(
 		return result
 	}
 
-	prepared, err := e.prepared(view, flag)
+	prepared, known, err := e.prepared(view, flag)
 	if err != nil {
 		if e.closed.Load() {
 			// as EvaluatePrepared answers after Close
 			return withError(result, model.GeneralErrorCode)
 		}
-		e.log.Error(fmt.Sprintf("flag %s could not be prepared: %v", flag.Key, err))
+		if !known {
+			e.log.Error(fmt.Sprintf("flag %s could not be prepared: %v", flag.Key, err))
+		}
 		return withError(result, model.ParseErrorCode)
 	}
 	res := e.engine.EvaluatePrepared(prepared, evalCtx)
@@ -272,25 +274,36 @@ func withError(result evaluator.Result, code string) evaluator.Result {
 	return result
 }
 
-// prepared returns the prepared form of the flag: the memo's under the flag's fingerprint, or a new one.
-func (e *Evaluator) prepared(view snapshot, flag model.Flag) (fe.PreparedFlag, error) {
+// prepared returns the prepared form of the flag: the memo's under the flag's fingerprint, or a new one. A definition
+// flagd-evaluator rejected is remembered under its fingerprint too, so it is validated and reported once per change
+// rather than on every request: known says the error is such a remembered rejection.
+func (e *Evaluator) prepared(view snapshot, flag model.Flag) (p fe.PreparedFlag, known bool, err error) {
 	fp := fingerprintOf(view.View, flag)
 	if p, ok := e.memo.get(fp); ok {
-		return p, nil
+		return p, false, nil
+	}
+	if err, ok := e.memo.failure(fp); ok {
+		return fe.PreparedFlag{}, true, err
 	}
 	config, err := flagConfig(flag)
 	if err != nil {
-		return fe.PreparedFlag{}, err
+		e.memo.putFailure(fp, err, view.gen)
+		return fe.PreparedFlag{}, false, err
 	}
 	flags, err := e.engine.PrepareFlags(string(config))
 	if err != nil {
-		return fe.PreparedFlag{}, err
+		// flagd-evaluator wraps the failures of its engine (a trap, no instance) and states a rejection of the
+		// configuration as text: only the rejection belongs to the definition.
+		if errors.Unwrap(err) == nil && !e.closed.Load() {
+			e.memo.putFailure(fp, err, view.gen)
+		}
+		return fe.PreparedFlag{}, false, err
 	}
 	p, ok := flags[flag.Key]
 	if !ok {
-		return fe.PreparedFlag{}, fmt.Errorf("flagd-evaluator returned no prepared flag for %q", flag.Key)
+		return fe.PreparedFlag{}, false, fmt.Errorf("flagd-evaluator returned no prepared flag for %q", flag.Key)
 	}
-	return e.memo.put(fp, p, view.gen), nil
+	return e.memo.put(fp, p, view.gen), false, nil
 }
 
 // fingerprintOf returns the fingerprint flagd's configuration format stored for the flag, or, for a flag without a

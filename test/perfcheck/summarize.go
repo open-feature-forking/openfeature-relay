@@ -136,10 +136,13 @@ var skipped = regexp.MustCompile(`_count$|^(rpc|ofrep|fetch|connect)_max$|^serve
 
 // noVerdict names the metrics shown without a verdict: k6's own CPU, and the times from a flag file change that
 // include the wait for the file source's next poll, which depends on when the change fell in the poll interval.
-var noVerdict = regexp.MustCompile(`^loadgen_cpu_cores$|^poll_wait_|^all_streams_|^propagation_`)
+var noVerdict = regexp.MustCompile(`^loadgen_cpu_cores$|^poll_wait_|^all_streams_|^propagation_|^write_to_served_`)
 
 // higherIsBetter names the metrics where a larger value is the better one.
 var higherIsBetter = regexp.MustCompile(`_rps$|^updates_received$`)
+
+// base is the server the tables compare every other server with.
+var base = "released"
 
 // cmdSummarize prints one markdown table per scenario: for each metric the median and the range (min..max) across the
 // rounds for released flagd and each relay build, the difference of the medians, and whether the ranges overlap.
@@ -147,6 +150,7 @@ func cmdSummarize(args []string) error {
 	fs := flag.NewFlagSet("summarize", flag.ExitOnError)
 	in := fs.String("in", "", "results.jsonl")
 	env := fs.String("env", "", "env.txt, printed first")
+	fs.StringVar(&base, "base", "released", "the server every other one is compared with")
 	_ = fs.Parse(args)
 	recs, err := readRecords(*in)
 	if err != nil {
@@ -161,7 +165,7 @@ func cmdSummarize(args []string) error {
 		fmt.Printf("```text\n%s\n```\n\n", head)
 	}
 	fmt.Println("Median across rounds, range min..max in brackets.")
-	fmt.Println("Δ is each relay build against released flagd; \"worse\"/\"better\" only when the ranges of two rounds or more do not overlap, \"overlap\" otherwise.")
+	fmt.Printf("Δ is each build against %s; \"worse\"/\"better\" only when the ranges of two rounds or more do not overlap, \"overlap\" otherwise.\n", label(base))
 	var order []string
 	byScenario := map[string][]record{}
 	for _, r := range recs {
@@ -225,20 +229,20 @@ func printScenario(name string, recs []record) {
 	sort.Strings(metrics)
 	others := make([]string, 0, len(impls))
 	for _, i := range impls {
-		if i != "released" {
+		if i != base {
 			others = append(others, i)
 		}
 	}
 	fmt.Printf("\n### %s\n\n", name)
-	head, rule := "| metric | released flagd |", "|---|---|"
+	head, rule := fmt.Sprintf("| metric | %s |", label(base)), "|---|---|"
 	for _, o := range others {
-		head += fmt.Sprintf(" flagd-%s | Δ | |", o)
+		head += fmt.Sprintf(" %s | Δ | |", label(o))
 		rule += "---|---|---|"
 	}
 	fmt.Println(head)
 	fmt.Println(rule)
 	for _, m := range metrics {
-		rel := vals[m]["released"]
+		rel := vals[m][base]
 		row := fmt.Sprintf("| %s | %s |", m, cell(rel))
 		for _, o := range others {
 			v := vals[m][o]
@@ -249,6 +253,14 @@ func printScenario(name string, recs []record) {
 	for n := range notes {
 		fmt.Printf("\n%s\n", n)
 	}
+}
+
+// label is the column title of a server: released flagd, or a relay build by its distribution.
+func label(impl string) string {
+	if impl == "released" {
+		return "released flagd"
+	}
+	return "flagd-" + impl
 }
 
 func stats(v []float64) (med, lo, hi float64) {

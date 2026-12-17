@@ -27,6 +27,17 @@ IMAGES=${IMAGES:-1}
 # The servers, in the order of each round. minimal-wasm (flagd-minimal-wasm, the experimental WASM evaluator, FR-064)
 # is opt-in: IMPLS="released minimal minimal-wasm".
 IMPLS=${IMPLS:-"released minimal"}
+# The server the summary compares every other one with.
+BASE=${BASE:-released}
+# PREBUILT="impl=path ..." runs the binary at path as impl instead of building flagd-impl from this checkout, and
+# SERVER_CONFIG="impl=path ..." starts impl with --config path: one binary can run as several impls, each with its own
+# configuration file.
+PREBUILT=${PREBUILT:-}
+SERVER_CONFIG=${SERVER_CONFIG:-}
+# RESYNC=1 adds, after the streams of eval-100 and sync-10000, RESYNC_CHANGES changes of every flag (resync-full) and of
+# one flag (resync-incremental), each timed until OFREP bulk evaluation serves it, and the RSS after them.
+RESYNC=${RESYNC:-0}
+RESYNC_CHANGES=${RESYNC_CHANGES:-10}
 if ((SMOKE)); then ROUNDS=1 WARMUP=2 DURATION=10 IMAGES=0; fi
 
 # CPU layout of the machine this was written for (lscpu -e): 0-3 P-cores, 4-11 E-cores, 12-15 LP-E cores. The server
@@ -96,6 +107,11 @@ prepare() {
   local impl
   for impl in $IMPLS; do
     [[ $impl == released ]] && continue
+    if [[ -n $(lookup "$PREBUILT" "$impl") ]]; then
+      mkdir -p "$OUT/bin/$impl"
+      cp "$(lookup "$PREBUILT" "$impl")" "$OUT/bin/$impl/flagd"
+      continue
+    fi
     log "building flagd-$impl from $(git -C "$ROOT" rev-parse --short HEAD)"
     (cd "$ROOT/builder" && GOWORK=off CGO_ENABLED=0 go run ./cmd/relay-builder \
       --manifest "$ROOT/distributions/flagd-$impl/manifest.yaml" --output "$OUT/bin/$impl" >>"$OUT/logs/build.log" 2>&1)
@@ -142,6 +158,9 @@ record_env() {
     done
     echo "released flagd: v$FLAGD_VERSION archive sha256 $(sha256sum "$DL/flagd_${FLAGD_VERSION}_Linux_x86_64.tar.gz" | cut -d' ' -f1)"
     echo "released flagd binary: $(sha256sum "$RELEASED" | cut -d' ' -f1) $(stat -c %s "$RELEASED") bytes"
+    [[ -n $PREBUILT ]] && echo "prebuilt: $PREBUILT"
+    [[ -n $SERVER_CONFIG ]] && echo "server config: $SERVER_CONFIG"
+    ((RESYNC)) && echo "resync: $RESYNC_CHANGES changes per measurement"
     echo "k6: $("$K6" version | head -n1), archive sha256 $(sha256sum "$DL/k6-v${K6_VERSION}-linux-amd64.tar.gz" | cut -d' ' -f1)"
     echo "rates: rpc=[$RATES_RPC] connect=[$RATES_CONNECT] ofrep=[$RATES_OFREP] ofrep-bulk=[$RATES_OFREP_BULK] fetch-10=[$RATES_FETCH_SMALL] fetch-10000=[$RATES_FETCH_LARGE]"
     echo "streams: $STREAMS (10 and 100 flags), $STREAMS_LARGE (10000 flags), a change every $CHANGE_EVERY plus up to $CHANGE_JITTER; mixed: rpc $MIXED_RPC_RATE/s, ofrep $MIXED_OFREP_RATE/s, $STREAMS streams"
@@ -155,6 +174,13 @@ record_env() {
 
 emit() { echo "$1" >>"$RESULTS"; }
 
+# lookup "k=v k=v" k: the value of k, or nothing.
+lookup() {
+  local kv
+  for kv in $1; do [[ ${kv%%=*} == "$2" ]] && { echo "${kv#*=}"; return; }; done
+  return 0
+}
+
 # Image sizes are not load sensitive: measured once, outside the rounds. The tag is unique to this issue.
 images() {
   ((IMAGES)) || return 0
@@ -163,7 +189,7 @@ images() {
   podman pull -q "$rel" >>"$OUT/logs/build.log" 2>&1
   emit "{\"scenario\":\"size\",\"impl\":\"released\",\"round\":0,\"metrics\":{\"image_bytes\":$(podman image inspect --format '{{.Size}}' "$rel")}}"
   for impl in $IMPLS; do
-    [[ $impl == released ]] && continue
+    [[ $impl == released || -n $(lookup "$PREBUILT" "$impl") ]] && continue
     tag=localhost/relay-399-flagd-$impl:perfcheck
     (cd "$ROOT/builder" && GOWORK=off go run ./cmd/relay-builder \
       --manifest "$ROOT/distributions/flagd-$impl/manifest.yaml" >>"$OUT/logs/build.log" 2>&1)
@@ -196,9 +222,10 @@ start_server() { # impl flagfile round label
   local bin
   bin=$(binary "$1")
   until free_ports; do sleep 5; done
-  local t0
+  local t0 config=()
+  [[ -n $(lookup "$SERVER_CONFIG" "$1") ]] && config=(--config "$(lookup "$SERVER_CONFIG" "$1")")
   t0=$(date +%s%N)
-  GOMAXPROCS=$SERVER_PROCS taskset -c "$SERVER_CPUS" "$bin" start -f "file:$2" \
+  GOMAXPROCS=$SERVER_PROCS taskset -c "$SERVER_CPUS" "$bin" start "${config[@]}" -f "file:$2" \
     -p "$EVAL_PORT" -m "$MGMT_PORT" -g "$SYNC_PORT" -r "$OFREP_PORT" >"$OUT/logs/server-$3-$1-$4.log" 2>&1 &
   SERVER_PID=$!
   local ready
@@ -269,6 +296,20 @@ measure() {
        + $props + $proc[0])}' "$summary" >>"$RESULTS" || log "no summary for $tag (k6 exit $rc)"
 }
 
+# resync impl round name file n mode: perfcheck resync against the running server. Writes one line to results.jsonl.
+resync() {
+  local impl=$1 round=$2 name=$3 file=$4 n=$5 mode=$6
+  [[ -n ${ONLY:-} && ! $name =~ $ONLY ]] && return 0
+  local tag="r$round-$impl-${name//[\/@]/_}"
+  log "round $round $impl $name"
+  run_lg "$PC" resync -file "$file" -n "$n" -mode "$mode" -changes "$RESYNC_CHANGES" -pid "$SERVER_PID" \
+    -url "http://127.0.0.1:$OFREP_PORT/ofrep/v1/evaluate/flags" -log "$SERVER_LOG" >"$OUT/k6/$tag.resync.json" ||
+    { log "resync failed for $tag"; return 0; }
+  jq -c --arg impl "$impl" --argjson round "$round" --arg name "$name" --arg load "$(cut -d' ' -f1-3 /proc/loadavg)" \
+    '{scenario: $name, impl: $impl, round: $round, k6_exit: 0, loadavg: $load, metrics: .}' \
+    "$OUT/k6/$tag.resync.json" >>"$RESULTS"
+}
+
 run_impl() { # impl round
   local impl=$1 round=$2 f kind rate
 
@@ -285,6 +326,10 @@ run_impl() { # impl round
   measure "$impl" "$round" "streams-100@$STREAMS" "$f" MODE=streams STREAMS="$STREAMS"
   measure "$impl" "$round" "mixed@rpc$MIXED_RPC_RATE+ofrep$MIXED_OFREP_RATE+streams$STREAMS" "$f" MODE=mixed \
     RPC_RATE="$MIXED_RPC_RATE" OFREP_RATE="$MIXED_OFREP_RATE" STREAMS="$STREAMS"
+  if ((RESYNC)); then
+    resync "$impl" "$round" resync-full-100 "$f" 100 full
+    resync "$impl" "$round" resync-incremental-100 "$f" 100 incremental
+  fi
   stop_server
 
   local n streams rates_fetch
@@ -296,6 +341,10 @@ run_impl() { # impl round
     [[ $n == 10000 ]] && rates_fetch=$RATES_FETCH_LARGE streams=$STREAMS_LARGE
     for rate in $rates_fetch; do measure "$impl" "$round" "fetch-$n@$rate" "$f" MODE=fetch RATE="$rate"; done
     measure "$impl" "$round" "streams-$n@$streams" "$f" MODE=streams STREAMS="$streams"
+    if ((RESYNC)) && [[ $n == 10000 ]]; then
+      resync "$impl" "$round" resync-full-10000 "$f" 10000 full
+      resync "$impl" "$round" resync-incremental-10000 "$f" 10000 incremental
+    fi
     stop_server
   done
 }
@@ -343,7 +392,7 @@ main() {
     for impl in $IMPLS; do run_impl "$impl" "$round"; done
   done
   echo "loadavg at end: $(cat /proc/loadavg)" >>"$OUT/env.txt"
-  "$PC" summarize -in "$RESULTS" -env "$OUT/env.txt" >"$OUT/summary.md"
+  "$PC" summarize -in "$RESULTS" -env "$OUT/env.txt" -base "$BASE" >"$OUT/summary.md"
   log "done: $OUT/summary.md"
 }
 

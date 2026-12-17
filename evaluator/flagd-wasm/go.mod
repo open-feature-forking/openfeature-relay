@@ -5,9 +5,10 @@ go 1.26.0
 require (
 	github.com/open-feature-forking/openfeature-relay/configformat/flagd v0.1.0
 	github.com/open-feature-forking/openfeature-relay/core v0.20.0
-	github.com/open-feature/flagd-evaluator/go v0.3.0
+	github.com/open-feature/flagd-evaluator/go v0.4.0
 	github.com/stretchr/testify v1.12.1
 	github.com/tetratelabs/wazero v1.12.0
+	go.uber.org/zap v1.27.0
 )
 
 require (
@@ -18,7 +19,6 @@ require (
 	github.com/open-feature/flagd-schemas v0.2.15 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
-	go.uber.org/zap v1.27.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.42.0 // indirect
