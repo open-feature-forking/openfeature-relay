@@ -30,7 +30,7 @@ The code is written by AI agents in a fixed loop, one role per agent, with the p
 
 Every slice lands on `main` as a pull request in this repository, and flagd's gates — unit tests, lint, the evaluator boundary, benchmarks and the flagd test harness — have to stay green.
 
-The agent definitions are in [`.claude/agents/`](https://github.com/open-feature-forking/openfeature-relay/tree/main/.claude/agents), the plans and their reviews in [`.claude/plans/`](https://github.com/open-feature-forking/openfeature-relay/tree/main/.claude/plans), and the working agreement in [`CLAUDE.md`](https://github.com/open-feature-forking/openfeature-relay/blob/main/CLAUDE.md).
+The agent roles are in [`.agents/roles/`](https://github.com/open-feature-forking/openfeature-relay/tree/main/.agents/roles), the plans and their reviews in [`.claude/plans/`](https://github.com/open-feature-forking/openfeature-relay/tree/main/.claude/plans), and the working agreement in [`AGENTS.md`](https://github.com/open-feature-forking/openfeature-relay/blob/main/AGENTS.md).
 
 ## The reference Dockerfile
 

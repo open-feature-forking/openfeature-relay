@@ -187,7 +187,7 @@ The code is written by AI agents in a fixed loop, with a human approving each pl
 | implementer / mechanic | implements the approved steps, with the gate output |
 | reviewer | re-runs the gates and reviews the pull request |
 
-Agent definitions are in [.claude/agents/](.claude/agents/), plans and their reviews in [.claude/plans/](.claude/plans/), the working agreement in [CLAUDE.md](CLAUDE.md).
+Agent roles are in [.agents/roles/](.agents/roles/), plans and their reviews in [.claude/plans/](.claude/plans/), the working agreement in [AGENTS.md](AGENTS.md).
 Every slice lands as a pull request in this repository, and flagd's own gates — unit tests, lint, benchmarks, the test-harness acceptance suites — have to stay green.
 
 ## Contributing

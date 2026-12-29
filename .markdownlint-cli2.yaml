@@ -29,7 +29,9 @@ ignores:
   - "docs/providers/*.md"    # auto-generated
   - "schemas"                # submodule
   # OpenFeature Relay only: agent definitions, plans and the AI Unified Process spec (checked by spec_lint)
+  - ".agents"
   - ".claude"
+  - "AGENTS.md"
   - "CLAUDE.md"
   - "docs/vision.md"
   - "docs/requirements.md"
