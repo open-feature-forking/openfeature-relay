@@ -525,6 +525,9 @@ func TestListenSeamUsedByTheCollector(t *testing.T) {
 		return listenReserved(network, address)
 	}
 	s := startWith(t, nil, func(settings *service.Settings) { settings.Listen = listen })
+	// The reserved listener accepts a dial before the collector asks for it; only an answer shows that it serves on it.
+	status, _ := s.post(t, "{}")
+	require.NotZero(t, status)
 
 	_, port, err := net.SplitHostPort(s.addr)
 	require.NoError(t, err)
