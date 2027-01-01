@@ -35,7 +35,7 @@ RUN --mount=type=cache,target=/go/pkg/mod/ \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -a -ldflags "-X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /bin/flagd .
 
 # The server certificate is signed at build time with the test-harness CA, as upstream's image does.
-FROM --platform=$BUILDPLATFORM docker.io/alpine/openssl@sha256:96e53bf9b9041fdc8a33ea61356688506bbddc368c70d6e8a9acdd28475e8537 AS certs
+FROM --platform=$BUILDPLATFORM docker.io/alpine/openssl@sha256:f401ae0371b85a817461243aed367f9381e71189c284c8939d6f0addd97ab002 AS certs
 
 COPY test-harness/ssl/* ./
 
